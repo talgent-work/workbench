@@ -32,6 +32,16 @@ func mapPortalLivePayload(payload query.PortalLivePayload) *streamgatewaypublicv
 		return &streamgatewaypublicv1.WatchStreamResponse{
 			Payload: &streamgatewaypublicv1.WatchStreamResponse_Diagnostic{Diagnostic: diagnosticToProto(p.Frame)},
 		}
+	case *query.MessageDraftPayload:
+		if p.Frame == nil {
+			return nil
+		}
+		f := p.Frame
+		return &streamgatewaypublicv1.WatchStreamResponse{
+			Payload: &streamgatewaypublicv1.WatchStreamResponse_MessageDraft{MessageDraft: &streamgatewaypublicv1.MessageDraftFrame{
+				AgentWorkId: f.AgentWorkID, TurnId: f.TurnID, DraftKey: f.DraftKey, Offset: f.Offset, Text: f.Text,
+			}},
+		}
 	case *query.HeartbeatPayload:
 		return &streamgatewaypublicv1.WatchStreamResponse{
 			Payload: &streamgatewaypublicv1.WatchStreamResponse_Heartbeat{Heartbeat: &streamgatewaypublicv1.HeartbeatFrame{}},

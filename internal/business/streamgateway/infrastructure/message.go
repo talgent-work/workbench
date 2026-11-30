@@ -16,7 +16,7 @@ func MessageFromProto(m *dispatcherpublicv1.UnifiedMessage) *query.Message {
 	}
 	switch p := m.Payload.(type) {
 	case *dispatcherpublicv1.UnifiedMessage_Message:
-		out.Text = &query.TextMessage{InputID: p.Message.GetInputId()}
+		out.Text = &query.TextMessage{InputID: p.Message.GetInputId(), DraftKey: p.Message.GetDraftKey()}
 		for _, block := range p.Message.GetContent() {
 			out.Text.Content = append(out.Text.Content, query.ContentBlock{Type: int32(block.GetType()), Text: block.GetText(), MIMEType: block.GetMimeType()})
 		}

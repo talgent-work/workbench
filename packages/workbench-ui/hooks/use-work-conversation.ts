@@ -5,6 +5,7 @@ import type { MessageHistoryCursor, WorkStateFrame } from "@talgent/contracts/st
 import { ContentBlockType, UnifiedMessageKind, type ResultStatus, type UnifiedMessage } from "@talgent/contracts/dispatcher/public/v1/unified_message_pb";
 import { useWorkStreamSource } from "../lib/work-stream-source";
 import { echoedInputId, WorkConversation } from "../lib/work-conversation";
+import { MessageDrafts } from "../lib/work-message-drafts";
 import { compareMessageCursor, useWorkStream } from "./use-work-stream";
 import { notifyWorkNotice } from "../lib/work-notices";
 
@@ -69,6 +70,16 @@ export function useWorkConversation(workId: string | undefined, onWorkState?: (s
     return () => { clearTimeout(timer); unsubscribe(); };
   }, [conversation]);
   const snapshot = useSyncExternalStore(subscribe, conversation.getSnapshot);
+  const messageDrafts = useMemo(() => new MessageDrafts(workId ?? ""), [workId]);
+  // A draft grows by many small frames: render it at most once per frame.
+  const subscribeDrafts = useCallback((listener: () => void) => {
+    let frame = 0;
+    const unsubscribe = messageDrafts.subscribe(() => {
+      frame ||= requestAnimationFrame(() => { frame = 0; listener(); });
+    });
+    return () => { cancelAnimationFrame(frame); unsubscribe(); };
+  }, [messageDrafts]);
+  const drafts = useSyncExternalStore(subscribeDrafts, messageDrafts.getSnapshot);
   const [arrival, setArrival] = useState<WorkConversation | null>(null);
   const history = useQuery({
     queryKey: ["work-conversation", workId, generation, before?.timestamp?.seconds.toString(), before?.timestamp?.nanos, before?.id, from?.timestamp?.seconds.toString(), from?.timestamp?.nanos, from?.id],
@@ -104,6 +115,7 @@ export function useWorkConversation(workId: string | undefined, onWorkState?: (s
   const live = useWorkStream({
     workId, includeUnattributedErrors: true, onWorkState, onAccessWithdrawn,
     onDiagnostic: diagnostic => { if (workId) notifyWorkNotice(workId, diagnostic); },
+    onMessageDraft: frame => messageDrafts.apply(frame),
     onMessage: message => {
       if ([UnifiedMessageKind.USER, UnifiedMessageKind.RESULT, UnifiedMessageKind.PERMISSION, UnifiedMessageKind.INTERACTION, UnifiedMessageKind.ERROR].includes(message.kind)) onActivity?.();
       const anchors = turnAnchor(message);
@@ -122,6 +134,10 @@ export function useWorkConversation(workId: string | undefined, onWorkState?: (s
       }
       if (message.payload.case === "result" && message.agent === "" && message.agentWorkId === workId && !conversation.has(message.id)) onEvent?.({ kind: "turn-ended", status: message.payload.value.status });
       liveTail.add([message], "live");
+      // The recorded message replaces its draft within this same delivery,
+      // so no render shows both or neither.
+      messageDrafts.settle(message);
+      if (message.payload.case === "result" && message.agent === "") messageDrafts.endTurn(message.turnId);
       // While reading older pages, keep the reading window intact. Returning to
       // latest combines authoritative history with the bounded recent tail.
       if (browsingHistory && !conversation.has(message.id)) {
@@ -131,7 +147,7 @@ export function useWorkConversation(workId: string | undefined, onWorkState?: (s
       conversation.add([message], echo ? "echo" : "live");
     },
     // The stream listens again: history read now covers what the gap held.
-    onReconnect: () => { if (!browsingHistory) void history.refetch(); void index.refetch(); onReconnect?.(); },
+    onReconnect: () => { messageDrafts.clear(); if (!browsingHistory) void history.refetch(); void index.refetch(); onReconnect?.(); },
   });
   const hasMore = Boolean(from || history.data?.hasMore || snapshot.olderEvicted);
   // An echo read from history, after a reconnect, also settles its bubble.
@@ -143,6 +159,8 @@ export function useWorkConversation(workId: string | undefined, onWorkState?: (s
     // The anchor outlives its bubble, so the echo keeps the view where it is.
     newUserId: anchor && anchor.after === snapshot.newUserId ? anchor.id : snapshot.newUserId,
     localInputs,
+    /** The running Turn's Message Drafts. */
+    drafts,
     /** Milliseconds to add to a message time to read it on this browser's clock. */
     clockOffset: clock !== undefined && clock.workId === workId ? clock.offset : 0,
     /** Shows input sent during a Turn at once, before the Harness reads it. */

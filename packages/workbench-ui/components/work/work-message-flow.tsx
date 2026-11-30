@@ -7,6 +7,7 @@ import { Markdown } from "../markdown";
 import { Process, ProcessMessage, type OpenTool } from "./work-process";
 import type { LocalInput, useWorkConversation } from "../../hooks/use-work-conversation";
 import { echoedInputId, type WorkTurn } from "../../lib/work-conversation";
+import type { MessageDraft } from "../../lib/work-message-drafts";
 import { useNow } from "../../lib/use-now";
 import { countSteps, duration, secondsBetween } from "../../lib/work-tool-activity";
 import "./work-message-flow.css";
@@ -149,7 +150,7 @@ export function WorkMessageFlow({ conversation, currentTurnId, waiting, onOpenTo
   }}>
     <div className="wm-conversation">
       {conversation.loading && <p className="sr-only" role="status">Loading messages…</p>}
-      {conversation.turns.map(turn => <TurnView key={turn.key} turn={turn} active={Boolean(turn.turnId && turn.turnId === currentTurnId)} waiting={waiting} anchoredId={conversation.newUserId} clockOffset={conversation.clockOffset} detailId={detailId} onDetail={setDetailId} onOpenTool={onOpenTool} />)}
+      {conversation.turns.map(turn => <TurnView key={turn.key} turn={turn} drafts={turn.turnId && turn.turnId === conversation.drafts.turnId ? conversation.drafts.drafts : undefined} active={Boolean(turn.turnId && turn.turnId === currentTurnId)} waiting={waiting} anchoredId={conversation.newUserId} clockOffset={conversation.clockOffset} detailId={detailId} onDetail={setDetailId} onOpenTool={onOpenTool} />)}
       {conversation.localInputs.length > 0 && <LocalInputs inputs={conversation.localInputs} anchoredId={conversation.newUserId} />}
     </div>
   </div>
@@ -171,8 +172,8 @@ export function WorkMessageFlow({ conversation, currentTurnId, waiting, onOpenTo
   </>;
 }
 
-const TurnView = memo(function TurnView({ turn, active, waiting, anchoredId, clockOffset, detailId, onDetail, onOpenTool }: {
-  turn: WorkTurn; active: boolean; waiting: boolean; anchoredId?: string; clockOffset: number; detailId: string | null;
+const TurnView = memo(function TurnView({ turn, drafts = [], active, waiting, anchoredId, clockOffset, detailId, onDetail, onOpenTool }: {
+  turn: WorkTurn; drafts?: readonly MessageDraft[]; active: boolean; waiting: boolean; anchoredId?: string; clockOffset: number; detailId: string | null;
   onDetail: (id: string | null) => void; onOpenTool: OpenTool;
 }) {
   const users = turn.messages.filter(message => message.kind === UnifiedMessageKind.USER);
@@ -208,7 +209,7 @@ const TurnView = memo(function TurnView({ turn, active, waiting, anchoredId, clo
     const before = secondsBetween(segment.user ?? segment.process[0], segments[index + 1]?.user) ?? 0;
     return <div className="wm-segment" key={segment.user?.id ?? "process"}>
       {segment.user && <UserMessage user={segment.user} />}
-      <Segment messages={segment.process} running={last && running} settled={!last || result?.status === ResultStatus.SUCCESS} shown={last ? Boolean(segment.process.length || running || result) : segment.process.length > 0}
+      <Segment messages={segment.process} drafts={last ? drafts : []} running={last && running} settled={!last || result?.status === ResultStatus.SUCCESS} shown={last ? Boolean(segment.process.length || drafts.length || running || result) : segment.process.length > 0}
         label={last ? label : `Worked for ${duration(before)} before your update`} detailId={detailId} onDetail={onDetail} onOpenTool={onOpenTool} />
     </div>;
   });
@@ -247,8 +248,8 @@ function UserMessage({ user }: { user: UnifiedMessage }) {
 // segment, or any segment a later Steer followed. Otherwise it stays open.
 // The running segment's title sticks to the top of the reading area: it is the
 // Turn's only live status.
-function Segment({ messages, running, settled, shown, label, detailId, onDetail, onOpenTool }: {
-  messages: UnifiedMessage[]; running: boolean; settled: boolean; shown: boolean; label: ReactNode;
+function Segment({ messages, drafts, running, settled, shown, label, detailId, onDetail, onOpenTool }: {
+  messages: UnifiedMessage[]; drafts: readonly MessageDraft[]; running: boolean; settled: boolean; shown: boolean; label: ReactNode;
   detailId: string | null; onDetail: (id: string | null) => void; onOpenTool: OpenTool;
 }) {
   const processId = useId();
@@ -258,7 +259,7 @@ function Segment({ messages, running, settled, shown, label, detailId, onDetail,
   if (!shown) return null;
   return <>
     <Button variant="ghost" className="wm-process-toggle" data-live={running || undefined} aria-expanded={open} aria-controls={processId} onPress={() => setExpanded(value => ({ ...value, [phase]: !open }))}><span>{label}</span><ChevronDown size={15} className={open ? "wm-chevron-open" : ""} aria-hidden="true" /></Button>
-    <div className="wm-process" id={processId} hidden={!open}>{open && <Process messages={messages} running={running} detailId={detailId} onDetail={onDetail} onOpenTool={onOpenTool} />}</div>
+    <div className="wm-process" id={processId} hidden={!open}>{open && <Process messages={messages} drafts={drafts} running={running} detailId={detailId} onDetail={onDetail} onOpenTool={onOpenTool} />}</div>
   </>;
 }
 

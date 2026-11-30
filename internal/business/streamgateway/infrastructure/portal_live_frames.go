@@ -41,6 +41,10 @@ func diagnosticFromProto(frame *streamgatewaypublicv1.StreamDiagnosticFrame) *qu
 	return &query.Diagnostic{AgentWorkID: frame.AgentWorkId, Severity: frame.Severity, Reason: frame.Reason, Message: frame.Message, OccurredAt: optionalTime(frame.OccurredAt)}
 }
 
+func messageDraftFromProto(frame *streamgatewaypublicv1.MessageDraftFrame) *query.MessageDraft {
+	return &query.MessageDraft{AgentWorkID: frame.AgentWorkId, TurnID: frame.TurnId, DraftKey: frame.DraftKey, Offset: frame.Offset, Text: frame.Text}
+}
+
 func workAccessFromProto(frame *streamgatewaypublicv1.WorkAccessFrame) *query.WorkAccessPayload {
 	if private := frame.GetMadePrivate(); private != nil {
 		return &query.WorkAccessPayload{MadePrivate: true, RetainedReaderIDs: private.GetReaderIds()}

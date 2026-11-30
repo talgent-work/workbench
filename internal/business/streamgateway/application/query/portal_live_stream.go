@@ -50,6 +50,30 @@ type DiagnosticPayload struct {
 
 func (*DiagnosticPayload) isPortalLivePayload() {}
 
+// MessageDraftPayload is part or all of the root Agent's assistant text while
+// the Harness still generates it. Streamgateway relays it and keeps nothing:
+// a reader that missed a frame recovers from the next keyframe.
+type MessageDraftPayload struct {
+	Frame *MessageDraft
+}
+
+func (*MessageDraftPayload) isPortalLivePayload() {}
+
+// asMessage is the message a Message Draft becomes, as far as a reader's
+// scope sees it: the Harness root Agent's assistant text of its turn.
+func (d *MessageDraft) asMessage() *Message {
+	root := ""
+	return &Message{AgentWorkID: d.AgentWorkID, TurnID: d.TurnID, Agent: &root, Kind: "UNIFIED_MESSAGE_KIND_ASSISTANT"}
+}
+
+// MessageDraft is the text of a Message Draft from Offset on, in Unicode code
+// points; at Offset 0 it is the whole text so far.
+type MessageDraft struct {
+	AgentWorkID, TurnID, DraftKey string
+	Offset                        uint32
+	Text                          string
+}
+
 // HeartbeatPayload tells a quiet stream's reader that the stream is alive.
 type HeartbeatPayload struct{}
 

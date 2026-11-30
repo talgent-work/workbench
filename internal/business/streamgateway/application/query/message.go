@@ -24,6 +24,9 @@ type TextMessage struct {
 	Content []ContentBlock
 	// InputID is the input a user input echoes; empty for other messages.
 	InputID string
+	// DraftKey names the Message Draft this recorded assistant text replaces;
+	// empty when the text was never told live.
+	DraftKey string
 }
 type ContentBlock struct {
 	Type           int32

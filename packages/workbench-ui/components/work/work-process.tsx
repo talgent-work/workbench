@@ -6,6 +6,7 @@ import { Markdown } from "../markdown";
 import { ToolMessageDetail } from "./tool-message-detail";
 import { ToolReadingContent } from "./tool-reading-content";
 import { WorkQuestionRecord } from "./work-question-record";
+import type { MessageDraft } from "../../lib/work-message-drafts";
 import { duration, secondsBetween, toolGroupSummary, toolKind, toolVerb } from "../../lib/work-tool-activity";
 
 export interface ToolPreview {
@@ -18,6 +19,8 @@ export type OpenTool = (tool: ToolPreview, trigger: HTMLElement) => void;
 
 interface ProcessProps {
   messages: readonly UnifiedMessage[];
+  /** Assistant text still being generated, after everything recorded. */
+  drafts?: readonly MessageDraft[];
   /** The segment is the running end of the current Turn. */
   running: boolean;
   detailId: string | null;
@@ -27,7 +30,7 @@ interface ProcessProps {
 
 /** A segment's process: assistant updates and tool calls in arrival order,
  * consecutive tool calls sharing one collapsed group. */
-export function Process({ messages, running, detailId, onDetail, onOpenTool }: ProcessProps) {
+export function Process({ messages, drafts = [], running, detailId, onDetail, onOpenTool }: ProcessProps) {
   const observations = new Map(messages.flatMap(message => message.payload.case === "observation" ? [[message.payload.value.toolCallId, message] as const] : []));
   const actionIds = new Set(messages.flatMap(message => message.payload.case === "action" ? [message.payload.value.toolCallId] : []));
   const questions = new Map(messages.flatMap(message => message.payload.case === "interaction" ? [[message.payload.value.toolCallId, message] as const] : []));
@@ -49,10 +52,12 @@ export function Process({ messages, running, detailId, onDetail, onOpenTool }: P
     } else entries.push(message);
   }
   return <>{entries.map((entry, index) => Array.isArray(entry)
-    ? <ToolGroup key={entry[0].id} calls={entry} observations={observations} open={running && index === entries.length - 1} running={running} detailId={detailId} onDetail={onDetail} onOpenTool={onOpenTool} />
+    ? <ToolGroup key={entry[0].id} calls={entry} observations={observations} open={running && !drafts.length && index === entries.length - 1} running={running} detailId={detailId} onDetail={onDetail} onOpenTool={onOpenTool} />
     : entry.payload.case === "interaction"
       ? <WorkQuestionRecord key={entry.payload.value.interactionId} message={entry} action={questionActions.get(entry.payload.value.toolCallId)} output={observations.get(entry.payload.value.toolCallId)} open={detailId === entry.id} onToggle={() => onDetail(detailId === entry.id ? null : entry.id)} />
       : <ProcessMessage key={entry.id} message={entry} detailId={detailId} onDetail={onDetail} />)}
+    {/* A Message Draft reads as the assistant update it becomes; only the recorded message is announced. */}
+    {drafts.map(draft => <div key={draft.key} className="wm-assistant" data-draft-key={draft.key}><Markdown streaming>{draft.text}</Markdown></div>)}
   </>;
 }
 

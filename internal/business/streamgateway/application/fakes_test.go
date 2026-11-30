@@ -137,6 +137,10 @@ func (f *fakeStream) publishDiagnostic(workID string, frame *query.Diagnostic) {
 	f.send(workID, &query.DiagnosticPayload{Frame: frame})
 }
 
+func (f *fakeStream) publishDraft(workID string, frame *query.MessageDraft) {
+	f.send(workID, &query.MessageDraftPayload{Frame: frame})
+}
+
 func (f *fakeStream) publishAccess(workID string, payload *query.WorkAccessPayload) {
 	f.send(workID, payload)
 }
