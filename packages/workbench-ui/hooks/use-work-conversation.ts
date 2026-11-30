@@ -111,7 +111,7 @@ export function useWorkConversation(workId: string | undefined, onWorkState?: (s
       if (message.timestamp) {
         const offset = Date.now() - timestampDate(message.timestamp).getTime();
         // A message delivered over a minute after it was made is a replay, not a clock reading.
-        if (offset < 60_000) setClock(current => current?.workId === workId && current.offset <= offset ? current : { workId, offset });
+        if (offset < 60_000) setClock(current => current !== undefined && current.workId === workId && current.offset <= offset ? current : { workId, offset });
       }
       const inputId = echoedInputId(message);
       const echo = Boolean(inputId) && sentIds().has(inputId);
@@ -145,7 +145,7 @@ export function useWorkConversation(workId: string | undefined, onWorkState?: (s
     newUserId: anchor && anchor.after === snapshot.newUserId ? anchor.id : snapshot.newUserId,
     localInputs,
     /** Milliseconds to add to a message time to read it on this browser's clock. */
-    clockOffset: clock?.workId === workId ? clock.offset : 0,
+    clockOffset: clock !== undefined && clock.workId === workId ? clock.offset : 0,
     /** Shows input sent during a Turn at once, before the Harness reads it. */
     addLocalInput: (input: LocalInput) => {
       sentIds().add(input.id);
