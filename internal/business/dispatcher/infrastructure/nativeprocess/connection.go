@@ -308,7 +308,8 @@ func (c *Connection) UserInput(ctx context.Context, id, text string) error {
 }
 
 // NewToolResponse uses the original native request when no replacement input is supplied.
-// Always-allow permissions use native suggestions rather than invented rule shapes.
+// Always-allow permissions use native suggestions rather than invented rule
+// shapes, with their rules remembered in the Work's project-local settings.
 // A denial's reason and a question's answers reach the Agent exactly as the
 // human gave them.
 type ToolResponse struct{ data []byte }
@@ -331,7 +332,11 @@ func NewToolResponse(request *Message, allow, always bool, reason string, input 
 			if len(request.Request.PermissionSuggestions) == 0 {
 				return ToolResponse{}, ErrProtocol
 			}
-			response["updatedPermissions"] = request.Request.PermissionSuggestions
+			updates, err := workLocalPermissions(request.Request.PermissionSuggestions)
+			if err != nil {
+				return ToolResponse{}, err
+			}
+			response["updatedPermissions"] = updates
 		}
 	}
 	data, err := json.Marshal(map[string]any{"type": "control_response", "response": map[string]any{

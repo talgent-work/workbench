@@ -229,3 +229,39 @@ func TestToolResponseCarriesTheHumanAnswerUnchanged(t *testing.T) {
 	require.NoError(t, json.Unmarshal(denied.data, &written))
 	require.Equal(t, "Not this time", written.Response.Response.Message)
 }
+
+// Always allow remembers the Harness's rules in the Work's project-local
+// settings whatever destination it suggested; a suggestion that is not a rule
+// keeps its own destination.
+func TestAlwaysAllowRemembersRulesInTheWorksProjectSettings(t *testing.T) {
+	request := &Message{Type: "control_request", RequestID: "permission-1"}
+	request.Request.Subtype = "can_use_tool"
+	request.Request.ToolName = "Bash"
+	request.Request.Input = json.RawMessage(`{"command":"npm test"}`)
+	request.Request.PermissionSuggestions = []json.RawMessage{
+		json.RawMessage(`{"type":"addRules","rules":[{"toolName":"Bash","ruleContent":"npm test"}],"behavior":"allow","destination":"userSettings"}`),
+		json.RawMessage(`{"type":"addRules","rules":[{"toolName":"Read"}],"behavior":"allow","destination":"session"}`),
+		json.RawMessage(`{"type":"setMode","mode":"acceptEdits","destination":"session"}`),
+	}
+	reply, err := NewToolResponse(request, true, true, "", nil)
+	require.NoError(t, err)
+	var written struct {
+		Response struct {
+			Response struct {
+				UpdatedPermissions []map[string]any `json:"updatedPermissions"`
+			} `json:"response"`
+		} `json:"response"`
+	}
+	require.NoError(t, json.Unmarshal(reply.data, &written))
+	updates := written.Response.Response.UpdatedPermissions
+	require.Len(t, updates, 3)
+	require.Equal(t, "localSettings", updates[0]["destination"])
+	require.Equal(t, []any{map[string]any{"toolName": "Bash", "ruleContent": "npm test"}}, updates[0]["rules"])
+	require.Equal(t, "localSettings", updates[1]["destination"])
+	require.Equal(t, map[string]any{"type": "setMode", "mode": "acceptEdits", "destination": "session"}, updates[2])
+
+	once, err := NewToolResponse(request, true, false, "", nil)
+	require.NoError(t, err)
+	require.NoError(t, json.Unmarshal(once.data, &written))
+	require.Empty(t, written.Response.Response.UpdatedPermissions, "Allow once remembers nothing")
+}

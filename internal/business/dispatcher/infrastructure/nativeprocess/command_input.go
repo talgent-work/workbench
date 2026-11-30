@@ -18,12 +18,12 @@ func (s *ProtocolState) AppendCommandInput(workID string, native *Message, messa
 	}
 	return append(messages, &dispatcherpublicv1.UnifiedMessage{
 		AgentWorkId: workID, Kind: dispatcherpublicv1.UnifiedMessageKind_UNIFIED_MESSAGE_KIND_USER,
-		Payload: &dispatcherpublicv1.UnifiedMessage_Message{Message: inputContent(input.Text)},
+		Payload: &dispatcherpublicv1.UnifiedMessage_Message{Message: inputContent(native.CommandUUID, input.Text)},
 	})
 }
 
-func inputContent(text string) *dispatcherpublicv1.MessagePayload {
-	return &dispatcherpublicv1.MessagePayload{Content: []*dispatcherpublicv1.ContentBlock{{Type: dispatcherpublicv1.ContentBlockType_CONTENT_BLOCK_TYPE_TEXT, Text: text}}}
+func inputContent(inputID, text string) *dispatcherpublicv1.MessagePayload {
+	return &dispatcherpublicv1.MessagePayload{InputId: inputID, Content: []*dispatcherpublicv1.ContentBlock{{Type: dispatcherpublicv1.ContentBlockType_CONTENT_BLOCK_TYPE_TEXT, Text: text}}}
 }
 
 func isInputDisposition(native *Message) bool {
