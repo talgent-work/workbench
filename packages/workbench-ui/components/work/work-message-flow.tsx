@@ -24,6 +24,9 @@ export function WorkMessageFlow({ conversation, currentTurnId, waiting, onOpenTo
   // place while the request runs, and the window it was taken from: the page
   // lands only in a later window, and the reader keeps any scrolling since.
   const scrollAnchor = useRef<{ id: string; top: number; turns: Conversation["turns"] } | null>(null);
+  // Where the anchored local bubble last sat in the view: its echo takes that
+  // place, however much of the work above it collapses.
+  const bubbleTop = useRef<{ inputId: string; top: number } | null>(null);
   const lastTop = useRef(0);
   const touchY = useRef<number | null>(null);
   const frame = useRef(0);
@@ -48,6 +51,11 @@ export function WorkMessageFlow({ conversation, currentTurnId, waiting, onOpenTo
       setAway(!follow.current && !hold.current && element.scrollHeight - element.scrollTop - element.clientHeight > element.clientHeight / 3);
     });
   }, []);
+  const recordBubble = useCallback((element: HTMLElement) => {
+    const id = anchored.current?.startsWith("local-") ? anchored.current.slice("local-".length) : undefined;
+    const bubble = id && document.getElementById(`wm-user-local-${id}`);
+    if (bubble) bubbleTop.current = { inputId: id, top: bubble.getBoundingClientRect().top - element.getBoundingClientRect().top };
+  }, []);
   const scrollToTurn = useCallback((id: string) => {
     const element = scroller.current, target = document.getElementById(`wm-user-${id}`);
     if (!element || !target) return false;
@@ -71,13 +79,18 @@ export function WorkMessageFlow({ conversation, currentTurnId, waiting, onOpenTo
         follow.current = false; hold.current = true; anchored.current = conversation.newUserId;
         element.scrollTop += target.getBoundingClientRect().top - element.getBoundingClientRect().top - element.clientHeight / 3;
       }
+    } else if (bubbleTop.current && !document.getElementById(`wm-user-local-${bubbleTop.current.inputId}`)) {
+      const echo = element.querySelector<HTMLElement>(`[data-input-id="${CSS.escape(bubbleTop.current.inputId)}"]`);
+      if (echo) element.scrollTop += echo.getBoundingClientRect().top - element.getBoundingClientRect().top - bubbleTop.current.top;
+      bubbleTop.current = null;
     } else if (scrollAnchor.current && !conversation.loading && scrollAnchor.current.turns !== conversation.turns) {
       const target = document.getElementById(scrollAnchor.current.id);
       if (target) element.scrollTop += target.getBoundingClientRect().top - scrollAnchor.current.top;
       scrollAnchor.current = null;
     } else if (follow.current) element.scrollTop = element.scrollHeight;
+    recordBubble(element);
     measure(element);
-  }, [conversation.turns, conversation.newUserId, conversation.loading, scrollToTurn, measure]);
+  }, [conversation.turns, conversation.localInputs, conversation.newUserId, conversation.loading, scrollToTurn, measure, recordBubble]);
   useEffect(() => {
     const element = scroller.current;
     if (!element) return;
@@ -128,6 +141,7 @@ export function WorkMessageFlow({ conversation, currentTurnId, waiting, onOpenTo
     follow.current = !hold.current && !conversation.browsingHistory && (distance <= 2 || (!upward && distance < 80));
     const anchor = scrollAnchor.current && document.getElementById(scrollAnchor.current.id);
     if (anchor) scrollAnchor.current!.top = anchor.getBoundingClientRect().top;
+    recordBubble(element);
     measure(element);
     if (hold.current || conversation.error) return;
     if (element.scrollTop < 100) loadPage("older");
@@ -220,7 +234,7 @@ function LocalInputs({ inputs, anchoredId }: { inputs: LocalInput[]; anchoredId?
 }
 
 function UserMessage({ user }: { user: UnifiedMessage }) {
-  return <div className="wm-user" id={`wm-user-${user.id}`} data-message-id={user.id}><p tabIndex={-1}>{user.payload.case === "message" && user.payload.value.content.map((block, index) =>
+  return <div className="wm-user" id={`wm-user-${user.id}`} data-message-id={user.id} data-input-id={echoedInputId(user) || undefined}><p tabIndex={-1}>{user.payload.case === "message" && user.payload.value.content.map((block, index) =>
     block.type === ContentBlockType.TEXT ? <Fragment key={index}>{index > 0 ? "\n\n" : ""}{block.text}</Fragment>
       : block.type === ContentBlockType.IMAGE ? /^(image\/(png|jpeg|gif|webp))$/.test(block.mimeType)
         ? <img key={index} src={`data:${block.mimeType};base64,${block.text}`} alt="Attached image" loading="lazy" decoding="async" />

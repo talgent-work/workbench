@@ -117,7 +117,6 @@ export function useWorkConversation(workId: string | undefined, onWorkState?: (s
       const echo = Boolean(inputId) && sentIds().has(inputId);
       if (echo) {
         sentIds().delete(inputId);
-        setLocal(current => current.workId === workId ? { ...current, inputs: current.inputs.filter(input => input.id !== inputId) } : current);
         // Input recorded inside a Turn that already shows work is a Steer.
         if (conversation.getSnapshot().turns.some(turn => turn.turnId === message.turnId)) onEvent?.({ kind: "steer-read" });
       }
