@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Code, ConnectError } from "@connectrpc/connect";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import { UnifiedMessageKind, type UnifiedMessage } from "@talgent/contracts/dispatcher/public/v1/unified_message_pb";
-import type { StreamDiagnosticFrame, WorkStateFrame, WatchStreamResponse } from "@talgent/contracts/streamgateway/public/v1/streamgateway_pb";
+import type { MessageDraftFrame, StreamDiagnosticFrame, WorkStateFrame, WatchStreamResponse } from "@talgent/contracts/streamgateway/public/v1/streamgateway_pb";
 import { useWorkStreamSource } from "../lib/work-stream-source";
 
 interface WorkStreamOptions {
@@ -10,6 +10,8 @@ interface WorkStreamOptions {
   kinds?: UnifiedMessageKind[];
   includeUnattributedErrors?: boolean;
   onMessage: (message: UnifiedMessage) => void;
+  /** Part of the root Agent's assistant text still being generated; never stored. */
+  onMessageDraft?: (frame: MessageDraftFrame) => void;
   onWorkState?: (state: WorkStateFrame) => void;
   /** A live notice that is not part of the message stream and is never stored. */
   onDiagnostic?: (diagnostic: StreamDiagnosticFrame) => void;
@@ -114,6 +116,11 @@ export function useWorkStream(options: WorkStreamOptions) {
               const unknownError = includeUnattributedErrors && message.agent === undefined && message.kind === UnifiedMessageKind.ERROR;
               if (message.agentWorkId !== workId || (message.agent !== "" && !unknownError) || (filters.length && !filters.includes(message.kind))) continue;
               callbacks.current.onMessage(message);
+            } else if (event.payload.case === "messageDraft") {
+              // A Message Draft is the root Agent's assistant text.
+              const frame = event.payload.value;
+              if (frame.agentWorkId !== workId || (filters.length && !filters.includes(UnifiedMessageKind.ASSISTANT))) continue;
+              callbacks.current.onMessageDraft?.(frame);
             } else if (event.payload.case === "workState" && event.payload.value.agentWorkId === workId) {
               callbacks.current.onWorkState?.(event.payload.value);
             } else if (event.payload.case === "diagnostic" && event.payload.value.agentWorkId === workId) {
