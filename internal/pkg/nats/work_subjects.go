@@ -4,12 +4,14 @@ import "strings"
 
 // A Work's live frames travel on work.<id>.<kind>, so StreamGateway reads all
 // of one Work's frames through a single work.<id>.> subscription. Dispatcher
-// publishes messages and diagnostics, Agent the state and access frames.
+// publishes messages, Message Drafts and diagnostics, Agent the state and
+// access frames.
 const (
-	WorkMessageFrames    = "message"
-	WorkDiagnosticFrames = "diagnostic"
-	WorkStateFrames      = "state"
-	WorkAccessFrames     = "access"
+	WorkMessageFrames      = "message"
+	WorkMessageDraftFrames = "draft"
+	WorkDiagnosticFrames   = "diagnostic"
+	WorkStateFrames        = "state"
+	WorkAccessFrames       = "access"
 )
 
 const workSubjectPrefix = "work."
