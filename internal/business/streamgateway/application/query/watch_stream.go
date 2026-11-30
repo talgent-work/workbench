@@ -150,6 +150,13 @@ func (w *WatchStream) forward(ctx context.Context, reader *LiveReader, scope mes
 			if err := deliver(payload); err != nil {
 				return err
 			}
+		case draft := <-reader.drafts:
+			if !scope.admits(draft) {
+				continue
+			}
+			if err := deliver(draft); err != nil {
+				return err
+			}
 		case <-heartbeat.C:
 			if err := deliver(&HeartbeatPayload{}); err != nil {
 				return err

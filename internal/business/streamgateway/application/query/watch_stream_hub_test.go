@@ -297,29 +297,39 @@ func TestAReaderThatFallsBehindLosesOnlyItsOwnFrames(t *testing.T) {
 	}
 }
 
-// Message Drafts share a reader's bounded buffer with messages: beyond it the
-// newest are dropped and counted as Message Drafts, and the next keyframe
-// recovers the text.
-func TestAReaderThatFallsBehindDropsItsNewestMessageDrafts(t *testing.T) {
+// A Message Draft never costs a message its place: a reader flooded with
+// drafts drops its newest drafts, counted as Message Drafts, and still queues
+// every message; the next whole-text frame recovers a dropped draft.
+func TestMessageDraftsNeverCrowdOutMessages(t *testing.T) {
 	stream := newHubStream()
 	drops := &countedDrops{}
 	registry := newTestRegistry(stream, drops)
 	slow, _ := registry.Acquire(t.Context(), "w1", "slow")
 	defer slow.Close()
-	for i := range liveReaderBuffer + 2 {
+	for i := range 2 * liveReaderBuffer {
 		stream.send("w1", &MessageDraftPayload{Frame: &MessageDraft{AgentWorkID: "w1", DraftKey: "msg_1:0", Offset: uint32(i), Text: "x"}})
 	}
-	if got := len(slow.data); got != liveReaderBuffer {
-		t.Fatalf("slow reader queued %d, want its buffer full", got)
+	for i := range liveReaderBuffer {
+		stream.send("w1", message(string(rune('a'+i%26))))
 	}
+
 	drops.mu.Lock()
-	dropped := drops.kinds["message_draft"]
+	droppedMessages, droppedDrafts := drops.kinds["message"], drops.kinds["message_draft"]
 	drops.mu.Unlock()
-	if dropped != 2 {
-		t.Fatalf("dropped Message Drafts counted = %d, want 2", dropped)
+	if droppedMessages != 0 {
+		t.Fatalf("messages dropped = %d, want none", droppedMessages)
 	}
-	if first := nextData(t, slow).(*MessageDraftPayload); first.Frame.Offset != 0 {
-		t.Fatalf("first queued offset = %d, want the oldest kept", first.Frame.Offset)
+	if droppedDrafts == 0 {
+		t.Fatal("no Message Draft dropped, want the newest counted")
+	}
+	messages := 0
+	for range liveReaderBuffer {
+		if _, ok := nextData(t, slow).(*UnifiedMessagePayload); ok {
+			messages++
+		}
+	}
+	if messages != liveReaderBuffer {
+		t.Fatalf("messages queued = %d, want %d", messages, liveReaderBuffer)
 	}
 }
 
