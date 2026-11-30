@@ -20,8 +20,8 @@ const base = 1700000000000;
 const at = (seconds: number, value: UnifiedMessage) => create(UnifiedMessageSchema, { ...value, timestamp: timestampFromDate(new Date(base + seconds * 1000)) });
 const user = at(0, textMessage("u", "turn", UnifiedMessageKind.USER, "Explain the build"));
 /** The recorded assistant text a Message Draft becomes. */
-function recorded(id: string, seconds: number, text: string, draftKey: string) {
-  const message = at(seconds, textMessage(id, "turn", UnifiedMessageKind.ASSISTANT, text));
+function recorded(id: string, seconds: number, text: string, draftKey: string, turnId = "turn") {
+  const message = at(seconds, textMessage(id, turnId, UnifiedMessageKind.ASSISTANT, text));
   if (message.payload.case === "message") message.payload.value.draftKey = draftKey;
   return message;
 }
@@ -113,4 +113,43 @@ it("removes a Message Draft that ends empty and keeps the running tool group ope
   act(() => feed.draft("m2:0", 0, "The retried reply"));
   expect(await screen.findByText("The retried reply")).toBeVisible();
   expect(screen.getAllByText(/reply|try/)).toHaveLength(1);
+});
+
+// A reader that joined mid-reply, or still holds an earlier Turn's drafts,
+// may get a draft's recorded message before its late frames: they still bring
+// nothing back.
+it("drops late frames of a recorded draft whatever Turn the reader held", async () => {
+  const feed = await open();
+  act(() => feed.message(recorded("a1", 2, "Checking the config.", "m1:0")));
+  await screen.findByText("Checking the config.");
+  act(() => { feed.draft("m1:0", 0, "Checking the config"); feed.draft("m2:0", 0, "Next step"); });
+  await screen.findByText("Next step");
+  expect(screen.queryByText("Checking the config")).not.toBeInTheDocument();
+
+  act(() => { feed.draft("o1:0", 0, "Earlier", "other-turn"); feed.message(recorded("a2", 3, "Reading the logs.", "m3:0")); });
+  await screen.findByText("Reading the logs.");
+  act(() => { feed.draft("m3:0", 0, "Reading the logs"); feed.draft("m4:0", 0, "Then the tests"); });
+  await screen.findByText("Then the tests");
+  expect(screen.queryByText("Reading the logs")).not.toBeInTheDocument();
+});
+
+// A process that ends mid-reply leaves no fragment: once the Work stops
+// working, its drafts are gone even if no empty frame reached the reader.
+it("drops Message Drafts once the Work stops working", async () => {
+  const feed = await open();
+  act(() => { feed.draft("m1:0", 0, "Half a sentence"); feed.state("working"); });
+  await screen.findByText("Half a sentence");
+  act(() => feed.state("stopped"));
+  await vi.waitFor(() => expect(screen.queryByText("Half a sentence")).not.toBeInTheDocument());
+});
+
+// A Turn a background task started has no recorded message yet when its reply
+// begins: its drafts still show, after everything recorded.
+it("shows the Message Drafts of a Turn without recorded messages", async () => {
+  const feed = await open();
+  act(() => feed.draft("b1:0", 0, "The background build finished", "background-turn"));
+  expect(await screen.findByText("The background build finished")).toBeVisible();
+  act(() => feed.message(recorded("a1", 5, "The background build finished.", "b1:0", "background-turn")));
+  expect(await screen.findByText("The background build finished.")).toBeVisible();
+  expect(screen.queryByText("The background build finished")).not.toBeInTheDocument();
 });

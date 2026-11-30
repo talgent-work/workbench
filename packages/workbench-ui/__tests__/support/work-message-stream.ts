@@ -1,7 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { ContentBlockType, UnifiedMessageSchema, type UnifiedMessage, type UnifiedMessageKind } from "@talgent/contracts/dispatcher/public/v1/unified_message_pb";
-import { MessageDraftFrameSchema } from "@talgent/contracts/streamgateway/public/v1/streamgateway_pb";
+import { MessageDraftFrameSchema, WorkStateFrameSchema } from "@talgent/contracts/streamgateway/public/v1/streamgateway_pb";
 import type { Mock } from "vitest";
 
 type Frame = { payload: { case: string; value: unknown } };
@@ -31,6 +31,8 @@ export function liveFeed(watch: Mock) {
     message: (message: UnifiedMessage) => push({ payload: { case: "message", value: message } }),
     /** Part of a Message Draft of the Work's Turn, as the stream tells it. */
     draft: (draftKey: string, offset: number, text: string, turnId = "turn") => push({ payload: { case: "messageDraft", value: create(MessageDraftFrameSchema, { agentWorkId: "work", turnId, draftKey, offset, text }) } }),
+    /** The Work's state, as the stream tells it when it changes. */
+    state: (state: string) => push({ payload: { case: "workState", value: create(WorkStateFrameSchema, { agentWorkId: "work", state }) } }),
     /** Ends the current stream, as a dropped connection does. */
     end: () => push(null),
   };

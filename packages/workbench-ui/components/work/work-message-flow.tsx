@@ -1,4 +1,4 @@
-import { Fragment, memo, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Button, Tooltip } from "@heroui/react";
 import { ArrowDown, Check, ChevronDown, Copy } from "lucide-react";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
@@ -37,6 +37,11 @@ export function WorkMessageFlow({ conversation, currentTurnId, waiting, onOpenTo
   // Keep at most one inline output reader mounted across the whole window.
   const [detailId, setDetailId] = useState<string | null>(null);
   const navigationTurns = conversation.navigationTurns;
+  const { drafts, turns, browsingHistory } = conversation;
+  // A Turn a background task started has no recorded message when its reply
+  // begins: its drafts show in a Turn of their own, after everything recorded.
+  const draftTurn = useMemo<WorkTurn | undefined>(() => drafts.drafts.length && drafts.turnId && !browsingHistory && !turns.some(turn => turn.turnId === drafts.turnId)
+    ? { key: `drafts-${drafts.turnId}`, turnId: drafts.turnId, messages: [] } : undefined, [drafts, turns, browsingHistory]);
   const navigation = useRef(navigationTurns);
   useEffect(() => { navigation.current = navigationTurns; });
   const pendingTurn = useRef<string | null>(null);
@@ -150,7 +155,7 @@ export function WorkMessageFlow({ conversation, currentTurnId, waiting, onOpenTo
   }}>
     <div className="wm-conversation">
       {conversation.loading && <p className="sr-only" role="status">Loading messages…</p>}
-      {conversation.turns.map(turn => <TurnView key={turn.key} turn={turn} drafts={turn.turnId && turn.turnId === conversation.drafts.turnId ? conversation.drafts.drafts : undefined} active={Boolean(turn.turnId && turn.turnId === currentTurnId)} waiting={waiting} anchoredId={conversation.newUserId} clockOffset={conversation.clockOffset} detailId={detailId} onDetail={setDetailId} onOpenTool={onOpenTool} />)}
+      {(draftTurn ? [...turns, draftTurn] : turns).map(turn => <TurnView key={turn.key} turn={turn} drafts={turn.turnId && turn.turnId === drafts.turnId ? drafts.drafts : undefined} active={Boolean(turn.turnId && turn.turnId === currentTurnId)} waiting={waiting} anchoredId={conversation.newUserId} clockOffset={conversation.clockOffset} detailId={detailId} onDetail={setDetailId} onOpenTool={onOpenTool} />)}
       {conversation.localInputs.length > 0 && <LocalInputs inputs={conversation.localInputs} anchoredId={conversation.newUserId} />}
     </div>
   </div>

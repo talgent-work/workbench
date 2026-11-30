@@ -28,7 +28,9 @@ const endedLimit = 16;
 export class MessageDrafts {
   private turnId = "";
   private drafts = new Map<string, MessageDraft & { length: number }>();
-  // Recorded drafts and ended Turns: their late frames are discarded.
+  // Recorded drafts and ended Turns: their late frames are discarded. Both
+  // outlive a change of Turn, since a recorded message may arrive before the
+  // reader saw any frame of its Turn.
   private settled = new Set<string>();
   private ended = new Set<string>();
   private snapshot: MessageDraftsSnapshot = { turnId: "", drafts: [] };
@@ -60,7 +62,7 @@ export class MessageDrafts {
   /** A recorded message replaces the draft it names; later frames for it are discarded. */
   settle(message: UnifiedMessage) {
     const key = message.payload.case === "message" ? message.payload.value.draftKey : "";
-    if (!key || (this.turnId && message.turnId !== this.turnId)) return;
+    if (!key) return;
     remember(this.settled, key, settledLimit);
     if (this.drafts.delete(key)) this.publish();
   }
@@ -72,7 +74,9 @@ export class MessageDrafts {
     if (turnId === this.turnId) this.reset("");
   }
 
-  /** After a reconnect, history holds what was recorded; drafts resume from their next offset-0 frame. */
+  /** Drops every draft: after a reconnect history holds what was recorded and
+   * drafts resume from their next offset-0 frame; once the Work stops working
+   * no message will replace them. */
   clear() {
     if (!this.drafts.size) return;
     this.drafts.clear();
@@ -83,7 +87,6 @@ export class MessageDrafts {
     const changed = this.drafts.size > 0;
     this.turnId = turnId;
     this.drafts.clear();
-    this.settled.clear();
     if (changed) this.publish();
   }
 

@@ -113,7 +113,13 @@ export function useWorkConversation(workId: string | undefined, onWorkState?: (s
     return [...turns.values()];
   }, [index.data, liveAnchors, workId, snapshot.turns]);
   const live = useWorkStream({
-    workId, includeUnattributedErrors: true, onWorkState, onAccessWithdrawn,
+    workId, includeUnattributedErrors: true, onAccessWithdrawn,
+    onWorkState: state => {
+      // Drafts live only while a Turn runs: a process that ended mid-reply
+      // leaves no fragment behind.
+      if (state.state && state.state !== "working") messageDrafts.clear();
+      onWorkState?.(state);
+    },
     onDiagnostic: diagnostic => { if (workId) notifyWorkNotice(workId, diagnostic); },
     onMessageDraft: frame => messageDrafts.apply(frame),
     onMessage: message => {
