@@ -6,13 +6,12 @@ import (
 	"github.com/samber/oops"
 )
 
-// draftSnapshotBytes bounds the draft text a snapshot keeps. A draft whose
-// text would pass it is kept without its text: the replica resuming from the
-// snapshot still names it on its recorded message, but tells readers nothing
-// more of it. A reader keeps the text it already holds until the recorded
-// message replaces it; a reader joining after the resumption sees that draft
-// only once it is recorded.
-const draftSnapshotBytes = 256 << 10
+// The snapshot keeps at most draftTextBytes of draft text in all. A draft
+// whose text would pass it is kept without its text: the replica resuming from
+// the snapshot still names it on its recorded message, but tells readers
+// nothing more of it. A reader keeps the text it already holds until the
+// recorded message replaces it; a reader joining after the resumption sees
+// that draft only once it is recorded.
 
 // storedDrafts is the snapshot form of MessageDrafts: the drafts still being
 // generated and the run state that keeps them going. Drafts refer to each
@@ -39,7 +38,7 @@ func (f MessageDrafts) MarshalJSON() ([]byte, error) {
 	if f.open != nil {
 		stored.Open = f.open.Key
 	}
-	budget := draftSnapshotBytes
+	budget := draftTextBytes
 	for _, draft := range f.live {
 		kept := storedDraft{Key: draft.Key, TurnID: draft.TurnID, Runes: draft.runes, Joined: draft.joined, Untold: draft.untold}
 		if text := draft.Text(); !kept.Untold && len(text) <= budget {

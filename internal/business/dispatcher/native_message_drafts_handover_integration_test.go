@@ -108,3 +108,30 @@ func awaitResumption(t *testing.T, execd *fakeExecd, after int) int64 {
 	}
 	return 0
 }
+
+// A draft another replica told readers and that is discarded while the
+// stream is replayed is told empty once the new owner catches up.
+func TestDraftDiscardedDuringReplayIsToldEmpty(t *testing.T) {
+	ctx := t.Context()
+	nc := connectTestNATS(t)
+	execd := newFakeExecd(t)
+	execd.write(initialized)
+	replicas := newNativeReplicas(t)
+	records := &nativeRecords{}
+	delivery := newDraftDelivery(t, records, nc)
+	a := replicas.replica("a", records, delivery)
+	target := command.ConnectExecution{WorkID: "drafts-" + uuid.NewString(), Endpoint: execd.server.URL, AccessToken: "fixture", ProcessID: "process", NativeSessionID: uuid.NewString()}
+	reader := readDrafts(t, nc, target.WorkID)
+	require.NoError(t, a.Connect(ctx, target))
+	<-execd.attaches
+	execd.write(messageStart("msg_1"), blockStart(0, "text"), textDelta(0, "Abandoned "))
+	reader.awaitText(t, "msg_1:0", "Abandoned ")
+
+	// No peer takes the stream; the retried request is read only as replay.
+	require.NoError(t, a.Shutdown(ctx))
+	execd.write(messageStart("msg_2"), blockStart(0, "text"), textDelta(0, "Retried"))
+	b := replicas.replica("b", records, delivery)
+	require.NoError(t, b.Connect(ctx, target))
+	awaitResumption(t, execd, len(initialized)+1)
+	reader.awaitEmptied(t, "msg_1:0")
+}

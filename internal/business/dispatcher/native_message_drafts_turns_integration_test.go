@@ -53,7 +53,7 @@ func TestRetriedModelMessageDiscardsTheEarlierDraft(t *testing.T) {
 }
 
 // Cancel Turn: text the Harness records when it stops keeps naming its
-// draft; a draft it records nothing for is only ended by the Turn's result.
+// draft; a draft it records nothing for is told empty at the Turn's result.
 func TestCancelledTurnKeepsOnlyRecordedText(t *testing.T) {
 	ctx := t.Context()
 	nc := connectTestNATS(t)

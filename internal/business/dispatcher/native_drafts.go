@@ -22,17 +22,61 @@ const (
 // Drafts on the current attachment. The drafts themselves are stream state.
 type draftsTold struct {
 	// due wakes the publisher; it holds at most one wake.
-	due       chan struct{}
-	published map[string]*draftPublication
+	due chan struct{}
+	// attachment counts attachments, so a frame published for an earlier one
+	// does not count as told to the current one's readers.
+	attachment int
+	published  map[string]*draftPublication
+	// failed are drafts a frame of which could not be published; each
+	// failure is logged once per draft.
+	failed map[string]bool
 }
 
+// draftPublication is what readers were told of one draft.
 type draftPublication struct {
 	bytes, runes int
 	keyframedAt  time.Time
 }
 
+// dueDraft is a frame readers are due and what telling it advances.
+type dueDraft struct {
+	frame *streamgatewaypublicv1.MessageDraftFrame
+	// bytes and runes are the draft's told length once the frame is
+	// published; a whole frame restarts the keyframe interval.
+	bytes, runes int
+	whole        bool
+	discarded    bool
+}
+
 func newDraftsTold() draftsTold {
-	return draftsTold{due: make(chan struct{}, 1), published: map[string]*draftPublication{}}
+	return draftsTold{due: make(chan struct{}, 1), published: map[string]*draftPublication{}, failed: map[string]bool{}}
+}
+
+// record counts a published frame as told; a frame that failed is not, so the
+// draft's next frame holds what readers missed. It reports a draft's first
+// failure. The caller holds entry.mu.
+func (t *draftsTold) record(due dueDraft, attachment int, now time.Time, err error) bool {
+	key := due.frame.GetDraftKey()
+	switch {
+	case attachment != t.attachment:
+		return false
+	case err != nil:
+		first := !t.failed[key]
+		t.failed[key] = true
+		return first
+	case due.discarded:
+		return false
+	}
+	told := t.published[key]
+	if told == nil {
+		told = &draftPublication{}
+		t.published[key] = told
+	}
+	told.bytes, told.runes = due.bytes, due.runes
+	if due.whole {
+		told.keyframedAt = now
+	}
+	return false
 }
 
 // observeDrafts folds a native message into the Work's Message Drafts and
@@ -46,10 +90,10 @@ func (entry *nativeExecution) observeDrafts(native *nativeprocess.Message, messa
 }
 
 // tellDrafts wakes the publisher once replay has caught up; until then the
-// fold only rebuilds. The caller holds entry.mu.
+// fold only rebuilds, and keeps what it discards for the attachment to tell.
+// The caller holds entry.mu.
 func (entry *nativeExecution) tellDrafts() {
 	if !entry.attached {
-		entry.Drafts.TakeDiscarded()
 		return
 	}
 	select {
@@ -61,6 +105,7 @@ func (entry *nativeExecution) tellDrafts() {
 // restartDrafts makes the next frame of every draft whole, as a new
 // attachment's readers may hold nothing of it. The caller holds entry.mu.
 func (entry *nativeExecution) restartDrafts() {
+	entry.told.attachment++
 	clear(entry.told.published)
 	entry.tellDrafts()
 }
@@ -70,23 +115,13 @@ func (entry *nativeExecution) restartDrafts() {
 // publication never delays the Harness Output Stream, and a lost frame is
 // recovered by the next whole one.
 func (m *NativeExecutions) publishDrafts(ctx context.Context, entry *nativeExecution) {
-	failing := false
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-entry.told.due:
 		}
-		entry.mu.Lock()
-		frames := entry.dueDraftFrames(time.Now())
-		entry.mu.Unlock()
-		for _, frame := range frames {
-			err := m.delivery.PublishDraft(ctx, frame)
-			if err != nil && !failing {
-				m.logger.WarnContext(ctx, "Message Draft publication failed", "agent_work_id", entry.target.WorkID, "error", err)
-			}
-			failing = err != nil
-		}
+		m.publishDueDrafts(ctx, entry)
 		select {
 		case <-ctx.Done():
 			return
@@ -95,55 +130,73 @@ func (m *NativeExecutions) publishDrafts(ctx context.Context, entry *nativeExecu
 	}
 }
 
-// dueDraftFrames are the frames readers have not been told yet: a draft's
-// first frame and one every draftKeyframeInterval hold its whole text, others
-// continue it, and a discarded draft readers saw is told empty. A draft whose
-// text a bounded snapshot dropped is told nothing. The caller holds entry.mu.
-func (entry *nativeExecution) dueDraftFrames(now time.Time) []*streamgatewaypublicv1.MessageDraftFrame {
-	if !entry.attached {
-		entry.Drafts.TakeDiscarded()
-		return nil
-	}
-	published := entry.told.published
-	frame := func(draft *nativeprocess.MessageDraft, offset int, text string) *streamgatewaypublicv1.MessageDraftFrame {
-		return &streamgatewaypublicv1.MessageDraftFrame{AgentWorkId: entry.target.WorkID, TurnId: draft.TurnID, DraftKey: draft.Key, Offset: uint32(offset), Text: text}
-	}
-	var frames []*streamgatewaypublicv1.MessageDraftFrame
-	for _, draft := range entry.Drafts.TakeDiscarded() {
-		if _, seen := published[draft.Key]; seen {
-			frames = append(frames, frame(draft, 0, ""))
-			delete(published, draft.Key)
+// publishDueDrafts publishes the frames readers are due now.
+func (m *NativeExecutions) publishDueDrafts(ctx context.Context, entry *nativeExecution) {
+	now := time.Now()
+	entry.mu.Lock()
+	due, attachment := entry.dueDrafts(now), entry.told.attachment
+	entry.mu.Unlock()
+	for _, draft := range due {
+		err := m.delivery.PublishDraft(ctx, draft.frame)
+		entry.mu.Lock()
+		firstFailure := entry.told.record(draft, attachment, now, err)
+		entry.mu.Unlock()
+		if firstFailure {
+			m.logger.WarnContext(ctx, "Message Draft publication failed", "agent_work_id", entry.target.WorkID, "draft_key", draft.frame.GetDraftKey(), "error", err)
 		}
 	}
-	live := map[string]bool{}
+}
+
+// dueDrafts are the frames readers have not been told yet: a draft's first
+// frame and one every draftKeyframeInterval hold its whole text, others
+// continue it, and a discarded draft is told empty. A discarded draft may have
+// been told by an earlier attachment, so it is told empty even when this one
+// told it nothing; readers ignore an empty frame for a draft they do not
+// hold. A draft past the told bound is told nothing. The caller holds
+// entry.mu.
+func (entry *nativeExecution) dueDrafts(now time.Time) []dueDraft {
+	if !entry.attached {
+		return nil
+	}
+	told := &entry.told
+	frame := func(turnID, key string, offset int, text string) *streamgatewaypublicv1.MessageDraftFrame {
+		return &streamgatewaypublicv1.MessageDraftFrame{AgentWorkId: entry.target.WorkID, TurnId: turnID, DraftKey: key, Offset: uint32(offset), Text: text}
+	}
+	var due []dueDraft
+	kept := map[string]bool{}
+	for _, draft := range entry.Drafts.TakeDiscarded() {
+		due = append(due, dueDraft{frame: frame(draft.TurnID, draft.Key, 0, ""), discarded: true})
+		kept[draft.Key] = true
+	}
 	for _, draft := range entry.Drafts.Live() {
 		if draft.Untold() {
 			continue
 		}
-		live[draft.Key] = true
+		kept[draft.Key] = true
 		text := draft.Text()
-		told := published[draft.Key]
+		published := told.published[draft.Key]
+		next := dueDraft{bytes: len(text), runes: draft.Length()}
 		switch {
-		case told == nil && text == "":
+		case published == nil && text == "":
 			continue
-		case told == nil:
-			told = &draftPublication{}
-			published[draft.Key] = told
-		case told.bytes == len(text):
+		case published != nil && published.bytes == len(text):
 			continue
+		case published == nil || now.Sub(published.keyframedAt) >= draftKeyframeInterval:
+			next.frame, next.whole = frame(draft.TurnID, draft.Key, 0, text), true
+		default:
+			next.frame = frame(draft.TurnID, draft.Key, published.runes, text[published.bytes:])
 		}
-		if told.keyframedAt.IsZero() || now.Sub(told.keyframedAt) >= draftKeyframeInterval {
-			frames = append(frames, frame(draft, 0, text))
-			told.keyframedAt = now
-		} else {
-			frames = append(frames, frame(draft, told.runes, text[told.bytes:]))
-		}
-		told.bytes, told.runes = len(text), draft.Length()
+		due = append(due, next)
 	}
-	for key := range published {
-		if !live[key] {
-			delete(published, key)
+	for key := range told.published {
+		if !kept[key] {
+			delete(told.published, key)
 		}
 	}
-	return frames
+	for key := range told.failed {
+		if !kept[key] {
+			delete(told.failed, key)
+		}
+	}
+	return due
 }

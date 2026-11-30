@@ -25,8 +25,20 @@ type MessageDrafts struct {
 	blocks map[int]*MessageDraft
 	// live are the drafts no recorded message replaced yet, in order.
 	live []*MessageDraft
-	// discarded are drafts no recorded message will replace.
-	discarded []*MessageDraft
+	// discarded are drafts with text that no recorded message will replace,
+	// not yet taken to be told empty: a replay keeps the latest
+	// discardedDraftsKept of them for the attachment that follows it.
+	discarded []DiscardedDraft
+}
+
+// discardedDraftsKept bounds the discarded drafts awaiting an attachment.
+// Older ones belong to Turns whose results readers already applied.
+const discardedDraftsKept = 32
+
+// DiscardedDraft names a Message Draft no recorded message will replace.
+type DiscardedDraft struct {
+	Key    string
+	TurnID string
 }
 
 // MessageDraft is one Message Draft's text so far.
@@ -38,10 +50,16 @@ type MessageDraft struct {
 	// joined marks a following text block, which the recorded message keeps
 	// as its own block and readers show after a blank line.
 	joined bool
-	// untold marks a draft whose text a bounded snapshot dropped: readers are
-	// told nothing more of it, and its recorded message still replaces it.
+	// untold marks a draft whose text passed draftTextBytes or a bounded
+	// snapshot dropped: readers are told nothing more of it, and its recorded
+	// message still replaces it.
 	untold bool
 }
+
+// draftTextBytes bounds the text a Message Draft is told with, so a frame
+// stays within the live path's payload limit and a long reply's whole-text
+// frames stay bounded. A draft passing it is told no further.
+const draftTextBytes = 256 << 10
 
 // Text is the draft's text so far.
 func (d *MessageDraft) Text() string { return d.text.String() }
@@ -61,9 +79,10 @@ func (f *MessageDrafts) Observe(native *Message, turnID string) bool {
 	}
 	switch native.Type {
 	case "result":
-		// A finished Turn ends its drafts; readers drop them at its result.
-		f.reset("")
-		return false
+		// A finished Turn ends its drafts: those its recorded messages did
+		// not replace, such as a cancelled Turn's text or a final reply the
+		// result repeats, are discarded.
+		return f.End()
 	case "stream_event":
 	default:
 		return false
@@ -73,8 +92,7 @@ func (f *MessageDrafts) Observe(native *Message, turnID string) bool {
 	case "message_start":
 		// A new model message in the Turn replaces any earlier one the
 		// Harness abandoned, such as a request it retried.
-		abandoned := len(f.live) > 0
-		f.discarded = append(f.discarded, f.live...)
+		abandoned := f.End()
 		f.reset(event.Message.ID)
 		f.turnID = turnID
 		return abandoned
@@ -99,17 +117,22 @@ func (f *MessageDrafts) Observe(native *Message, turnID string) bool {
 		if event.Delta.Type != "text_delta" || event.Delta.Text == "" || draft == nil || !f.isLive(draft) {
 			return false
 		}
+		separator := ""
 		if draft.joined {
-			draft.runes += 2
-			draft.joined = false
-			if !draft.untold {
-				draft.text.WriteString("\n\n")
-			}
+			separator, draft.joined = "\n\n", false
 		}
-		draft.runes += utf8.RuneCountInString(event.Delta.Text)
+		draft.runes += len(separator) + utf8.RuneCountInString(event.Delta.Text)
 		if draft.untold {
 			return false
 		}
+		if draft.text.Len()+len(separator)+len(event.Delta.Text) > draftTextBytes {
+			// Readers keep the text they hold until the recorded message
+			// replaces it, and frames stay far below the live path's limit.
+			draft.untold = true
+			draft.text.Reset()
+			return false
+		}
+		draft.text.WriteString(separator)
 		draft.text.WriteString(event.Delta.Text)
 		return true
 	}
@@ -143,9 +166,26 @@ func (f *MessageDrafts) Record(native *Message, messages []*dispatcherpublicv1.U
 // Live are the drafts still being generated, in order.
 func (f *MessageDrafts) Live() []*MessageDraft { return f.live }
 
+// End discards every live draft, as when the process exits, and reports
+// whether any of them held text readers must be told is gone.
+func (f *MessageDrafts) End() bool {
+	discarded := false
+	for _, draft := range f.live {
+		if draft.runes > 0 {
+			f.discarded = append(f.discarded, DiscardedDraft{Key: draft.Key, TurnID: draft.TurnID})
+			discarded = true
+			if len(f.discarded) > discardedDraftsKept {
+				f.discarded = f.discarded[len(f.discarded)-discardedDraftsKept:]
+			}
+		}
+	}
+	f.reset("")
+	return discarded
+}
+
 // TakeDiscarded returns the drafts discarded since the last call: no recorded
 // message will replace them.
-func (f *MessageDrafts) TakeDiscarded() []*MessageDraft {
+func (f *MessageDrafts) TakeDiscarded() []DiscardedDraft {
 	discarded := f.discarded
 	f.discarded = nil
 	return discarded

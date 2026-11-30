@@ -45,10 +45,10 @@ func TestSnapshotBoundsMessageDraftText(t *testing.T) {
 	require.True(t, restored.Drafts.Observe(nativeLine(t, textDraftDelta(" and more")), "turn"), "the restored draft keeps going")
 	require.Equal(t, "Short and more", restored.Drafts.Live()[0].Text())
 
-	state.Drafts.Observe(nativeLine(t, textDraftDelta(strings.Repeat("x", draftSnapshotBytes))), "turn")
+	state.Drafts.Observe(nativeLine(t, textDraftDelta(strings.Repeat("x", draftTextBytes))), "turn")
 	raw, err = EncodeSnapshot(binding, state)
 	require.NoError(t, err)
-	require.Less(t, len(raw), draftSnapshotBytes, "the snapshot drops text past the bound")
+	require.Less(t, len(raw), draftTextBytes, "the snapshot drops text past the bound")
 	restored, err = RestoreState(binding, raw)
 	require.NoError(t, err)
 	draft := restored.Drafts.Live()[0]

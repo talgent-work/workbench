@@ -58,6 +58,10 @@ func (m *NativeExecutions) applyEvent(ctx context.Context, entry *nativeExecutio
 		return m.applyMessage(ctx, entry, initializeID, event)
 	case "exit":
 		entry.Exited, entry.ExitCode, entry.Offset, entry.dirty = true, event.ExitCode, event.Offset, true
+		// No message will replace what the process was still generating.
+		if entry.Drafts.End() {
+			entry.tellDrafts()
+		}
 		m.settleAtExit(ctx, entry)
 		return m.reportExit(ctx, entry)
 	}
@@ -131,12 +135,14 @@ func (m *NativeExecutions) applyMessage(ctx context.Context, entry *nativeExecut
 	resultStored := true
 	if !privateSettings {
 		messages = entry.Projection.Attribute(event.Message, messages, entry.target.NativeSessionID, entry.target.ProcessID, event.Offset)
-		entry.observeDrafts(event.Message, messages)
 		if event.RepeatedAssistant {
 			messages = slices.DeleteFunc(messages, func(message *dispatcherpublicv1.UnifiedMessage) bool {
 				return message.Kind == dispatcherpublicv1.UnifiedMessageKind_UNIFIED_MESSAGE_KIND_ASSISTANT
 			})
 		}
+		// Only delivered messages replace drafts: a final reply the result
+		// repeats leaves its draft to be discarded at that result.
+		entry.observeDrafts(event.Message, messages)
 		if projectionErr != nil {
 			m.logger.WarnContext(ctx, "native message projection failed", "agent_work_id", entry.target.WorkID, "error", projectionErr)
 		}
