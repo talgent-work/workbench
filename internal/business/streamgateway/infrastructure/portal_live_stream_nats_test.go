@@ -74,10 +74,11 @@ func TestSubscribeDeliversEveryKindOfTheWorksFrames(t *testing.T) {
 	publish(work, pkgnats.WorkStateFrames, binaryOf(&streamgatewaypublicv1.WorkStateFrame{AgentWorkId: work, State: "running"}))
 	publish(work, pkgnats.WorkAccessFrames, binaryOf(&streamgatewaypublicv1.WorkAccessFrame{AgentWorkId: work, Change: &streamgatewaypublicv1.WorkAccessFrame_RevokedReaderId{RevokedReaderId: "reader-1"}}))
 	publish(work, pkgnats.WorkDiagnosticFrames, jsonOf(&streamgatewaypublicv1.StreamDiagnosticFrame{AgentWorkId: work, Severity: "error", Reason: "storage_unavailable"}))
+	publish(work, pkgnats.WorkMessageDraftFrames, jsonOf(&streamgatewaypublicv1.MessageDraftFrame{AgentWorkId: work, TurnId: "t1", DraftKey: "msg_1:0", Offset: 5, Text: " world"}))
 
 	// NATS keeps one connection's publications in order, so a leaked frame of
 	// the other Work, published first, would arrive first.
-	got := frames.wait(t, 4)
+	got := frames.wait(t, 5)
 	if p, ok := got[0].(*query.UnifiedMessagePayload); !ok || p.Message.ID != "m1" {
 		t.Fatalf("frame 1 = %#v, want message m1", got[0])
 	}
@@ -89,6 +90,10 @@ func TestSubscribeDeliversEveryKindOfTheWorksFrames(t *testing.T) {
 	}
 	if p, ok := got[3].(*query.DiagnosticPayload); !ok || p.Frame.Reason != "storage_unavailable" {
 		t.Fatalf("frame 4 = %#v, want storage diagnostic", got[3])
+	}
+	want := query.MessageDraft{AgentWorkID: work, TurnID: "t1", DraftKey: "msg_1:0", Offset: 5, Text: " world"}
+	if p, ok := got[4].(*query.MessageDraftPayload); !ok || *p.Frame != want {
+		t.Fatalf("frame 5 = %#v, want the Message Draft increment", got[4])
 	}
 }
 

@@ -19,6 +19,7 @@ import (
 	clickhouseGo "github.com/ClickHouse/clickhouse-go/v2"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/fx/fxtest"
+	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -148,6 +149,18 @@ func TestIntegration_WatchStream_EndToEnd(t *testing.T) {
 		require.True(t, streams[sessionID].Receive(), "diagnostic: %v", streams[sessionID].Err())
 		require.True(t, proto.Equal(&streamgatewaypublicv1.StreamDiagnosticFrame{AgentWorkId: sessionID, Severity: diagnostic.Severity, Reason: diagnostic.Reason, Message: diagnostic.Message, OccurredAt: timestamppb.New(diagnostic.OccurredAt)}, streams[sessionID].Msg().GetDiagnostic()), "diagnostic payload and Session attribution")
 	}
+	// A Message Draft, published as Dispatcher publishes its frames, reaches
+	// only its own Work's reader unchanged.
+	nc, err := lazyConn.Conn()
+	require.NoError(t, err)
+	for _, sessionID := range sessions {
+		draft := &streamgatewaypublicv1.MessageDraftFrame{AgentWorkId: sessionID, TurnId: "turn-" + sessionID, DraftKey: "msg_" + sessionID + ":0", Offset: 3, Text: "lo, 世界"}
+		raw, err := protojson.MarshalOptions{UseProtoNames: true}.Marshal(draft)
+		require.NoError(t, err)
+		require.NoError(t, nc.Publish(pkgnats.WorkSubject(sessionID, pkgnats.WorkMessageDraftFrames), raw))
+		require.True(t, streams[sessionID].Receive(), "draft: %v", streams[sessionID].Err())
+		require.True(t, proto.Equal(draft, streams[sessionID].Msg().GetMessageDraft()), "draft: got %v, want %v", streams[sessionID].Msg(), draft)
+	}
 	// Identical local IDs of different Sessions never cross between their streams.
 	for _, sessionID := range sessions {
 		live := messages[sessionID][1]
@@ -175,6 +188,7 @@ func TestIntegration_WatchStream_EndToEnd(t *testing.T) {
 	root, member := "", "native-member"
 	variants := []*dispatcherpublicv1.UnifiedMessage{
 		{Kind: dispatcherpublicv1.UnifiedMessageKind_UNIFIED_MESSAGE_KIND_USER, Agent: &root, Payload: &dispatcherpublicv1.UnifiedMessage_Message{Message: &dispatcherpublicv1.MessagePayload{InputId: "original-input", Content: []*dispatcherpublicv1.ContentBlock{{Type: dispatcherpublicv1.ContentBlockType_CONTENT_BLOCK_TYPE_TEXT, Text: "Original 用户\ninput"}, {Type: dispatcherpublicv1.ContentBlockType_CONTENT_BLOCK_TYPE_IMAGE, MimeType: "image/png", Text: "iVBORw0KGgo="}}}}},
+		{Kind: dispatcherpublicv1.UnifiedMessageKind_UNIFIED_MESSAGE_KIND_ASSISTANT, Agent: &root, Payload: &dispatcherpublicv1.UnifiedMessage_Message{Message: &dispatcherpublicv1.MessagePayload{DraftKey: "msg_1:0", Content: []*dispatcherpublicv1.ContentBlock{{Type: dispatcherpublicv1.ContentBlockType_CONTENT_BLOCK_TYPE_TEXT, Text: "Reply told live as a draft"}}}}},
 		{Kind: dispatcherpublicv1.UnifiedMessageKind_UNIFIED_MESSAGE_KIND_ASSISTANT, Agent: &member, Payload: &dispatcherpublicv1.UnifiedMessage_Message{Message: &dispatcherpublicv1.MessagePayload{Content: []*dispatcherpublicv1.ContentBlock{{Type: dispatcherpublicv1.ContentBlockType_CONTENT_BLOCK_TYPE_TEXT, Text: "Member response"}}}}},
 		{Kind: dispatcherpublicv1.UnifiedMessageKind_UNIFIED_MESSAGE_KIND_ACTION, Agent: &root, DetailFormat: dispatcherpublicv1.MessageDetailFormat_MESSAGE_DETAIL_FORMAT_JSON, DetailLength: 2, Payload: &dispatcherpublicv1.UnifiedMessage_Action{Action: &dispatcherpublicv1.ActionPayload{ToolCallId: "tool", ToolName: "Bash", Summary: "echo original"}}},
 		{Kind: dispatcherpublicv1.UnifiedMessageKind_UNIFIED_MESSAGE_KIND_OBSERVATION, Agent: &root, DetailFormat: dispatcherpublicv1.MessageDetailFormat_MESSAGE_DETAIL_FORMAT_TEXT, DetailLength: 2, Payload: &dispatcherpublicv1.UnifiedMessage_Observation{Observation: &dispatcherpublicv1.ObservationPayload{ToolCallId: "tool", IsError: true}}},
