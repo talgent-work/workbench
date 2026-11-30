@@ -262,6 +262,11 @@ func TestAlwaysAllowRemembersRulesInTheWorksProjectSettings(t *testing.T) {
 
 	once, err := NewToolResponse(request, true, false, "", nil)
 	require.NoError(t, err)
-	require.NoError(t, json.Unmarshal(once.data, &written))
-	require.Empty(t, written.Response.Response.UpdatedPermissions, "Allow once remembers nothing")
+	var onceWritten struct {
+		Response struct {
+			Response map[string]json.RawMessage `json:"response"`
+		} `json:"response"`
+	}
+	require.NoError(t, json.Unmarshal(once.data, &onceWritten))
+	require.NotContains(t, onceWritten.Response.Response, "updatedPermissions", "Allow once remembers nothing")
 }
