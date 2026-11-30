@@ -24,8 +24,11 @@ type ProtocolState struct {
 	CancelTurnID  string                      `json:"cancel_turn_id,omitempty"`
 	CancelAck     bool                        `json:"cancel_ack,omitempty"`
 	Projection    MessageProjection           `json:"projection"`
-	PlanTasks     []planTask                  `json:"plan_tasks,omitempty"`
-	PlanCalls     map[string]planCall         `json:"plan_calls,omitempty"`
+	// Drafts are the root Agent's Message Drafts still being generated; only
+	// the same process resumes them.
+	Drafts    MessageDrafts       `json:"drafts"`
+	PlanTasks []planTask          `json:"plan_tasks,omitempty"`
+	PlanCalls map[string]planCall `json:"plan_calls,omitempty"`
 	// FinishedTasks are native tasks of a batch that was completed before the
 	// Harness created new ones; they stay in the native list but not in Work
 	// Progress, which shows the current batch only.

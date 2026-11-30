@@ -18,10 +18,9 @@ const (
 	draftKeyframeInterval = time.Second
 )
 
-// messageDrafts is a Work's Message Drafts and what this replica told live
-// readers of them on the current attachment.
-type messageDrafts struct {
-	fold nativeprocess.MessageDrafts
+// draftsTold is what this replica told live readers of a Work's Message
+// Drafts on the current attachment. The drafts themselves are stream state.
+type draftsTold struct {
 	// due wakes the publisher; it holds at most one wake.
 	due       chan struct{}
 	published map[string]*draftPublication
@@ -32,16 +31,16 @@ type draftPublication struct {
 	keyframedAt  time.Time
 }
 
-func newMessageDrafts() messageDrafts {
-	return messageDrafts{due: make(chan struct{}, 1), published: map[string]*draftPublication{}}
+func newDraftsTold() draftsTold {
+	return draftsTold{due: make(chan struct{}, 1), published: map[string]*draftPublication{}}
 }
 
 // observeDrafts folds a native message into the Work's Message Drafts and
 // names the drafts its recorded messages replace. Replayed output rebuilds the
 // drafts and tells readers nothing. The caller holds entry.mu.
 func (entry *nativeExecution) observeDrafts(native *nativeprocess.Message, messages []*dispatcherpublicv1.UnifiedMessage) {
-	entry.drafts.fold.Record(native, messages)
-	if entry.drafts.fold.Observe(native, entry.Projection.CurrentTurnID) {
+	entry.Drafts.Record(native, messages)
+	if entry.Drafts.Observe(native, entry.Projection.CurrentTurnID) {
 		entry.tellDrafts()
 	}
 }
@@ -50,11 +49,11 @@ func (entry *nativeExecution) observeDrafts(native *nativeprocess.Message, messa
 // fold only rebuilds. The caller holds entry.mu.
 func (entry *nativeExecution) tellDrafts() {
 	if !entry.attached {
-		entry.drafts.fold.TakeDiscarded()
+		entry.Drafts.TakeDiscarded()
 		return
 	}
 	select {
-	case entry.drafts.due <- struct{}{}:
+	case entry.told.due <- struct{}{}:
 	default:
 	}
 }
@@ -62,7 +61,7 @@ func (entry *nativeExecution) tellDrafts() {
 // restartDrafts makes the next frame of every draft whole, as a new
 // attachment's readers may hold nothing of it. The caller holds entry.mu.
 func (entry *nativeExecution) restartDrafts() {
-	clear(entry.drafts.published)
+	clear(entry.told.published)
 	entry.tellDrafts()
 }
 
@@ -76,7 +75,7 @@ func (m *NativeExecutions) publishDrafts(ctx context.Context, entry *nativeExecu
 		select {
 		case <-ctx.Done():
 			return
-		case <-entry.drafts.due:
+		case <-entry.told.due:
 		}
 		entry.mu.Lock()
 		frames := entry.dueDraftFrames(time.Now())
@@ -98,35 +97,38 @@ func (m *NativeExecutions) publishDrafts(ctx context.Context, entry *nativeExecu
 
 // dueDraftFrames are the frames readers have not been told yet: a draft's
 // first frame and one every draftKeyframeInterval hold its whole text, others
-// continue it, and a discarded draft readers saw is told empty. The caller
-// holds entry.mu.
+// continue it, and a discarded draft readers saw is told empty. A draft whose
+// text a bounded snapshot dropped is told nothing. The caller holds entry.mu.
 func (entry *nativeExecution) dueDraftFrames(now time.Time) []*streamgatewaypublicv1.MessageDraftFrame {
-	drafts := &entry.drafts
 	if !entry.attached {
-		drafts.fold.TakeDiscarded()
+		entry.Drafts.TakeDiscarded()
 		return nil
 	}
+	published := entry.told.published
 	frame := func(draft *nativeprocess.MessageDraft, offset int, text string) *streamgatewaypublicv1.MessageDraftFrame {
 		return &streamgatewaypublicv1.MessageDraftFrame{AgentWorkId: entry.target.WorkID, TurnId: draft.TurnID, DraftKey: draft.Key, Offset: uint32(offset), Text: text}
 	}
 	var frames []*streamgatewaypublicv1.MessageDraftFrame
-	for _, draft := range drafts.fold.TakeDiscarded() {
-		if _, told := drafts.published[draft.Key]; told {
+	for _, draft := range entry.Drafts.TakeDiscarded() {
+		if _, seen := published[draft.Key]; seen {
 			frames = append(frames, frame(draft, 0, ""))
-			delete(drafts.published, draft.Key)
+			delete(published, draft.Key)
 		}
 	}
 	live := map[string]bool{}
-	for _, draft := range drafts.fold.Live() {
+	for _, draft := range entry.Drafts.Live() {
+		if draft.Untold() {
+			continue
+		}
 		live[draft.Key] = true
 		text := draft.Text()
-		told := drafts.published[draft.Key]
+		told := published[draft.Key]
 		switch {
 		case told == nil && text == "":
 			continue
 		case told == nil:
 			told = &draftPublication{}
-			drafts.published[draft.Key] = told
+			published[draft.Key] = told
 		case told.bytes == len(text):
 			continue
 		}
@@ -138,9 +140,9 @@ func (entry *nativeExecution) dueDraftFrames(now time.Time) []*streamgatewaypubl
 		}
 		told.bytes, told.runes = len(text), draft.Length()
 	}
-	for key := range drafts.published {
+	for key := range published {
 		if !live[key] {
-			delete(drafts.published, key)
+			delete(published, key)
 		}
 	}
 	return frames

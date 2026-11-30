@@ -11,8 +11,9 @@ import (
 // MessageDrafts folds the root Agent's text deltas into Message Drafts: the
 // assistant text the Harness is still generating. One Message Draft becomes
 // one assistant-text UnifiedMessage, so it spans the run of text blocks the
-// recorded message merges, which a tool call ends. It lives in memory only and
-// is never part of a snapshot; a replay rebuilds it.
+// recorded message merges, which a tool call ends. A replay rebuilds it, and
+// the stream's snapshot keeps the drafts still being generated, so a replica
+// resuming mid-draft keeps streaming it.
 type MessageDrafts struct {
 	// messageID is the model message whose start this fold saw; a draft is
 	// only kept from its start, so its text is never a fragment.
@@ -37,6 +38,9 @@ type MessageDraft struct {
 	// joined marks a following text block, which the recorded message keeps
 	// as its own block and readers show after a blank line.
 	joined bool
+	// untold marks a draft whose text a bounded snapshot dropped: readers are
+	// told nothing more of it, and its recorded message still replaces it.
+	untold bool
 }
 
 // Text is the draft's text so far.
@@ -44,6 +48,9 @@ func (d *MessageDraft) Text() string { return d.text.String() }
 
 // Length is the draft's length in Unicode code points.
 func (d *MessageDraft) Length() int { return d.runes }
+
+// Untold reports that readers can no longer be told the draft's text.
+func (d *MessageDraft) Untold() bool { return d.untold }
 
 // Observe folds one native message and reports whether readers have
 // something to be told: a draft's text grew or a draft was discarded. turnID
@@ -93,12 +100,17 @@ func (f *MessageDrafts) Observe(native *Message, turnID string) bool {
 			return false
 		}
 		if draft.joined {
-			draft.text.WriteString("\n\n")
 			draft.runes += 2
 			draft.joined = false
+			if !draft.untold {
+				draft.text.WriteString("\n\n")
+			}
+		}
+		draft.runes += utf8.RuneCountInString(event.Delta.Text)
+		if draft.untold {
+			return false
 		}
 		draft.text.WriteString(event.Delta.Text)
-		draft.runes += utf8.RuneCountInString(event.Delta.Text)
 		return true
 	}
 	return false
