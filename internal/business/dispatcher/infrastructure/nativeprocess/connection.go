@@ -48,8 +48,21 @@ type Message struct {
 	CommandState    string          `json:"state"`
 	// PermissionMode is the mode a system init or status message reports.
 	PermissionMode string `json:"permissionMode"`
-	Event          struct {
-		Type string `json:"type"`
+	// Event is a partial message's model stream event.
+	Event struct {
+		Type  string `json:"type"`
+		Index int    `json:"index"`
+		// Message is the model message a message_start begins.
+		Message struct {
+			ID string `json:"id"`
+		} `json:"message"`
+		ContentBlock struct {
+			Type string `json:"type"`
+		} `json:"content_block"`
+		Delta struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		} `json:"delta"`
 	} `json:"event"`
 	RequestID string `json:"request_id"`
 	Request   struct {
@@ -76,6 +89,8 @@ type Message struct {
 		} `json:"response"`
 	} `json:"response"`
 	Message struct {
+		// ID is the model message an assistant message belongs to.
+		ID      string          `json:"id"`
 		Content json.RawMessage `json:"content"`
 	} `json:"message"`
 }
@@ -104,8 +119,9 @@ type receivedEvent struct {
 }
 
 type Connection struct {
+	// queued are events read ahead, in order, before ahead.
+	queued []receivedEvent
 	ahead  <-chan receivedEvent
-	queued *receivedEvent
 
 	pipe        *execd.Pipe
 	nativeID    string
@@ -119,47 +135,59 @@ func NewConnection(pipe *execd.Pipe, nativeID string, offset int64) *Connection 
 	return &Connection{pipe: pipe, nativeID: nativeID, consumed: offset, received: offset}
 }
 
-// Receive looks ahead by one raw log for root assistant text. The socket read
-// keeps running on timeout: cancelling it would detach the native process pipe.
-// Unapplied offsets stay behind the buffered message, so reconnect replays it.
+// Receive looks ahead past the root partial messages that follow root
+// assistant text, to the next raw log. The socket read keeps running on
+// timeout: cancelling it would detach the native process pipe. Unapplied
+// offsets stay behind the buffered message, so reconnect replays it.
 func (c *Connection) Receive(ctx context.Context) (Event, error) {
 	if err := ctx.Err(); err != nil {
 		return Event{}, err
 	}
 	var current receivedEvent
-	if c.queued != nil {
-		current, c.queued = *c.queued, nil
-	} else if c.ahead != nil {
+	switch {
+	case len(c.queued) > 0:
+		current, c.queued = c.queued[0], c.queued[1:]
+	case c.ahead != nil:
 		select {
 		case current = <-c.ahead:
 			c.ahead = nil
 		case <-ctx.Done():
 			return Event{}, ctx.Err()
 		}
-	} else {
+	default:
 		current.event, current.err = c.receive(ctx)
 	}
 	if current.err != nil {
 		return current.event, current.err
 	}
 	text := assistantText(current.event)
-	if text == "" {
+	if text == "" || c.ahead != nil {
 		return current.event, nil
 	}
-	next := make(chan receivedEvent, 1)
-	c.ahead = next
-	go func() {
-		event, err := c.receive(ctx)
-		next <- receivedEvent{event, err}
-	}()
 	timer := time.NewTimer(time.Second)
 	defer timer.Stop()
-	select {
-	case following := <-next:
-		c.ahead, c.queued = nil, &following
-		if following.err == nil && following.event.Kind == "message" {
+	for {
+		next := make(chan receivedEvent, 1)
+		c.ahead = next
+		go func() {
+			event, err := c.receive(ctx)
+			next <- receivedEvent{event, err}
+		}()
+		select {
+		case following := <-next:
+			c.ahead, c.queued = nil, append(c.queued, following)
+			if following.err != nil || following.event.Kind != "message" {
+				return current.event, nil
+			}
 			message := following.event.Message
-			if message.Type == "result" && message.ParentToolUseID == "" && message.AgentID == "" {
+			if message.ParentToolUseID != "" || message.AgentID != "" {
+				return current.event, nil
+			}
+			switch message.Type {
+			case "stream_event":
+				// The model message's end precedes its Turn's result.
+				continue
+			case "result":
 				var result struct {
 					Text string `json:"result"`
 				}
@@ -167,13 +195,13 @@ func (c *Connection) Receive(ctx context.Context) (Event, error) {
 					current.event.RepeatedAssistant = true
 				}
 			}
+		case <-timer.C:
+			// Flush ordinary commentary even when the Harness has no next log yet.
+		case <-ctx.Done():
+			return Event{}, ctx.Err()
 		}
-	case <-timer.C:
-		// Flush ordinary commentary even when the Harness has no next log yet.
-	case <-ctx.Done():
-		return Event{}, ctx.Err()
+		return current.event, nil
 	}
-	return current.event, nil
 }
 
 func assistantText(event Event) string {

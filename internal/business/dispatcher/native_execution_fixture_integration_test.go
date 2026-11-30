@@ -13,6 +13,7 @@ import (
 	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/require"
 	dispatcherpublicv1 "github.com/talgent-work/contracts/gen/go/dispatcher/public/v1"
+	streamgatewaypublicv1 "github.com/talgent-work/contracts/gen/go/streamgateway/public/v1"
 	"github.com/talgent-work/workbench/internal/business/dispatcher/application/command"
 	"github.com/talgent-work/workbench/internal/business/dispatcher/infrastructure/messagedelivery"
 	"google.golang.org/protobuf/proto"
@@ -85,6 +86,12 @@ func (r *nativeRecords) PublishDiagnostic(_ context.Context, diagnostic messaged
 	r.notices = append(r.notices, diagnostic)
 	return nil
 }
+
+// PublishDraft ignores Message Drafts; tests of them read NATS.
+func (r *nativeRecords) PublishDraft(context.Context, *streamgatewaypublicv1.MessageDraftFrame) error {
+	return nil
+}
+
 func (r *nativeRecords) PublishLive(context.Context, *dispatcherpublicv1.UnifiedMessage) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -97,7 +104,7 @@ func (r *nativeRecords) PublishLive(context.Context, *dispatcherpublicv1.Unified
 // newTestDelivery delivers into records, publishing live through publisher.
 func newTestDelivery(t *testing.T, records *nativeRecords, publisher messagedelivery.LivePublisher) *messagedelivery.Sink {
 	t.Helper()
-	delivery, err := messagedelivery.NewSink(records, publisher, records, slog.Default())
+	delivery, err := messagedelivery.NewSink(records, publisher, records, records, slog.Default())
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = delivery.Close(context.Background()) })
 	return delivery

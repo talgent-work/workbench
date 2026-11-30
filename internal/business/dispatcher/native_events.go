@@ -40,6 +40,7 @@ func (m *NativeExecutions) applyEvent(ctx context.Context, entry *nativeExecutio
 		// Replay has caught up. A new connection writes every buffered entry
 		// again; the Harness deduplicates them by identity.
 		entry.attached, entry.written = true, map[string]bool{}
+		entry.restartDrafts()
 		if err := m.attachmentReturned(ctx, entry); err != nil {
 			return err
 		}
@@ -130,6 +131,7 @@ func (m *NativeExecutions) applyMessage(ctx context.Context, entry *nativeExecut
 	resultStored := true
 	if !privateSettings {
 		messages = entry.Projection.Attribute(event.Message, messages, entry.target.NativeSessionID, entry.target.ProcessID, event.Offset)
+		entry.observeDrafts(event.Message, messages)
 		if event.RepeatedAssistant {
 			messages = slices.DeleteFunc(messages, func(message *dispatcherpublicv1.UnifiedMessage) bool {
 				return message.Kind == dispatcherpublicv1.UnifiedMessageKind_UNIFIED_MESSAGE_KIND_ASSISTANT

@@ -81,6 +81,7 @@ func TestNativeLaunchPreservesArgumentsAndSeparatesDiagnostics(t *testing.T) {
 	require.Equal(t, "stream-json", value("--input-format"))
 	require.Equal(t, "stream-json", value("--output-format"))
 	require.Contains(t, args, "--replay-user-messages")
+	require.Contains(t, args, "--include-partial-messages", "the model's text deltas precede each complete assistant message")
 	require.Equal(t, "stdio", value("--permission-prompt-tool"))
 	require.Equal(t, "bypassPermissions", value("--permission-mode"))
 	require.NotContains(t, args, "--allowedTools", "bypass mode needs no allow rule; the Gateway enforces authority")

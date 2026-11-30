@@ -28,6 +28,7 @@ func (m *NativeExecutions) run(entry *nativeExecution, client *execd.Client) {
 	entry.reading = true
 	entry.mu.Unlock()
 	go m.snapshotPeriodically(ctx, entry)
+	go m.publishDrafts(ctx, entry)
 	err := m.consume(ctx, entry, client)
 	entry.mu.Lock()
 	held := entry.attached

@@ -46,7 +46,7 @@ func applyUnifiedMessageSchema(lc fx.Lifecycle, conn chdriver.Conn) {
 }
 
 func newMessageDelivery(lc fx.Lifecycle, conn chdriver.Conn, nc *nats.LazyConn, logger *slog.Logger) (*messagedelivery.Sink, error) {
-	sink, err := messagedelivery.NewSink(unifiedmessagelog.NewWriter(conn), messagedelivery.NewLiveNATSPublisher(nc), messagedelivery.NewDiagnosticNATSPublisher(nc), logger)
+	sink, err := messagedelivery.NewSink(unifiedmessagelog.NewWriter(conn), messagedelivery.NewLiveNATSPublisher(nc), messagedelivery.NewDiagnosticNATSPublisher(nc), messagedelivery.NewDraftNATSPublisher(nc), logger)
 	if err != nil {
 		return nil, err
 	}
