@@ -2,7 +2,7 @@ import { Alert, Button } from "@heroui/react";
 import { useQuery } from "@tanstack/react-query";
 import { useWorkStreamSource } from "../../lib/work-stream-source";
 import { ToolOutputPreview } from "./tool-output-preview";
-import type { ToolPreview } from "./work-message-flow";
+import type { ToolPreview } from "./work-process";
 
 /**
  * A Read, Write or Edit call in the reading area, shown like an opened file:

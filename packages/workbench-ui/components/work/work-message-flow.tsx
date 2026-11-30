@@ -1,24 +1,17 @@
 import { Fragment, memo, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Button, Tooltip } from "@heroui/react";
-import { ArrowDown, Check, ChevronDown, Copy, FilePenLine, FileSearch, Search, Terminal, Wrench } from "lucide-react";
+import { ArrowDown, Check, ChevronDown, Copy } from "lucide-react";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
-import { ContentBlockType, MessageDetailFormat, ResultStatus, UnifiedMessageKind, type UnifiedMessage } from "@talgent/contracts/dispatcher/public/v1/unified_message_pb";
+import { ContentBlockType, ResultStatus, UnifiedMessageKind, type UnifiedMessage } from "@talgent/contracts/dispatcher/public/v1/unified_message_pb";
 import { Markdown } from "../markdown";
-import { ToolMessageDetail } from "./tool-message-detail";
-import { ToolReadingContent } from "./tool-reading-content";
-import { WorkQuestionRecord } from "./work-question-record";
-import type { useWorkConversation } from "../../hooks/use-work-conversation";
-import type { WorkTurn } from "../../lib/work-conversation";
+import { Process, ProcessMessage, type OpenTool } from "./work-process";
+import type { LocalInput, useWorkConversation } from "../../hooks/use-work-conversation";
+import { echoedInputId, type WorkTurn } from "../../lib/work-conversation";
+import { useNow } from "../../lib/use-now";
+import { countSteps, duration, secondsBetween } from "../../lib/work-tool-activity";
 import "./work-message-flow.css";
 
-export interface ToolPreview {
-  workId: string;
-  toolCallId: string;
-  title: string;
-}
-
 type Conversation = ReturnType<typeof useWorkConversation>;
-type OpenTool = (tool: ToolPreview, trigger: HTMLElement) => void;
 
 export function WorkMessageFlow({ conversation, currentTurnId, waiting, onOpenTool }: {
   conversation: Conversation; currentTurnId?: string; waiting: boolean; onOpenTool: OpenTool;
@@ -143,6 +136,7 @@ export function WorkMessageFlow({ conversation, currentTurnId, waiting, onOpenTo
     <div className="wm-conversation">
       {conversation.loading && <p className="sr-only" role="status">Loading messages…</p>}
       {conversation.turns.map(turn => <TurnView key={turn.key} turn={turn} active={Boolean(turn.turnId && turn.turnId === currentTurnId)} waiting={waiting} anchoredId={conversation.newUserId} detailId={detailId} onDetail={setDetailId} onOpenTool={onOpenTool} />)}
+      {conversation.localInputs.length > 0 && <LocalInputs inputs={conversation.localInputs} anchoredId={conversation.newUserId} />}
     </div>
   </div>
     {(conversation.browsingHistory || away) && <Tooltip><Button className="wm-latest" size="sm" variant="secondary" isIconOnly aria-label={conversation.hasNewer ? "New messages · Back to latest" : "Back to latest"} onPress={() => {
@@ -186,19 +180,22 @@ const TurnView = memo(function TurnView({ turn, active, waiting, anchoredId, det
   if (!turn.turnId && !users.length) return <article className="wm-turn">{segments[0].process.map(message => <ProcessMessage key={message.id} message={message} detailId={detailId} onDetail={onDetail} />)}{results.map(message => <Result key={message.id} message={message} />)}</article>;
   const start = turn.messages[0]?.timestamp;
   const seconds = Math.max(0, Math.floor((result ? Number(result.durationMs) : 0) / 1000));
-  const label: ReactNode = result ? result.status === ResultStatus.SUCCESS ? seconds ? `Worked for ${duration(seconds)}` : "View work" : result.status === ResultStatus.FAILED ? "Work failed" : result.status === ResultStatus.TIMED_OUT ? "Work timed out" : result.status === ResultStatus.REQUIRES_INPUT ? "Waiting for input" : `Stopped after ${duration(seconds)}`
+  const steps = countSteps(turn.messages);
+  const worked = seconds ? `Worked for ${duration(seconds)}${steps ? ` · ${steps} ${steps === 1 ? "step" : "steps"}` : ""}` : "View work";
+  const label: ReactNode = result ? result.status === ResultStatus.SUCCESS ? worked : result.status === ResultStatus.FAILED ? "Work failed" : result.status === ResultStatus.TIMED_OUT ? "Work timed out" : result.status === ResultStatus.REQUIRES_INPUT ? "Waiting for input" : `Stopped after ${duration(seconds)}`
     : running ? waiting ? "Waiting for your response" : <WorkingFor since={start ? timestampDate(start).getTime() : undefined} /> : "View work";
-  return <article className="wm-turn" data-turn-id={turn.turnId} data-new-user-anchor={users.some(user => user.id === anchoredId) || undefined}>
+  // The echo of an anchored local bubble keeps the room reserved below it, so
+  // replacing the bubble leaves the view where it is.
+  const anchored = (user?: UnifiedMessage) => Boolean(user && anchoredId && (user.id === anchoredId || `local-${echoedInputId(user)}` === anchoredId));
+  return <article className="wm-turn" data-turn-id={turn.turnId} data-new-user-anchor={users.some(anchored) || undefined}>
     {segments.map((segment, index) => {
       const last = index === segments.length - 1;
-      const next = segments[index + 1]?.user?.timestamp;
-      const from = segment.user?.timestamp ?? segment.process[0]?.timestamp;
-      const worked = next && from ? Math.max(0, Math.floor((timestampDate(next).getTime() - timestampDate(from).getTime()) / 1000)) : 0;
-      return <Fragment key={segment.user?.id ?? "process"}>
+      const before = secondsBetween(segment.user ?? segment.process[0], segments[index + 1]?.user) ?? 0;
+      return <div className="wm-segment" key={segment.user?.id ?? "process"} data-new-user-anchor={anchored(segment.user) || undefined}>
         {segment.user && <UserMessage user={segment.user} />}
-        <Segment messages={segment.process} running={last && running} waiting={waiting} settled={!last || result?.status === ResultStatus.SUCCESS} shown={last ? Boolean(segment.process.length || running || result) : segment.process.length > 0}
-          label={last ? label : `Worked for ${duration(worked)} before your update`} detailId={detailId} onDetail={onDetail} onOpenTool={onOpenTool} />
-      </Fragment>;
+        <Segment messages={segment.process} running={last && running} settled={!last || result?.status === ResultStatus.SUCCESS} shown={last ? Boolean(segment.process.length || running || result) : segment.process.length > 0}
+          label={last ? label : `Worked for ${duration(before)} before your update`} detailId={detailId} onDetail={onDetail} onOpenTool={onOpenTool} />
+      </div>;
     })}
     {results.map(message => <Result key={message.id} message={message} />)}
   </article>;
@@ -206,16 +203,17 @@ const TurnView = memo(function TurnView({ turn, active, waiting, anchoredId, det
 
 // The running clock ticks alone, so a long Turn is not rendered every second.
 function WorkingFor({ since }: { since?: number }) {
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, []);
-  return <>{`Working for ${duration(Math.max(0, Math.floor((since === undefined ? 0 : now - since) / 1000)))}`}</>;
+  const now = useNow(1000);
+  return <span className="wm-thinking">{`Working for ${duration(Math.max(0, Math.floor((since === undefined ? 0 : now - since) / 1000)))}`}</span>;
 }
 
-function duration(seconds: number) {
-  return seconds >= 60 ? `${Math.floor(seconds / 60)}m ${seconds % 60}s` : `${seconds}s`;
+// Input sent during a Turn shows at once, after everything shown; its dashed
+// outline alone marks it as not yet read. Its echo replaces it where the
+// conversation records it.
+function LocalInputs({ inputs, anchoredId }: { inputs: LocalInput[]; anchoredId?: string }) {
+  return <div className="wm-local-inputs" data-new-user-anchor={inputs.some(input => `local-${input.id}` === anchoredId) || undefined}>
+    {inputs.map(input => <div key={input.id} className="wm-user wm-user-unread" id={`wm-user-local-${input.id}`}><p tabIndex={-1}>{input.text}<span className="sr-only"> (not read yet)</span></p></div>)}
+  </div>;
 }
 
 function UserMessage({ user }: { user: UnifiedMessage }) {
@@ -230,8 +228,10 @@ function UserMessage({ user }: { user: UnifiedMessage }) {
 
 // A segment's process is collapsed once settled: a successful Turn's last
 // segment, or any segment a later Steer followed. Otherwise it stays open.
-function Segment({ messages, running, waiting, settled, shown, label, detailId, onDetail, onOpenTool }: {
-  messages: UnifiedMessage[]; running: boolean; waiting: boolean; settled: boolean; shown: boolean; label: ReactNode;
+// The running segment's title sticks to the top of the reading area: it is the
+// Turn's only live status.
+function Segment({ messages, running, settled, shown, label, detailId, onDetail, onOpenTool }: {
+  messages: UnifiedMessage[]; running: boolean; settled: boolean; shown: boolean; label: ReactNode;
   detailId: string | null; onDetail: (id: string | null) => void; onOpenTool: OpenTool;
 }) {
   const processId = useId();
@@ -240,84 +240,9 @@ function Segment({ messages, running, waiting, settled, shown, label, detailId, 
   const open = expanded[phase];
   if (!shown) return null;
   return <>
-    <Button variant="ghost" className="wm-process-toggle" aria-expanded={open} aria-controls={processId} onPress={() => setExpanded(value => ({ ...value, [phase]: !open }))}><span>{label}</span><ChevronDown size={15} className={open ? "wm-chevron-open" : ""} aria-hidden="true" /></Button>
-    <div className="wm-process" id={processId} hidden={!open}>{open && <Process messages={messages} running={running} waiting={waiting} detailId={detailId} onDetail={onDetail} onOpenTool={onOpenTool} />}</div>
+    <Button variant="ghost" className="wm-process-toggle" data-live={running || undefined} aria-expanded={open} aria-controls={processId} onPress={() => setExpanded(value => ({ ...value, [phase]: !open }))}><span>{label}</span><ChevronDown size={15} className={open ? "wm-chevron-open" : ""} aria-hidden="true" /></Button>
+    <div className="wm-process" id={processId} hidden={!open}>{open && <Process messages={messages} running={running} detailId={detailId} onDetail={onDetail} onOpenTool={onOpenTool} />}</div>
   </>;
-}
-
-function Process({ messages, running, waiting, detailId, onDetail, onOpenTool }: {
-  messages: UnifiedMessage[]; running: boolean; waiting: boolean; detailId: string | null; onDetail: (id: string | null) => void; onOpenTool: OpenTool;
-}) {
-  const observations = new Map(messages.flatMap(message => message.payload.case === "observation" ? [[message.payload.value.toolCallId, message] as const] : []));
-  const actionIds = new Set(messages.flatMap(message => message.payload.case === "action" ? [message.payload.value.toolCallId] : []));
-  const questions = new Map(messages.flatMap(message => message.payload.case === "interaction" ? [[message.payload.value.toolCallId, message] as const] : []));
-  const questionActions = new Map(messages.flatMap(message => message.payload.case === "action" && questions.has(message.payload.value.toolCallId) ? [[message.payload.value.toolCallId, message] as const] : []));
-  const shownQuestions = new Set<string>();
-  const entries: (UnifiedMessage | UnifiedMessage[])[] = [];
-  for (const message of messages) {
-    if (message.payload.case === "permission") continue;
-    const toolCallId = message.payload.case === "action" || message.payload.case === "observation" || message.payload.case === "interaction" ? message.payload.value.toolCallId : undefined;
-    const question = toolCallId ? questions.get(toolCallId) : undefined;
-    if (question) {
-      if (!shownQuestions.has(toolCallId!)) { entries.push(question); shownQuestions.add(toolCallId!); }
-      continue;
-    }
-    if (message.payload.case === "observation" && actionIds.has(message.payload.value.toolCallId)) continue;
-    if (message.payload.case === "action" || message.payload.case === "observation") {
-      const last = entries.at(-1);
-      if (Array.isArray(last)) last.push(message); else entries.push([message]);
-    } else entries.push(message);
-  }
-  const thinking = running && !waiting;
-  return <>{entries.map((entry, index) => Array.isArray(entry)
-    ? <ToolGroup key={entry[0].id} tools={entry} observations={observations} thinking={thinking && index === entries.length - 1} detailId={detailId} onDetail={onDetail} onOpenTool={onOpenTool} />
-    : entry.payload.case === "interaction"
-      ? <WorkQuestionRecord key={entry.payload.value.interactionId} message={entry} action={questionActions.get(entry.payload.value.toolCallId)} output={observations.get(entry.payload.value.toolCallId)} open={detailId === entry.id} onToggle={() => onDetail(detailId === entry.id ? null : entry.id)} />
-      : <ProcessMessage key={entry.id} message={entry} detailId={detailId} onDetail={onDetail} />)}
-    {thinking && !Array.isArray(entries.at(-1)) && <div className="wm-thinking" role="status">Thinking…</div>}
-  </>;
-}
-
-function ToolGroup({ tools, observations, thinking, detailId, onDetail, onOpenTool }: {
-  tools: UnifiedMessage[]; observations: Map<string, UnifiedMessage>; thinking: boolean; detailId: string | null; onDetail: (id: string | null) => void; onOpenTool: OpenTool;
-}) {
-  const [open, setOpen] = useState(false);
-  const contentId = useId();
-  return <div className="wm-tool-group">
-    <Button variant="ghost" className="wm-tool-summary" aria-expanded={open} aria-controls={contentId} onPress={() => setOpen(!open)}><span className={thinking ? "wm-thinking" : undefined}>{thinking ? "Thinking…" : toolActivity(tools)}</span><ChevronDown size={14} aria-hidden="true" /></Button>
-    {open && <div id={contentId}>{tools.map(message => {
-      const action = message.payload.case === "action" ? message.payload.value : undefined;
-      const output = action ? observations.get(action.toolCallId) : message;
-      const name = action?.toolName ?? "Tool output";
-      const label = action?.summary ? `${name}: ${action.summary}` : name;
-      const Icon = name === "Read" ? FileSearch : name === "Bash" ? Terminal : /Search|Grep|Glob|Fetch/.test(name) ? Search : /^(Edit|Write)$/.test(name) ? FilePenLine : Wrench;
-      const preview = action && /^(Read|Write|Edit)$/.test(name);
-      const detail = output?.detailFormat ? output : message.detailFormat ? message : undefined;
-      const isError = output?.payload.case === "observation" && output.payload.value.isError;
-      return <div key={message.id} id={`wm-message-${message.id}`} data-message-id={message.id}>
-        <Button variant="ghost" className="wm-activity" aria-expanded={preview ? undefined : detailId === message.id} isDisabled={!preview && !detail} onPress={event => {
-          if (preview && event.target instanceof HTMLElement) onOpenTool({ workId: message.agentWorkId, toolCallId: action.toolCallId, title: label }, event.target);
-          else if (detail) onDetail(detailId === message.id ? null : message.id);
-        }}><Icon size={17} strokeWidth={1.6} /><span title={label}>{label}</span>{isError && <span className="wm-tool-failed">Failed</span>}</Button>
-        {!preview && detail && detailId === message.id && <>{action ? <ToolReadingContent tool={{ workId: message.agentWorkId, toolCallId: action.toolCallId, title: label }} /> : <ToolMessageDetail workId={message.agentWorkId} messageId={detail.id} />}</>}
-      </div>;
-    })}</div>}
-  </div>;
-}
-
-function ProcessMessage({ message, detailId, onDetail }: { message: UnifiedMessage; detailId: string | null; onDetail: (id: string | null) => void }) {
-  const payload = message.payload;
-  let text = "";
-  if (payload.case === "message") text = messageText(message);
-  else if (payload.case === "error") text = payload.value.message || payload.value.code;
-  if (!text) return null;
-  // The Harness's own note, such as an interruption marker, reads as it was
-  // written and as part of the work, never as a person's input.
-  if (message.kind === UnifiedMessageKind.HARNESS_NOTE) return <p id={`wm-message-${message.id}`} data-message-id={message.id} className="wm-note">{text}</p>;
-  return <div id={`wm-message-${message.id}`} data-message-id={message.id} className={payload.case === "error" ? "wm-error" : "wm-assistant"}>
-    <Markdown>{text}</Markdown>
-    {payload.case === "error" && message.detailFormat !== MessageDetailFormat.UNSPECIFIED && <><Button variant="ghost" size="sm" aria-expanded={detailId === message.id} onPress={() => onDetail(detailId === message.id ? null : message.id)}>Error details</Button>{detailId === message.id && <ToolMessageDetail workId={message.agentWorkId} messageId={message.id} />}</>}
-  </div>;
 }
 
 function Result({ message }: { message: UnifiedMessage }) {
@@ -332,21 +257,4 @@ function Result({ message }: { message: UnifiedMessage }) {
       try { await navigator.clipboard.writeText(text); setCopied(true); setFailed(false); } catch { setFailed(true); }
     }}>{copied ? <Check size={17} /> : <Copy size={17} />}</Button>{time && <time dateTime={time.toISOString()} title={`Received ${time.toLocaleString("en-US")}`}>{time.toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false })}</time>}{failed && <span role="alert">Could not copy. Select the text to copy it.</span>}</div>
   </div>;
-}
-
-function messageText(message: UnifiedMessage) {
-  return message.payload.case === "message" ? message.payload.value.content.filter(block => block.type === ContentBlockType.TEXT).map(block => block.text).filter(Boolean).join("\n\n") : "";
-}
-
-function toolActivity(tools: UnifiedMessage[]) {
-  const counts = new Map<string, number>();
-  for (const tool of tools) { const name = tool.payload.case === "action" ? tool.payload.value.toolName : "tool"; counts.set(name, (counts.get(name) ?? 0) + 1); }
-  if (counts.size > 1) return `Used tools · ${tools.length} calls`;
-  return [...counts].map(([name, count], index) => {
-    const text = name === "Read" ? `Read ${count === 1 ? "a file" : `${count} files`}`
-      : /^(Edit|Write)$/.test(name) ? `${name === "Edit" ? "Edited" : "Created"} ${count === 1 ? "a file" : `${count} files`}`
-      : name === "Bash" ? `Ran ${count === 1 ? "a command" : `${count} commands`}`
-      : /^(Grep|Glob)$/.test(name) ? "Searched project files" : /^(WebSearch|WebFetch)$/.test(name) ? "Searched the web" : `Used ${name}${count > 1 ? ` ${count} times` : ""}`;
-    return index ? text[0].toLowerCase() + text.slice(1) : text;
-  }).join(", ");
 }

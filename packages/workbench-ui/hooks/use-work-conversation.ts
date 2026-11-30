@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import type { MessageHistoryCursor, WorkStateFrame } from "@talgent/contracts/streamgateway/public/v1/streamgateway_pb";
-import { ContentBlockType, UnifiedMessageKind, type UnifiedMessage } from "@talgent/contracts/dispatcher/public/v1/unified_message_pb";
+import { ContentBlockType, UnifiedMessageKind, type ResultStatus, type UnifiedMessage } from "@talgent/contracts/dispatcher/public/v1/unified_message_pb";
 import { useWorkStreamSource } from "../lib/work-stream-source";
-import { WorkConversation } from "../lib/work-conversation";
+import { echoedInputId, WorkConversation } from "../lib/work-conversation";
 import { compareMessageCursor, useWorkStream } from "./use-work-stream";
 import { notifyWorkNotice } from "../lib/work-notices";
 
@@ -15,7 +15,15 @@ function turnAnchor(message: UnifiedMessage): TurnAnchor[] {
 }
 const cursorFor = (anchor: { id: string; timestamp: TurnAnchor["timestamp"] }): MessageHistoryCursor => ({ $typeName: "streamgateway.public.v1.MessageHistoryCursor", id: anchor.id, timestamp: anchor.timestamp });
 
-export function useWorkConversation(workId: string | undefined, onWorkState?: (state: WorkStateFrame) => void, onReconnect?: () => void, onActivity?: () => void, onAccessWithdrawn?: () => void) {
+/** Input this reader sent during a Turn that the conversation has not
+ * recorded yet; it shows as a dashed bubble until its echo arrives. */
+export interface LocalInput { id: string; text: string }
+
+/** A live event the owner is told of once: their Steer read by the agent, or
+ * a Turn ending. */
+export type ConversationEvent = { kind: "steer-read" } | { kind: "turn-ended"; status: ResultStatus };
+
+export function useWorkConversation(workId: string | undefined, onWorkState?: (state: WorkStateFrame) => void, onReconnect?: () => void, onActivity?: () => void, onAccessWithdrawn?: () => void, onEvent?: (event: ConversationEvent) => void) {
   const streamClient = useWorkStreamSource();
   const [navigation, setNavigation] = useState<{ workId?: string; generation: number; before?: MessageHistoryCursor; from?: MessageHistoryCursor }>({ workId, generation: 0 });
   const generation = navigation.workId === workId ? navigation.generation : 0;
@@ -35,6 +43,14 @@ export function useWorkConversation(workId: string | undefined, onWorkState?: (s
     getNextPageParam: page => page.next,
     maxPages: 5, retry: false, gcTime: 0, staleTime: Infinity, refetchOnWindowFocus: false, refetchOnReconnect: false,
   });
+  // The anchor is the newest local bubble until a later user message arrives.
+  const [local, setLocal] = useState<{ workId?: string; inputs: LocalInput[]; anchor?: { id: string; after?: string } }>({ workId, inputs: [] });
+  const localIds = useRef(new Map<string, Set<string>>());
+  const sentIds = () => {
+    const key = workId ?? "";
+    if (!localIds.current.has(key)) localIds.current.set(key, new Set());
+    return localIds.current.get(key)!;
+  };
   const liveTail = useMemo(() => new WorkConversation(workId ?? "", 100, 2 * 1024 * 1024), [workId]);
   // Returning to latest deliberately replaces the retained history window.
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -88,6 +104,15 @@ export function useWorkConversation(workId: string | undefined, onWorkState?: (s
       if ([UnifiedMessageKind.USER, UnifiedMessageKind.RESULT, UnifiedMessageKind.PERMISSION, UnifiedMessageKind.INTERACTION, UnifiedMessageKind.ERROR].includes(message.kind)) onActivity?.();
       const anchors = turnAnchor(message);
       if (anchors.length) setLiveAnchors(current => ({ workId, users: [...(current.workId === workId ? current.users.filter(user => user.id !== message.id) : []), ...anchors].slice(-100) }));
+      const inputId = echoedInputId(message);
+      const echo = Boolean(inputId) && sentIds().has(inputId);
+      if (echo) {
+        sentIds().delete(inputId);
+        setLocal(current => current.workId === workId ? { ...current, inputs: current.inputs.filter(input => input.id !== inputId) } : current);
+        // Input recorded inside a Turn that already shows work is a Steer.
+        if (conversation.getSnapshot().turns.some(turn => turn.turnId === message.turnId)) onEvent?.({ kind: "steer-read" });
+      }
+      if (message.payload.case === "result" && message.agent === "" && message.agentWorkId === workId && !conversation.has(message.id)) onEvent?.({ kind: "turn-ended", status: message.payload.value.status });
       liveTail.add([message], "live");
       // While reading older pages, keep the reading window intact. Returning to
       // latest combines authoritative history with the bounded recent tail.
@@ -95,14 +120,34 @@ export function useWorkConversation(workId: string | undefined, onWorkState?: (s
         if (message.kind === UnifiedMessageKind.USER) setNavigation({ workId, generation });
         else { setArrival(conversation); return; }
       }
-      conversation.add([message], "live");
+      conversation.add([message], echo ? "echo" : "live");
     },
     // The stream listens again: history read now covers what the gap held.
     onReconnect: () => { if (!browsingHistory) void history.refetch(); void index.refetch(); onReconnect?.(); },
   });
   const hasMore = Boolean(from || history.data?.hasMore || snapshot.olderEvicted);
+  // An echo read from history, after a reconnect, also settles its bubble.
+  const recorded = useMemo(() => new Set(snapshot.turns.flatMap(turn => turn.messages.map(echoedInputId).filter(Boolean))), [snapshot.turns]);
+  const localInputs = local.workId === workId ? local.inputs.filter(input => !recorded.has(input.id)) : [];
+  const anchor = local.workId === workId ? local.anchor : undefined;
   return {
     ...snapshot,
+    // The anchor outlives its bubble, so the echo keeps the view where it is.
+    newUserId: anchor && anchor.after === snapshot.newUserId ? anchor.id : snapshot.newUserId,
+    localInputs,
+    /** Shows input sent during a Turn at once, before the Harness reads it. */
+    addLocalInput: (input: LocalInput) => {
+      sentIds().add(input.id);
+      setLocal(current => {
+        const inputs = current.workId === workId ? current.inputs : [];
+        return { workId, inputs: inputs.some(item => item.id === input.id) ? inputs : [...inputs, input], anchor: { id: `local-${input.id}`, after: conversation.getSnapshot().newUserId } };
+      });
+    },
+    /** Removes a local bubble whose input was not accepted. */
+    dropLocalInput: (id: string) => {
+      sentIds().delete(id);
+      setLocal(current => current.workId === workId ? { ...current, inputs: current.inputs.filter(input => input.id !== id) } : current);
+    },
     loading: history.isFetching, error: history.isError, hasMore,
     navigationTurns, indexLoading: index.isFetching, indexError: index.isError, hasOlderTurns: Boolean(index.hasNextPage),
     loadOlderTurns: () => { if (!index.isFetching) void index.fetchNextPage(); },

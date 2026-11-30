@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Alert, Button } from "@heroui/react";
 import { useWorkStreamSource } from "../../lib/work-stream-source";
-import type { ToolPreview } from "./work-message-flow";
+import type { ToolPreview } from "./work-process";
 import { detailPageSize, MessageDetailContent } from "./tool-message-detail";
 
 /** One call's original input and output, opened inline in the conversation. */

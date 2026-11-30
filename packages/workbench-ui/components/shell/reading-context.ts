@@ -1,6 +1,6 @@
 import { createContext, useContext, type ReactNode } from "react";
 import type { WorkFile } from "@talgent/contracts/agent/public/v1/work_file_pb";
-import type { ToolPreview } from "../work/work-message-flow";
+import type { ToolPreview } from "../work/work-process";
 import type { WorkCaller } from "../../lib/work-caller";
 
 /** What the reading area can show, by kind. `label` names what the reading
