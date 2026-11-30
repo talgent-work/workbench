@@ -23,7 +23,8 @@ const endedLimit = 16;
 /** The Message Drafts a reader holds for a Work's running Turn. Frames travel
  * without delivery guarantees: a frame at offset 0 holds the whole text so far,
  * any other continues the text only where the reader's text ends, and a reader
- * that missed one waits for the next offset-0 frame. */
+ * that missed one waits for the next offset-0 frame. A draft the Harness
+ * abandoned ends with an empty offset-0 frame and leaves nothing behind. */
 export class MessageDrafts {
   private turnId = "";
   private drafts = new Map<string, MessageDraft & { length: number }>();
@@ -42,6 +43,11 @@ export class MessageDrafts {
     // A frame of another Turn means the drafts held belong to a finished one.
     if (frame.turnId !== this.turnId) this.reset(frame.turnId);
     if (this.settled.has(frame.draftKey)) return;
+    // An empty whole text discards the draft, as when its model request was retried.
+    if (frame.offset === 0 && !frame.text) {
+      if (this.drafts.delete(frame.draftKey)) this.publish();
+      return;
+    }
     const current = this.drafts.get(frame.draftKey);
     const length = codePoints(frame.text);
     if (frame.offset === 0) this.drafts.set(frame.draftKey, { key: frame.draftKey, text: frame.text, length });

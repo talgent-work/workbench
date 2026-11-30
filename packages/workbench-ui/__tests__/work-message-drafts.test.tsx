@@ -26,6 +26,7 @@ function recorded(id: string, seconds: number, text: string, draftKey: string) {
   return message;
 }
 
+const action = at(1, create(UnifiedMessageSchema, { id: "run", turnId: "turn", agentWorkId: "work", agent: "", kind: UnifiedMessageKind.ACTION, payload: { case: "action", value: { toolCallId: "call-run", toolName: "Bash", summary: "pnpm build" } } }));
 const cancelled = (seconds: number) => at(seconds, create(UnifiedMessageSchema, { id: "result", turnId: "turn", agentWorkId: "work", agent: "", kind: UnifiedMessageKind.RESULT, payload: { case: "result", value: { status: ResultStatus.CANCELLED, durationMs: 4000n } } }));
 
 function Page() {
@@ -97,4 +98,19 @@ it("clears Message Drafts on reconnect and resumes from the next whole-text fram
   await vi.waitFor(() => expect(screen.queryByText(/Reading the logs/)).not.toBeInTheDocument());
   act(() => feed.draft("m1:0", 0, "Reading the logs, then the config"));
   expect(await screen.findByText("Reading the logs, then the config")).toBeVisible();
+});
+
+// A draft the Harness abandoned, as when it retried the model request, ends
+// with an empty whole-text frame: it leaves nothing behind, not even a place
+// that would close the running tool group.
+it("removes a Message Draft that ends empty and keeps the running tool group open", async () => {
+  const feed = await open([user, action]);
+  act(() => feed.draft("m1:0", 0, "Let me try"));
+  await screen.findByText("Let me try");
+  act(() => feed.draft("m1:0", 0, ""));
+  expect(await screen.findByRole("button", { name: "Using tools" })).toBeVisible();
+  expect(screen.queryByText("Let me try")).not.toBeInTheDocument();
+  act(() => feed.draft("m2:0", 0, "The retried reply"));
+  expect(await screen.findByText("The retried reply")).toBeVisible();
+  expect(screen.getAllByText(/reply|try/)).toHaveLength(1);
 });
