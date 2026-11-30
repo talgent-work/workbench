@@ -36,10 +36,12 @@ func TestHandoverKeepsStreamingTheMessageDraft(t *testing.T) {
 	execd.write(messageStart("msg_1"), blockStart(0, "text"), textDelta(0, "Hello "))
 	first.awaitText(t, "msg_1:0", "Hello ")
 
+	// Subscribed before the handover, so the next frame this reader gets is
+	// the peer's first: it attaches and tells the whole text at once.
+	joining := readDrafts(t, nc, target.WorkID)
 	replicas.replica("b", records, delivery)
 	require.NoError(t, a.Shutdown(ctx))
 	awaitResumption(t, execd, len(initialized)+1)
-	joining := readDrafts(t, nc, target.WorkID)
 	execd.write(textDelta(0, "world"))
 	frame, ok := joining.next(t, 5*time.Second)
 	require.True(t, ok, "the peer keeps streaming the draft")
@@ -81,10 +83,12 @@ func TestTakeoverFromAMidDraftSnapshotKeepsStreaming(t *testing.T) {
 	execd.write(textDelta(0, "world"))
 	first.awaitText(t, "msg_1:0", "Hello world")
 
+	// Subscribed before the crash: b may still tell a whole-text frame, and
+	// the survivor tells the whole text as soon as it attaches.
+	joining := readDrafts(t, nc, target.WorkID)
 	replicas.replica("c", records, delivery)
 	require.NoError(t, crashing.Close(), "replica b can no longer reach Redis")
 	require.Equal(t, midDraft, awaitResumption(t, execd, len(initialized)+1), "the survivor replays from the mid-draft snapshot")
-	joining := readDrafts(t, nc, target.WorkID)
 	execd.write(textDelta(0, "!"))
 	frame, ok := joining.next(t, 5*time.Second)
 	require.True(t, ok, "the survivor keeps streaming the draft")
