@@ -185,6 +185,12 @@ func decodeFrame(kind string, data []byte) (query.PortalLivePayload, error) {
 			return nil, err
 		}
 		return &query.DiagnosticPayload{Frame: diagnosticFromProto(&frame)}, nil
+	case pkgnats.WorkMessageDraftFrames:
+		var frame streamgatewaypublicv1.MessageDraftFrame
+		if err := portalLiveProtoJSONUnmarshal.Unmarshal(data, &frame); err != nil {
+			return nil, err
+		}
+		return &query.MessageDraftPayload{Frame: messageDraftFromProto(&frame)}, nil
 	default:
 		return nil, nil
 	}

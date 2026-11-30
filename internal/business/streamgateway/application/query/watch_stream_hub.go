@@ -188,8 +188,8 @@ func (h *workHub) close() {
 	})
 }
 
-// LiveReader is one reader's view of a Work's live frames. Messages and
-// notices queue up to liveReaderBuffer and are dropped beyond it; the Work's
+// LiveReader is one reader's view of a Work's live frames. Messages, Message
+// Drafts and notices queue up to liveReaderBuffer and are dropped beyond it; the Work's
 // state keeps only its latest frame; an access withdrawal never waits behind
 // either.
 type LiveReader struct {
@@ -256,6 +256,8 @@ func frameKind(payload PortalLivePayload) string {
 	switch payload.(type) {
 	case *UnifiedMessagePayload:
 		return "message"
+	case *MessageDraftPayload:
+		return "message_draft"
 	case *DiagnosticPayload:
 		return "diagnostic"
 	default:
