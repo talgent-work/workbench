@@ -186,7 +186,7 @@ export function WorkConversation({ computer, agentWorkId, label, startupTitle, w
     <WorkMessageFlow conversation={conversation} currentTurnId={currentTurnId} waiting={requiredResponse} onOpenTool={openTool} />
     {!readOnly && <div className="sr-only" aria-live="polite" aria-atomic="true">{announcements.text}</div>}
     {readOnly ? conversation.error && <div className="wi-notices"><Alert status="danger" role="alert"><Alert.Indicator /><Alert.Content><Alert.Description>Message history could not be loaded.</Alert.Description></Alert.Content><Button size="sm" variant="ghost" onPress={conversation.retry}>Retry</Button></Alert></div> : <div className="wi-dock">
-      {currentRequest && <WorkInteraction key={currentRequest.id} workId={agentWorkId} request={currentRequest} disabled={controlsPending} onResponded={refreshControls} />}
+      {currentRequest && <WorkInteraction key={currentRequest.id} workId={agentWorkId} request={currentRequest} disabled={controlsPending} clockOffset={conversation.clockOffset} onResponded={refreshControls} />}
       {workLifecycle === "failed" && failureReason && <p className="wpb-feedback" role="status">This Work failed. {failureReason}</p>}
       {stopNotice && <p className="wpb-feedback" role="status">{stopNotice}{allowedActions.includes("resume") && !awaitingReconnection && " Resume continues the conversation."}</p>}
       {awaitingReconnection && <p className="wpb-feedback" role="status">{awaitingReconnectionNotice(computer?.name)}</p>}

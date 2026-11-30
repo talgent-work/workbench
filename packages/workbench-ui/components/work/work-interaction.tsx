@@ -12,7 +12,11 @@ import { parseWorkQuestions } from "../../lib/work-questions";
 import { ToolMessageDetail } from "./tool-message-detail";
 import "./work-interaction.css";
 
-export function WorkInteraction({ workId, request, disabled = false, onResponded }: { workId: string; request: PendingInteraction; disabled?: boolean; onResponded: () => void }) {
+export function WorkInteraction({ workId, request, disabled = false, clockOffset = 0, onResponded }: {
+  workId: string; request: PendingInteraction; disabled?: boolean;
+  /** Milliseconds to add to a message time to read it on this browser's clock. */
+  clockOffset?: number; onResponded: () => void;
+}) {
   const [pending, setPending] = useState(false);
   const [sent, setSent] = useState(false);
   const [error, setError] = useState("");
@@ -31,19 +35,19 @@ export function WorkInteraction({ workId, request, disabled = false, onResponded
   };
   const feedback = <>{error && <Alert status="danger" role="alert"><Alert.Indicator /><Alert.Content><Alert.Description>{error}</Alert.Description></Alert.Content></Alert>}{(sent || request.replySubmitted) && <p className="wi-feedback" role="status">Response sent. Waiting for Work to continue…</p>}</>;
   if (request.toolName === "AskUserQuestion") return <WorkQuestion request={request} disabled={locked} pending={pending} respond={respond} feedback={feedback} />;
-  return <Approval workId={workId} request={request} locked={locked} pending={pending} respond={respond} allowButton={allowButton} feedback={feedback} />;
+  return <Approval workId={workId} request={request} clockOffset={clockOffset} locked={locked} pending={pending} respond={respond} allowButton={allowButton} feedback={feedback} />;
 }
 
 // Always allow in this Work names the rules it remembers when the request
 // reports them; they stay in the Work's own project settings.
-function Approval({ workId, request, locked, pending, respond, allowButton, feedback }: {
-  workId: string; request: PendingInteraction; locked: boolean; pending: boolean;
+function Approval({ workId, request, clockOffset, locked, pending, respond, allowButton, feedback }: {
+  workId: string; request: PendingInteraction; clockOffset: number; locked: boolean; pending: boolean;
   respond: (allow: boolean, alwaysAllow?: boolean) => Promise<void>; allowButton: React.RefObject<HTMLButtonElement | null>; feedback: React.ReactNode;
 }) {
   const operation = useApprovalOperation(workId, request.toolCallId);
   // The call asked for permission as it arrived; until it loads, from now.
   const [shownAt] = useState(() => Date.now());
-  const since = operation.data?.timestamp ? timestampDate(operation.data.timestamp).getTime() : shownAt;
+  const since = operation.data?.timestamp ? Math.min(timestampDate(operation.data.timestamp).getTime() + clockOffset, shownAt) : shownAt;
   const rules = request.suggestedRules.map(permissionRuleText);
   return <section className="wi-card wi-approval" aria-label="Approval request" onKeyDown={event => { if (event.key === "Escape" && !locked) { event.preventDefault(); event.stopPropagation(); void respond(false); } }}>
     <header className="wi-heading"><span><Terminal size={18} />{request.toolName === "Bash" ? "Terminal" : request.toolName}</span><WaitingFor since={since} /></header>

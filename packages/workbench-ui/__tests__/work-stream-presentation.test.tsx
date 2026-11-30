@@ -151,3 +151,29 @@ it("announces each event once and marks the title only while the page is hidden"
   expect(document.title).toBe("Work");
   hidden.mockRestore();
 });
+
+// Regression: the room reserved below a new user message ended above the
+// Result, so a live Result arrived under a gap two thirds of the view tall.
+it("reserves the new turn's room through its Result", async () => {
+  const deliver = serve([]);
+  show(<Page currentTurnId="" />);
+  await act(async () => deliver(user("u", 0, "Fix the build")));
+  await act(async () => deliver(result(5, 5_000n)));
+  const reserved = (await screen.findByText("All done")).closest(".wm-anchored");
+  expect(reserved).not.toBeNull();
+  expect(reserved!.querySelector(".wm-user")).toHaveTextContent("Fix the build");
+});
+
+// Regression: message times come from the server's clock, so a server ahead
+// of the browser held the running clock at 0s for a short Turn.
+it("counts the running Turn on the browser's clock when the server's runs ahead", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    const deliver = serve([]);
+    show();
+    const ahead = create(UnifiedMessageSchema, { ...textMessage("u", "turn", UnifiedMessageKind.USER, "Fix the build"), timestamp: timestampFromDate(new Date(Date.now() + 30_000)) });
+    await act(async () => deliver(ahead));
+    await act(async () => { vi.advanceTimersByTime(4000); });
+    expect(screen.getByRole("button", { name: /Working for [34]s/ })).toBeInTheDocument();
+  } finally { vi.useRealTimers(); }
+});

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { timestampDate } from "@bufbuild/protobuf/wkt";
 import type { MessageHistoryCursor, WorkStateFrame } from "@talgent/contracts/streamgateway/public/v1/streamgateway_pb";
 import { ContentBlockType, UnifiedMessageKind, type ResultStatus, type UnifiedMessage } from "@talgent/contracts/dispatcher/public/v1/unified_message_pb";
 import { useWorkStreamSource } from "../lib/work-stream-source";
@@ -45,6 +46,9 @@ export function useWorkConversation(workId: string | undefined, onWorkState?: (s
   });
   // The anchor is the newest local bubble until a later user message arrives.
   const [local, setLocal] = useState<{ workId?: string; inputs: LocalInput[]; anchor?: { id: string; after?: string } }>({ workId, inputs: [] });
+  // How far this browser's clock is ahead of the server's message times, from
+  // the freshest live delivery: a displayed clock counts in local time.
+  const [clock, setClock] = useState<{ workId?: string; offset: number }>();
   const localIds = useRef(new Map<string, Set<string>>());
   const sentIds = () => {
     const key = workId ?? "";
@@ -104,6 +108,11 @@ export function useWorkConversation(workId: string | undefined, onWorkState?: (s
       if ([UnifiedMessageKind.USER, UnifiedMessageKind.RESULT, UnifiedMessageKind.PERMISSION, UnifiedMessageKind.INTERACTION, UnifiedMessageKind.ERROR].includes(message.kind)) onActivity?.();
       const anchors = turnAnchor(message);
       if (anchors.length) setLiveAnchors(current => ({ workId, users: [...(current.workId === workId ? current.users.filter(user => user.id !== message.id) : []), ...anchors].slice(-100) }));
+      if (message.timestamp) {
+        const offset = Date.now() - timestampDate(message.timestamp).getTime();
+        // A message delivered over a minute after it was made is a replay, not a clock reading.
+        if (offset < 60_000) setClock(current => current?.workId === workId && current.offset <= offset ? current : { workId, offset });
+      }
       const inputId = echoedInputId(message);
       const echo = Boolean(inputId) && sentIds().has(inputId);
       if (echo) {
@@ -135,6 +144,8 @@ export function useWorkConversation(workId: string | undefined, onWorkState?: (s
     // The anchor outlives its bubble, so the echo keeps the view where it is.
     newUserId: anchor && anchor.after === snapshot.newUserId ? anchor.id : snapshot.newUserId,
     localInputs,
+    /** Milliseconds to add to a message time to read it on this browser's clock. */
+    clockOffset: clock?.workId === workId ? clock.offset : 0,
     /** Shows input sent during a Turn at once, before the Harness reads it. */
     addLocalInput: (input: LocalInput) => {
       sentIds().add(input.id);

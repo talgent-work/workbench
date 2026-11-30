@@ -135,7 +135,7 @@ export function WorkMessageFlow({ conversation, currentTurnId, waiting, onOpenTo
   }}>
     <div className="wm-conversation">
       {conversation.loading && <p className="sr-only" role="status">Loading messages…</p>}
-      {conversation.turns.map(turn => <TurnView key={turn.key} turn={turn} active={Boolean(turn.turnId && turn.turnId === currentTurnId)} waiting={waiting} anchoredId={conversation.newUserId} detailId={detailId} onDetail={setDetailId} onOpenTool={onOpenTool} />)}
+      {conversation.turns.map(turn => <TurnView key={turn.key} turn={turn} active={Boolean(turn.turnId && turn.turnId === currentTurnId)} waiting={waiting} anchoredId={conversation.newUserId} clockOffset={conversation.clockOffset} detailId={detailId} onDetail={setDetailId} onOpenTool={onOpenTool} />)}
       {conversation.localInputs.length > 0 && <LocalInputs inputs={conversation.localInputs} anchoredId={conversation.newUserId} />}
     </div>
   </div>
@@ -157,8 +157,8 @@ export function WorkMessageFlow({ conversation, currentTurnId, waiting, onOpenTo
   </>;
 }
 
-const TurnView = memo(function TurnView({ turn, active, waiting, anchoredId, detailId, onDetail, onOpenTool }: {
-  turn: WorkTurn; active: boolean; waiting: boolean; anchoredId?: string; detailId: string | null;
+const TurnView = memo(function TurnView({ turn, active, waiting, anchoredId, clockOffset, detailId, onDetail, onOpenTool }: {
+  turn: WorkTurn; active: boolean; waiting: boolean; anchoredId?: string; clockOffset: number; detailId: string | null;
   onDetail: (id: string | null) => void; onOpenTool: OpenTool;
 }) {
   const users = turn.messages.filter(message => message.kind === UnifiedMessageKind.USER);
@@ -183,21 +183,24 @@ const TurnView = memo(function TurnView({ turn, active, waiting, anchoredId, det
   const steps = countSteps(turn.messages);
   const worked = seconds ? `Worked for ${duration(seconds)}${steps ? ` · ${steps} ${steps === 1 ? "step" : "steps"}` : ""}` : "View work";
   const label: ReactNode = result ? result.status === ResultStatus.SUCCESS ? worked : result.status === ResultStatus.FAILED ? "Work failed" : result.status === ResultStatus.TIMED_OUT ? "Work timed out" : result.status === ResultStatus.REQUIRES_INPUT ? "Waiting for input" : `Stopped after ${duration(seconds)}`
-    : running ? waiting ? "Waiting for your response" : <WorkingFor since={start ? timestampDate(start).getTime() : undefined} /> : "View work";
-  // The echo of an anchored local bubble keeps the room reserved below it, so
-  // replacing the bubble leaves the view where it is.
+    : running ? waiting ? "Waiting for your response" : <WorkingFor since={start ? timestampDate(start).getTime() + clockOffset : undefined} /> : "View work";
+  // A new user message is placed a third down the view with room reserved
+  // below it, through the end of its Turn, Result included. The echo of an
+  // anchored local bubble takes that room over, so the view stays where it is.
   const anchored = (user?: UnifiedMessage) => Boolean(user && anchoredId && (user.id === anchoredId || `local-${echoedInputId(user)}` === anchoredId));
-  return <article className="wm-turn" data-turn-id={turn.turnId} data-new-user-anchor={users.some(anchored) || undefined}>
-    {segments.map((segment, index) => {
-      const last = index === segments.length - 1;
-      const before = secondsBetween(segment.user ?? segment.process[0], segments[index + 1]?.user) ?? 0;
-      return <div className="wm-segment" key={segment.user?.id ?? "process"} data-new-user-anchor={anchored(segment.user) || undefined}>
-        {segment.user && <UserMessage user={segment.user} />}
-        <Segment messages={segment.process} running={last && running} settled={!last || result?.status === ResultStatus.SUCCESS} shown={last ? Boolean(segment.process.length || running || result) : segment.process.length > 0}
-          label={last ? label : `Worked for ${duration(before)} before your update`} detailId={detailId} onDetail={onDetail} onOpenTool={onOpenTool} />
-      </div>;
-    })}
-    {results.map(message => <Result key={message.id} message={message} />)}
+  const anchorIndex = segments.findIndex(segment => anchored(segment.user));
+  const parts = segments.map((segment, index) => {
+    const last = index === segments.length - 1;
+    const before = secondsBetween(segment.user ?? segment.process[0], segments[index + 1]?.user) ?? 0;
+    return <div className="wm-segment" key={segment.user?.id ?? "process"}>
+      {segment.user && <UserMessage user={segment.user} />}
+      <Segment messages={segment.process} running={last && running} settled={!last || result?.status === ResultStatus.SUCCESS} shown={last ? Boolean(segment.process.length || running || result) : segment.process.length > 0}
+        label={last ? label : `Worked for ${duration(before)} before your update`} detailId={detailId} onDetail={onDetail} onOpenTool={onOpenTool} />
+    </div>;
+  });
+  const ending = results.map(message => <Result key={message.id} message={message} />);
+  return <article className="wm-turn" data-turn-id={turn.turnId}>
+    {anchorIndex < 0 ? <>{parts}{ending}</> : <>{parts.slice(0, anchorIndex)}<div className="wm-anchored">{parts.slice(anchorIndex)}{ending}</div></>}
   </article>;
 });
 

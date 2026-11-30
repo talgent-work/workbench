@@ -8,7 +8,7 @@
 .wm-turn + .wm-turn { margin-top: 32px; }
 /* Only the last turn keeps the anchor's room; a later turn without a user
    message, such as one a background task starts, follows directly. */
-.wm-turn[data-new-user-anchor]:last-child, .wm-turn:last-child > .wm-segment[data-new-user-anchor], .wm-local-inputs[data-new-user-anchor] { min-height: calc(var(--wm-viewport-height) * 2 / 3); }
+.wm-turn:last-child > .wm-anchored, .wm-local-inputs[data-new-user-anchor] { min-height: calc(var(--wm-viewport-height) * 2 / 3); }
 .wm-user { display: flex; justify-content: flex-end; margin-bottom: 32px; }
 .wm-user img { display: block; max-width: 100%; max-height: 240px; object-fit: contain; border-radius: 12px; }
 .wm-user p { max-width: 85%; width: fit-content; margin: 0; padding: 11px 18px; border-radius: 24px; background: var(--accent); color: var(--accent-foreground); font-size: 15px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
