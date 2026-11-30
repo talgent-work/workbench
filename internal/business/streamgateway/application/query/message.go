@@ -20,7 +20,11 @@ type Message struct {
 	Result                  *TurnResult
 }
 
-type TextMessage struct{ Content []ContentBlock }
+type TextMessage struct {
+	Content []ContentBlock
+	// InputID is the input a user input echoes; empty for other messages.
+	InputID string
+}
 type ContentBlock struct {
 	Type           int32
 	Text, MIMEType string

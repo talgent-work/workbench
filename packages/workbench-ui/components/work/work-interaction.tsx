@@ -2,14 +2,21 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Alert, Button, Tooltip } from "@heroui/react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, ChevronLeft, ChevronRight, CornerDownLeft, MessageCircleQuestion, Pencil, Terminal, X } from "lucide-react";
-import { MessageDetailFormat, UnifiedMessageKind, type PendingInteraction } from "@talgent/contracts/dispatcher/public/v1/unified_message_pb";
+import { timestampDate } from "@bufbuild/protobuf/wkt";
+import { MessageDetailFormat, UnifiedMessageKind, type PendingInteraction, type UnifiedMessage } from "@talgent/contracts/dispatcher/public/v1/unified_message_pb";
 import { agentWorkClient } from "../../lib/client";
+import { useNow } from "../../lib/use-now";
+import { duration, permissionRuleText } from "../../lib/work-tool-activity";
 import { useWorkStreamSource } from "../../lib/work-stream-source";
 import { parseWorkQuestions } from "../../lib/work-questions";
 import { ToolMessageDetail } from "./tool-message-detail";
 import "./work-interaction.css";
 
-export function WorkInteraction({ workId, request, disabled = false, onResponded }: { workId: string; request: PendingInteraction; disabled?: boolean; onResponded: () => void }) {
+export function WorkInteraction({ workId, request, disabled = false, clockOffset = 0, onResponded }: {
+  workId: string; request: PendingInteraction; disabled?: boolean;
+  /** Milliseconds to add to a message time to read it on this browser's clock. */
+  clockOffset?: number; onResponded: () => void;
+}) {
   const [pending, setPending] = useState(false);
   const [sent, setSent] = useState(false);
   const [error, setError] = useState("");
@@ -28,27 +35,51 @@ export function WorkInteraction({ workId, request, disabled = false, onResponded
   };
   const feedback = <>{error && <Alert status="danger" role="alert"><Alert.Indicator /><Alert.Content><Alert.Description>{error}</Alert.Description></Alert.Content></Alert>}{(sent || request.replySubmitted) && <p className="wi-feedback" role="status">Response sent. Waiting for Work to continue…</p>}</>;
   if (request.toolName === "AskUserQuestion") return <WorkQuestion request={request} disabled={locked} pending={pending} respond={respond} feedback={feedback} />;
+  return <Approval workId={workId} request={request} clockOffset={clockOffset} locked={locked} pending={pending} respond={respond} allowButton={allowButton} feedback={feedback} />;
+}
+
+// Always allow in this Work names the rules it remembers when the request
+// reports them; they stay in the Work's own project settings.
+function Approval({ workId, request, clockOffset, locked, pending, respond, allowButton, feedback }: {
+  workId: string; request: PendingInteraction; clockOffset: number; locked: boolean; pending: boolean;
+  respond: (allow: boolean, alwaysAllow?: boolean) => Promise<void>; allowButton: React.RefObject<HTMLButtonElement | null>; feedback: React.ReactNode;
+}) {
+  const operation = useApprovalOperation(workId, request.toolCallId);
+  // The call asked for permission as it arrived; until it loads, from now.
+  const [shownAt] = useState(() => Date.now());
+  const since = operation.data?.timestamp ? Math.min(timestampDate(operation.data.timestamp).getTime() + clockOffset, shownAt) : shownAt;
+  const rules = request.suggestedRules.map(permissionRuleText);
   return <section className="wi-card wi-approval" aria-label="Approval request" onKeyDown={event => { if (event.key === "Escape" && !locked) { event.preventDefault(); event.stopPropagation(); void respond(false); } }}>
-    <header className="wi-heading"><span><Terminal size={18} />{request.toolName === "Bash" ? "Terminal" : request.toolName}</span></header>
+    <header className="wi-heading"><span><Terminal size={18} />{request.toolName === "Bash" ? "Terminal" : request.toolName}</span><WaitingFor since={since} /></header>
     <h3>{request.prompt || `Allow ${request.toolName}?`}</h3>
-    {request.toolCallId && <ApprovalOperation workId={workId} toolCallId={request.toolCallId} />}
+    {request.toolCallId && <ApprovalOperation workId={workId} operation={operation} />}
     <footer className="wi-approval-footer">
       <Button size="sm" variant="outline" isDisabled={locked} onPress={() => void respond(false)}>Deny <kbd>Esc</kbd></Button>
-      {request.canAlwaysAllow && <Tooltip><Button size="sm" variant="outline" isDisabled={locked} onPress={() => void respond(true, true)}>Always allow</Button><Tooltip.Content>Remember the matching permission rule</Tooltip.Content></Tooltip>}
+      {request.canAlwaysAllow && <Tooltip><Button size="sm" variant="outline" isDisabled={locked} onPress={() => void respond(true, true)}>Always allow in this Work{rules.length > 0 && <code className="wi-rule">{rules.join(", ")}</code>}</Button><Tooltip.Content>Remembered until this Work ends, through Stop, Resume and Restart</Tooltip.Content></Tooltip>}
       <Button ref={allowButton} size="sm" isDisabled={locked} isPending={pending} onPress={() => void respond(true)}>Allow once <CornerDownLeft size={16} /></Button>
     </footer>{feedback}
   </section>;
 }
 
-function ApprovalOperation({ workId, toolCallId }: { workId: string; toolCallId: string }) {
+/** How long the request has waited, ticking alone. */
+function WaitingFor({ since }: { since: number }) {
+  const now = useNow(1000);
+  return <span className="wi-waiting">Waiting {duration(Math.max(0, Math.floor((now - since) / 1000)))}</span>;
+}
+
+/** The call awaiting permission, read from the message history until it is there. */
+function useApprovalOperation(workId: string, toolCallId: string) {
   const streamClient = useWorkStreamSource();
-  const [open, setOpen] = useState(false);
-  const operation = useQuery({
-    queryKey: ["approval-operation", workId, toolCallId],
-    queryFn: async ({ signal }) => (await streamClient.listMessagesBySession({ agentWorkId: workId, toolCallIds: [toolCallId], kinds: [UnifiedMessageKind.ACTION], limit: 1 }, { signal })).messages[0] ?? null,
+  return useQuery({
+    queryKey: ["approval-operation", workId, toolCallId], enabled: Boolean(toolCallId),
+    queryFn: async ({ signal }): Promise<UnifiedMessage | null> => (await streamClient.listMessagesBySession({ agentWorkId: workId, toolCallIds: [toolCallId], kinds: [UnifiedMessageKind.ACTION], limit: 1 }, { signal })).messages[0] ?? null,
     gcTime: 0, retry: false, refetchOnWindowFocus: false,
     refetchInterval: query => query.state.data || query.state.error ? false : 1000,
   });
+}
+
+function ApprovalOperation({ workId, operation }: { workId: string; operation: ReturnType<typeof useApprovalOperation> }) {
+  const [open, setOpen] = useState(false);
   const message = operation.data;
   return <>
     {operation.isPending && <p className="sr-only" role="status">Loading operation…</p>}

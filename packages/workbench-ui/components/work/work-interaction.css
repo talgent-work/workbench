@@ -25,6 +25,8 @@
 .wi-command { margin: 12px 2px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); font-family: var(--font-mono); font-size: 12px; line-height: 1.5; }
 .wi-approval-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px; }
 .wi-approval-footer kbd { padding: 0 5px; border-radius: 4px; background: var(--surface-secondary); font-size: 12px; }
+.wi-rule { max-width: 24ch; margin-left: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: 11px; opacity: 0.7; }
+.wi-waiting { font-size: 12px; font-variant-numeric: tabular-nums; }
 @media (max-width: 740px) { .wi-card { padding: 10px 12px; border-radius: 18px; } .wi-question-footer { flex-wrap: wrap; justify-content: flex-end; } .wi-custom { flex-basis: 100%; margin-bottom: 4px; } }
 
 .wi-feedback { margin: 8px 2px 0; color: var(--muted); font-size: 13px; }

@@ -16,7 +16,7 @@ func messageToProto(m *query.Message) *dispatcherpublicv1.UnifiedMessage {
 	}
 	switch {
 	case m.Text != nil:
-		text := &dispatcherpublicv1.MessagePayload{}
+		text := &dispatcherpublicv1.MessagePayload{InputId: m.Text.InputID}
 		for _, block := range m.Text.Content {
 			text.Content = append(text.Content, &dispatcherpublicv1.ContentBlock{Type: dispatcherpublicv1.ContentBlockType(block.Type), Text: block.Text, MimeType: block.MIMEType})
 		}

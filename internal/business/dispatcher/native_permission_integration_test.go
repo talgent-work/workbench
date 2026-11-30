@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
+	"github.com/talgent-work/workbench/internal/business/dispatcher/application"
 	"github.com/talgent-work/workbench/internal/business/dispatcher/application/command"
 	"golang.org/x/net/websocket"
 )
@@ -90,6 +91,7 @@ func testPermissionReply(t *testing.T, loseFeedback bool) {
 	require.Len(t, pending, 1)
 	require.Equal(t, "Run command?", pending[0].Prompt)
 	require.True(t, pending[0].CanAlwaysAllow)
+	require.Equal(t, []application.PermissionRule{{ToolName: "Bash", RuleContent: "fixture-only"}}, pending[0].SuggestedRules)
 	turn, err := manager.GetCurrentTurn(ctx, ref)
 	require.NoError(t, err)
 	require.NotEmpty(t, turn.ID, "a team member result must not end the root turn")

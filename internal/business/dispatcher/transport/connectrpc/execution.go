@@ -223,7 +223,11 @@ func (h *ExecutionHandler) ListPendingInteractions(ctx context.Context, request 
 	}
 	response := &dispatcherprivatev1.ListPendingInteractionsResponse{}
 	for _, item := range items {
-		response.Interactions = append(response.Interactions, &dispatcherpublicv1.PendingInteraction{Id: item.ID, ToolCallId: item.ToolCallID, ToolName: item.ToolName, Prompt: item.Prompt, CanAlwaysAllow: item.CanAlwaysAllow, QuestionInputJson: item.QuestionInputJSON, ReplySubmitted: item.ReplySubmitted, TurnId: item.TurnID, Agent: item.Agent})
+		interaction := &dispatcherpublicv1.PendingInteraction{Id: item.ID, ToolCallId: item.ToolCallID, ToolName: item.ToolName, Prompt: item.Prompt, CanAlwaysAllow: item.CanAlwaysAllow, QuestionInputJson: item.QuestionInputJSON, ReplySubmitted: item.ReplySubmitted, TurnId: item.TurnID, Agent: item.Agent}
+		for _, rule := range item.SuggestedRules {
+			interaction.SuggestedRules = append(interaction.SuggestedRules, &dispatcherpublicv1.PermissionRule{ToolName: rule.ToolName, RuleContent: rule.RuleContent})
+		}
+		response.Interactions = append(response.Interactions, interaction)
 	}
 	return response, nil
 }

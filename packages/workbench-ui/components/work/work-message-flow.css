@@ -4,10 +4,11 @@
 .stream-panel:has(> .wm-scroll) > .wpb-conversation { position: absolute; inset-inline: 0; bottom: 0; z-index: 20; }
 .wm-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; scrollbar-width: none; padding: 24px 0 calc(var(--wm-dock-height, 58px) + 24px); overflow-anchor: auto; }
 .wm-conversation { width: min(var(--wpb-panel-width), calc(100% - 2 * var(--wpb-panel-gutter))); margin-inline: auto; }
-.wm-turn + .wm-turn { margin-top: 48px; }
+/* The Result's action row closes a turn, so the gap counts from it. */
+.wm-turn + .wm-turn { margin-top: 32px; }
 /* Only the last turn keeps the anchor's room; a later turn without a user
    message, such as one a background task starts, follows directly. */
-.wm-turn[data-new-user-anchor]:last-child { min-height: calc(var(--wm-viewport-height) * 2 / 3); }
+.wm-turn:last-child > .wm-anchored, .wm-local-inputs[data-new-user-anchor] { min-height: calc(var(--wm-viewport-height) * 2 / 3); }
 .wm-user { display: flex; justify-content: flex-end; margin-bottom: 32px; }
 .wm-user img { display: block; max-width: 100%; max-height: 240px; object-fit: contain; border-radius: 12px; }
 .wm-user p { max-width: 85%; width: fit-content; margin: 0; padding: 11px 18px; border-radius: 24px; background: var(--accent); color: var(--accent-foreground); font-size: 15px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -15,6 +16,8 @@
 .wm-process-toggle:hover { color: var(--foreground); }
 .wm-process-toggle:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; border-radius: 4px; }
 .wm-process-toggle > svg { transform: rotate(-90deg); transition: transform 150ms; }
+/* The running title stays in view however far its work scrolls. */
+.wm-process-toggle[data-live] { position: sticky; top: -24px; z-index: 5; padding-top: 14px; background: var(--background); }
 .wm-process-toggle > .wm-chevron-open { transform: none; }
 .wm-process { padding-top: 12px; color: var(--muted); }
 .wm-process .app-markdown { color: inherit; }
@@ -28,19 +31,24 @@
 .wm-process > * + * { margin-top: 10px; }
 .wm-activity { display: flex; align-items: center; gap: 9px; color: var(--muted); font-size: 14px; line-height: 1.6; }
 .wm-activity svg { flex-shrink: 0; }
-.wm-tool-group summary { display: flex; align-items: center; gap: 7px; width: fit-content; cursor: pointer; font-size: 14px; line-height: 24px; list-style: none; }
-.wm-tool-group summary::-webkit-details-marker { display: none; }
-.wm-tool-group:not([open]) summary > svg:last-child { transform: rotate(-90deg); }
 .wm-question-record dl { margin: 12px 0 0 24px; font-size: 14px; line-height: 1.6; }
 .wm-question-record dl > div + div { margin-top: 12px; }
 .wm-question-record dt { font-weight: 500; }
 .wm-question-record dd { margin: 3px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.wm-tool-group .wm-activity { margin-top: 5px; }
-.wm-tool-group .wm-activity span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wm-tool-rows { margin: 4px 0 0; padding: 0; list-style: none; }
+.wm-tool-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; padding: 3px 0; }
+.wm-tool-row .wm-activity { flex: 1; }
+.wm-tool-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wm-tool-text code { padding: 0 4px; border-radius: 4px; background: color-mix(in oklch, var(--surface-secondary) 80%, transparent); font-family: var(--font-mono); font-size: 0.86em; color: inherit; }
+.wm-tool-state { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; margin-left: auto; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.wm-tool-row[data-failed] .wm-tool-state { color: var(--danger); }
+.wm-tool-output { flex-basis: 100%; }
+.wm-spin { animation: wm-spin 0.9s linear infinite; }
+@keyframes wm-spin { to { transform: rotate(360deg); } }
 .wm-thinking { display: inline-block; width: fit-content; color: transparent; background: linear-gradient(100deg, color-mix(in oklch, var(--muted) 55%, var(--surface)) 35%, var(--foreground) 50%, color-mix(in oklch, var(--muted) 55%, var(--surface)) 65%); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; animation: wm-thinking 1.5s linear infinite; }
 .wm-result { padding-top: 22px; }
-.wm-process[hidden] + .wm-result { padding-top: 10px; }
-.wm-result-actions { display: flex; align-items: center; gap: 8px; margin-top: 16px; color: var(--muted); }
+.wm-segment:has(> .wm-process[hidden]) + .wm-result { padding-top: 10px; }
+.wm-result-actions { display: flex; align-items: center; gap: 8px; margin-top: 8px; color: var(--muted); }
 .wm-result-actions .button { color: inherit; width: 30px; height: 30px; min-width: 30px; }
 .wm-result-actions [role="alert"] { font-size: 12px; }
 .wm-result-actions time { font-size: 12px; font-variant-numeric: tabular-nums; }
@@ -57,7 +65,7 @@
 .wm-toc-number { display: inline-block; width: 22px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .wm-toc:is(:hover, :focus-within) .wm-toc-label { display: block; }
 @keyframes wm-thinking { from { background-position: 150% 0; } to { background-position: -150% 0; } }
-@media (prefers-reduced-motion: reduce) { .wm-thinking { animation: none; background: none; color: var(--muted); } .wm-process-toggle > svg { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .wm-thinking { animation: none; background: none; color: var(--muted); } .wm-process-toggle > svg { transition: none; } .wm-spin { animation: none; } }
 @media (max-width: 740px) { .wm-user p { max-width: 92%; } }
 @media (max-width: 900px) {
   .wm-toc { right: 0; }
@@ -68,7 +76,11 @@
 .wm-tool-summary.button { display: flex; gap: 7px; justify-content: flex-start; width: fit-content; min-width: 0; height: auto; padding: 0; background: transparent; color: inherit; font-size: 14px; font-weight: 400; line-height: 24px; }
 .wm-tool-summary[aria-expanded="false"] > svg { transform: rotate(-90deg); }
 .wm-activity.button { height: auto; min-width: 0; max-width: 100%; padding: 0; justify-content: flex-start; background: transparent; font-weight: 400; }
-.wm-activity .wm-tool-failed { flex-shrink: 0; color: var(--danger); }
+/* The gap above the bubbles counts within their reserved room, which the
+   echo's segment takes over. */
+.wm-local-inputs { box-sizing: border-box; padding-top: 24px; }
+.wm-user.wm-user-unread { margin-bottom: 16px; }
+.wm-user.wm-user-unread p { background: transparent; color: var(--foreground); border: 1.5px dashed color-mix(in oklch, var(--accent) 60%, transparent); }
 .wm-toc-item.button { height: auto; min-width: 0; font-weight: 400; background: transparent; }
 .wm-tool-detail { padding: 10px 0 4px 26px; font-size: 13px; }
 .wm-tool-detail pre { max-height: 360px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-mono); line-height: 1.6; }

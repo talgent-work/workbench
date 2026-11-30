@@ -29,7 +29,11 @@ func (c *DispatcherControl) ListPendingInteractions(ctx context.Context, workID 
 	}
 	result := make([]command.PendingInteraction, 0, len(response.Interactions))
 	for _, item := range response.Interactions {
-		result = append(result, command.PendingInteraction{ID: item.GetId(), ToolCallID: item.GetToolCallId(), ToolName: item.GetToolName(), Prompt: item.GetPrompt(), CanAlwaysAllow: item.GetCanAlwaysAllow(), QuestionInputJSON: item.GetQuestionInputJson(), ReplySubmitted: item.GetReplySubmitted(), TurnID: item.GetTurnId(), Agent: item.Agent})
+		interaction := command.PendingInteraction{ID: item.GetId(), ToolCallID: item.GetToolCallId(), ToolName: item.GetToolName(), Prompt: item.GetPrompt(), CanAlwaysAllow: item.GetCanAlwaysAllow(), QuestionInputJSON: item.GetQuestionInputJson(), ReplySubmitted: item.GetReplySubmitted(), TurnID: item.GetTurnId(), Agent: item.Agent}
+		for _, rule := range item.GetSuggestedRules() {
+			interaction.SuggestedRules = append(interaction.SuggestedRules, command.PermissionRule{ToolName: rule.GetToolName(), RuleContent: rule.GetRuleContent()})
+		}
+		result = append(result, interaction)
 	}
 	return result, nil
 }

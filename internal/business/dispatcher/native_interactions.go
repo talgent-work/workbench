@@ -6,6 +6,7 @@ import (
 
 	"github.com/talgent-work/workbench/internal/business/dispatcher/application"
 	"github.com/talgent-work/workbench/internal/business/dispatcher/application/command"
+	"github.com/talgent-work/workbench/internal/business/dispatcher/infrastructure/nativeprocess"
 )
 
 // ListPendingInteractions reads the Harness requests from memory and whether
@@ -49,6 +50,9 @@ func (m *NativeExecutions) ListPendingInteractions(ctx context.Context, workID s
 		item := application.PendingInteraction{
 			ID: id, ToolCallID: request.ToolUseID, ToolName: request.ToolName, Prompt: request.Title,
 			CanAlwaysAllow: len(request.PermissionSuggestions) > 0, ReplySubmitted: replied[id], TurnID: owner.TurnID,
+		}
+		for _, rule := range nativeprocess.SuggestedRules(request.PermissionSuggestions) {
+			item.SuggestedRules = append(item.SuggestedRules, application.PermissionRule{ToolName: rule.ToolName, RuleContent: rule.RuleContent})
 		}
 		if owner.Agent != nil {
 			agent := *owner.Agent

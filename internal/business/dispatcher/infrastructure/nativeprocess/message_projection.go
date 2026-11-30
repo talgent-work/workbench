@@ -81,6 +81,9 @@ func (s *MessageProjection) Attribute(native *Message, messages []*dispatcherpub
 		if len(pending) == 0 && input.Timestamp == nil {
 			for _, message := range messages {
 				if message.Kind == dispatcherpublicv1.UnifiedMessageKind_UNIFIED_MESSAGE_KIND_USER {
+					if content := message.GetMessage(); content != nil {
+						content.InputId = native.CommandUUID
+					}
 					pending = append(pending, pendingUserMessage{ID: stableID("message", native.CommandUUID+":0"), AgentWorkID: message.AgentWorkId, Timestamp: message.Timestamp, Content: message.GetMessage()})
 				}
 			}
@@ -142,6 +145,11 @@ func (s *MessageProjection) Attribute(native *Message, messages []*dispatcherpub
 		// conversation the Harness wrote itself.
 		if isRoot && native.Type == "user" && !inputReplay && message.Kind == dispatcherpublicv1.UnifiedMessageKind_UNIFIED_MESSAGE_KIND_USER {
 			message.Kind = dispatcherpublicv1.UnifiedMessageKind_UNIFIED_MESSAGE_KIND_HARNESS_NOTE
+		}
+		// The echo keeps the ID the input was written with, so a reader matches
+		// what it sent to the message the conversation recorded.
+		if inputReplay && message.Kind == dispatcherpublicv1.UnifiedMessageKind_UNIFIED_MESSAGE_KIND_USER && message.GetMessage() != nil {
+			message.GetMessage().InputId = native.UUID
 		}
 		if inputReplay && inputKnown && message.GetMessage() != nil {
 			if input.Timestamp == nil {

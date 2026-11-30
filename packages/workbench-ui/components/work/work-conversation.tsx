@@ -5,7 +5,7 @@ import { PermissionMode } from "@talgent/contracts/agent/public/v1/harness_pb";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { Alert, Button } from "@heroui/react";
-import { useCallback, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { StartupProgressPanel } from "../session/startup-progress";
 import type { WorkComputer } from "../../lib/computer-service";
@@ -14,6 +14,7 @@ import { WorkThinkingControl } from "../session/work-thinking-control";
 import { useReadingArea } from "../shell/reading-context";
 import { useWorkLifecycleControls } from "../../hooks/use-work-lifecycle-controls";
 import { useWorkConversation } from "../../hooks/use-work-conversation";
+import { turnEndedText, useOwnerAnnouncements } from "../../hooks/use-owner-announcements";
 import { agentWorkClient } from "../../lib/client";
 import type { WorkStartInput } from "../../lib/start-work-request";
 import { newestStartupProgress } from "../../lib/startup-progress";
@@ -21,7 +22,8 @@ import { adaptSubAgents, type SubAgent } from "../../lib/subagents";
 import { workModelOption as presentedModel } from "../../lib/work-model";
 import { stopReasonNotice } from "../../lib/work-state-presentation";
 import { awaitingReconnectionNotice, computerOfflineMessage } from "../../lib/work-projection";
-import { WorkMessageFlow, type ToolPreview } from "./work-message-flow";
+import { WorkMessageFlow } from "./work-message-flow";
+import type { ToolPreview } from "./work-process";
 import { WorkInteraction } from "./work-interaction";
 import { WorkPromptBar } from "./work-prompt-bar";
 import { WorkStatusControl } from "./work-status-control";
@@ -117,17 +119,31 @@ export function WorkConversation({ computer, agentWorkId, label, startupTitle, w
     void cache.invalidateQueries({ queryKey: ["work-current-turn", agentWorkId] });
     void cache.invalidateQueries({ queryKey: ["work-pending-interactions", agentWorkId] });
   }, [cache, agentWorkId]);
+  const announcements = useOwnerAnnouncements();
+  const { announce } = announcements;
   const conversation = useWorkConversation(agentWorkId ?? undefined, state => {
     if (state.preparationProgress) setLiveStartup(state.preparationProgress);
     onWorkLifecycleChange?.(state.state, state.updatedAt ? timestampDate(state.updatedAt) : undefined, state.preparationProgress);
     onSubAgentsChange?.(adaptSubAgents(state.subagents));
     if (state.workProgress) onWorkControlChange?.();
     refreshControls();
-  }, () => { refreshControls(); onWorkControlChange?.(); }, refreshControls, onAccessWithdrawn);
+  }, () => { refreshControls(); onWorkControlChange?.(); }, refreshControls, onAccessWithdrawn, event => {
+    if (readOnly) return;
+    if (event.kind === "steer-read") announce("The agent read your update");
+    else announce(turnEndedText(event.status), turnEndedText(event.status));
+  });
   const currentStartup = newestStartupProgress(liveStartup, startupProgress);
   const currentTurnId = turnObserved ? turn.data?.turnId : undefined;
   const currentRequest = requestsObserved ? interactions.data?.interactions.find(item => !item.replySubmitted) ?? interactions.data?.interactions[0] : undefined;
   const requiredResponse = Boolean(requestsObserved && interactions.data?.interactions.some(item => !item.replySubmitted));
+  // Each request awaiting the owner is announced once.
+  const announcedRequests = useRef(new Set<string>());
+  const awaiting = !readOnly && currentRequest && !currentRequest.replySubmitted ? currentRequest : undefined;
+  useEffect(() => {
+    if (!awaiting || announcedRequests.current.has(awaiting.id)) return;
+    announcedRequests.current.add(awaiting.id);
+    announce(awaiting.toolName === "AskUserQuestion" ? "The agent asked you a question" : `Approval needed: ${awaiting.prompt || `Allow ${awaiting.toolName}?`}`, "Needs your response");
+  }, [awaiting, announce]);
   const applyWork = (work?: { state: string; updatedAt?: Parameters<typeof timestampDate>[0]; startupProgress?: StartupProgress }) => {
     if (!work) return;
     onWorkLifecycleChange?.(work.state, work.updatedAt ? timestampDate(work.updatedAt) : undefined, work.startupProgress);
@@ -168,8 +184,9 @@ export function WorkConversation({ computer, agentWorkId, label, startupTitle, w
     {snapshotNotice}
     {conversation.liveDisconnected && <div className="wi-notices"><Alert status="warning" role="status"><Alert.Indicator /><Alert.Content><Alert.Description>Live updates stopped. Reconnect to keep following this Work.</Alert.Description></Alert.Content><Button size="sm" variant="ghost" onPress={conversation.reconnectLive}>Reconnect</Button></Alert></div>}
     <WorkMessageFlow conversation={conversation} currentTurnId={currentTurnId} waiting={requiredResponse} onOpenTool={openTool} />
+    {!readOnly && <div className="sr-only" aria-live="polite" aria-atomic="true">{announcements.text}</div>}
     {readOnly ? conversation.error && <div className="wi-notices"><Alert status="danger" role="alert"><Alert.Indicator /><Alert.Content><Alert.Description>Message history could not be loaded.</Alert.Description></Alert.Content><Button size="sm" variant="ghost" onPress={conversation.retry}>Retry</Button></Alert></div> : <div className="wi-dock">
-      {currentRequest && <WorkInteraction key={currentRequest.id} workId={agentWorkId} request={currentRequest} disabled={controlsPending} onResponded={refreshControls} />}
+      {currentRequest && <WorkInteraction key={currentRequest.id} workId={agentWorkId} request={currentRequest} disabled={controlsPending} clockOffset={conversation.clockOffset} onResponded={refreshControls} />}
       {workLifecycle === "failed" && failureReason && <p className="wpb-feedback" role="status">This Work failed. {failureReason}</p>}
       {stopNotice && <p className="wpb-feedback" role="status">{stopNotice}{allowedActions.includes("resume") && !awaitingReconnection && " Resume continues the conversation."}</p>}
       {awaitingReconnection && <p className="wpb-feedback" role="status">{awaitingReconnectionNotice(computer?.name)}</p>}
@@ -187,7 +204,15 @@ export function WorkConversation({ computer, agentWorkId, label, startupTitle, w
           if (!canSend) throw new Error(requiredResponse ? "Answer the request above first." : "Work is not ready for another instruction.");
           if (!pendingInput.current || pendingInput.current.text !== text) pendingInput.current = { text, id: crypto.randomUUID() };
           const input = pendingInput.current;
-          await agentWorkClient.sendMessage({ workId: agentWorkId, text, inputId: input.id });
+          // Input sent during a Turn shows at once, until the Harness reads it.
+          const steer = Boolean(currentTurnId);
+          if (steer) conversation.addLocalInput(input);
+          try {
+            await agentWorkClient.sendMessage({ workId: agentWorkId, text, inputId: input.id });
+          } catch (error) {
+            if (steer) conversation.dropLocalInput(input.id);
+            throw error;
+          }
           if (pendingInput.current === input) pendingInput.current = null;
           // A stopped Work keeps the message for its next start; resuming reads it.
           if (resumable) { await continueWithInput(); return; }

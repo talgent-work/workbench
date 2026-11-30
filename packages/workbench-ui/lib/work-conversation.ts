@@ -34,7 +34,9 @@ export class WorkConversation {
   getNewest = () => this.order.at(-1);
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
 
-  add(messages: readonly UnifiedMessage[], source: "live" | "replay" | "history" | "older") {
+  /** "echo" is a live message that echoes input this reader sent during a
+   * Turn: its dashed bubble was already the new user message. */
+  add(messages: readonly UnifiedMessage[], source: "live" | "echo" | "replay" | "history" | "older") {
     let olderEvicted = source === "older" ? false : this.snapshot.olderEvicted;
     let changed = olderEvicted !== this.snapshot.olderEvicted;
     let newUserId = this.snapshot.newUserId;
@@ -81,6 +83,11 @@ export class WorkConversation {
     if (messages.length) this.turns.set(key, { ...turn, messages });
     else this.turns.delete(key);
   }
+}
+
+/** The input a user message echoes, as the Harness recorded it. */
+export function echoedInputId(message: UnifiedMessage) {
+  return message.kind === UnifiedMessageKind.USER && message.payload.case === "message" ? message.payload.value.inputId : "";
 }
 
 function turnKey(message: UnifiedMessage) {
