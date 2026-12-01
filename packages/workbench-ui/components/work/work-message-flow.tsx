@@ -251,8 +251,8 @@ function UserMessage({ user }: { user: UnifiedMessage }) {
 
 // A segment's process is collapsed once settled: a successful Turn's last
 // segment, or any segment a later Steer followed. Otherwise it stays open.
-// The running segment's title sticks to the top of the reading area: it is the
-// Turn's only live status.
+// The running segment's title scrolls with its work; the running tool group
+// carries the live activity further down.
 function Segment({ messages, drafts, running, settled, shown, label, detailId, onDetail, onOpenTool }: {
   messages: UnifiedMessage[]; drafts: readonly MessageDraft[]; running: boolean; settled: boolean; shown: boolean; label: ReactNode;
   detailId: string | null; onDetail: (id: string | null) => void; onOpenTool: OpenTool;
@@ -263,7 +263,7 @@ function Segment({ messages, drafts, running, settled, shown, label, detailId, o
   const open = expanded[phase];
   if (!shown) return null;
   return <>
-    <Button variant="ghost" className="wm-process-toggle" data-live={running || undefined} aria-expanded={open} aria-controls={processId} onPress={() => setExpanded(value => ({ ...value, [phase]: !open }))}><span>{label}</span><ChevronDown size={15} className={open ? "wm-chevron-open" : ""} aria-hidden="true" /></Button>
+    <Button variant="ghost" className="wm-process-toggle" aria-expanded={open} aria-controls={processId} onPress={() => setExpanded(value => ({ ...value, [phase]: !open }))}><span>{label}</span><ChevronDown size={15} className={open ? "wm-chevron-open" : ""} aria-hidden="true" /></Button>
     <div className="wm-process" id={processId} hidden={!open}>{open && <Process messages={messages} drafts={drafts} running={running} detailId={detailId} onDetail={onDetail} onOpenTool={onOpenTool} />}</div>
   </>;
 }

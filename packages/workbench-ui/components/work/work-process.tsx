@@ -61,8 +61,9 @@ export function Process({ messages, drafts = [], running, detailId, onDetail, on
   </>;
 }
 
-/** A group still open at the running end reads "Using tools"; once what
- * follows closes it, its title changes once, to a count of each kind. */
+/** A group still open at the running end reads "Using tools", animated as the
+ * Turn's live activity; once what follows closes it, its title changes once,
+ * to a count of each kind. */
 function ToolGroup({ calls, observations, open: active, running, detailId, onDetail, onOpenTool }: {
   calls: UnifiedMessage[]; observations: Map<string, UnifiedMessage>; open: boolean; running: boolean;
   detailId: string | null; onDetail: (id: string | null) => void; onOpenTool: OpenTool;
@@ -75,7 +76,7 @@ function ToolGroup({ calls, observations, open: active, running, detailId, onDet
     return { toolName: action?.toolName ?? "Tool output", failed: output?.payload.case === "observation" && output.payload.value.isError };
   }));
   return <div className="wm-tool-group">
-    <Button variant="ghost" className="wm-tool-summary" aria-expanded={open} aria-controls={contentId} onPress={() => setOpen(!open)}><span>{active ? "Using tools" : summary}</span><ChevronDown size={14} aria-hidden="true" /></Button>
+    <Button variant="ghost" className="wm-tool-summary" aria-expanded={open} aria-controls={contentId} onPress={() => setOpen(!open)}>{active ? <span className="wm-thinking">Using tools</span> : <span>{summary}</span>}<ChevronDown size={14} aria-hidden="true" /></Button>
     {open && <ul className="wm-tool-rows" id={contentId}>{calls.map(message => <ToolRow key={message.id} message={message} observations={observations} running={running} detailId={detailId} onDetail={onDetail} onOpenTool={onOpenTool} />)}</ul>}
   </div>;
 }

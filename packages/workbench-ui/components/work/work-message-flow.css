@@ -16,8 +16,6 @@
 .wm-process-toggle:hover { color: var(--foreground); }
 .wm-process-toggle:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; border-radius: 4px; }
 .wm-process-toggle > svg { transform: rotate(-90deg); transition: transform 150ms; }
-/* The running title stays in view however far its work scrolls. */
-.wm-process-toggle[data-live] { position: sticky; top: -24px; z-index: 5; padding-top: 14px; background: var(--background); }
 .wm-process-toggle > .wm-chevron-open { transform: none; }
 .wm-process { padding-top: 12px; color: var(--muted); }
 .wm-process .app-markdown { color: inherit; }
@@ -45,7 +43,7 @@
 .wm-tool-output { flex-basis: 100%; }
 .wm-spin { animation: wm-spin 0.9s linear infinite; }
 @keyframes wm-spin { to { transform: rotate(360deg); } }
-.wm-thinking { display: inline-block; width: fit-content; color: transparent; background: linear-gradient(100deg, color-mix(in oklch, var(--muted) 55%, var(--surface)) 35%, var(--foreground) 50%, color-mix(in oklch, var(--muted) 55%, var(--surface)) 65%); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; animation: wm-thinking 1.5s linear infinite; }
+.wm-thinking { display: inline-block; width: fit-content; color: transparent; background: linear-gradient(100deg, color-mix(in oklch, var(--muted) 55%, var(--surface)) 35%, var(--foreground) 50%, color-mix(in oklch, var(--muted) 55%, var(--surface)) 65%); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; animation: wm-thinking 2.5s linear infinite; }
 .wm-result { padding-top: 22px; }
 .wm-segment:has(> .wm-process[hidden]) + .wm-result { padding-top: 10px; }
 .wm-result-actions { display: flex; align-items: center; gap: 8px; margin-top: 8px; color: var(--muted); }
