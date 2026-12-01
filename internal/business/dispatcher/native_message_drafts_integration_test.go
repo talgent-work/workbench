@@ -130,6 +130,9 @@ func TestTakeoverTellsTheWholeMessageDraft(t *testing.T) {
 	execd.write(messageStart("msg_1"), blockStart(0, "text"), textDelta(0, "Hello "))
 	first.awaitText(t, "msg_1:0", "Hello ")
 
+	// Subscribed before the crash, so the next frame this reader gets is the
+	// survivor's first: it attaches and tells the whole text at once.
+	joining := readDrafts(t, nc, target.WorkID)
 	replicas.replica("b", records, delivery)
 	require.NoError(t, crashing.Close(), "replica a can no longer reach Redis")
 	select {
@@ -138,7 +141,6 @@ func TestTakeoverTellsTheWholeMessageDraft(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("no survivor took the stream over")
 	}
-	joining := readDrafts(t, nc, target.WorkID)
 	execd.write(textDelta(0, "world"))
 	frame, ok := joining.next(t, 5*time.Second)
 	require.True(t, ok)
