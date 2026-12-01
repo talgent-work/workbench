@@ -144,10 +144,17 @@ func (w *WatchStream) forward(ctx context.Context, reader *LiveReader, scope mes
 				return err
 			}
 		case payload := <-reader.data:
-			if message, ok := payload.(*UnifiedMessagePayload); ok && !scope.includes(message.Message) {
+			if !scope.admits(payload) {
 				continue
 			}
 			if err := deliver(payload); err != nil {
+				return err
+			}
+		case draft := <-reader.drafts:
+			if !scope.admits(draft) {
+				continue
+			}
+			if err := deliver(draft); err != nil {
 				return err
 			}
 		case <-heartbeat.C:
@@ -203,6 +210,19 @@ type messageScope struct {
 func newMessageScope(req WatchStreamRequest) messageScope {
 	return messageScope{workID: req.AgentWorkID, includeUnattributedErrors: req.IncludeUnattributedErrors, agent: req.Agent,
 		kinds: normalizeMessageFilters(req.Kinds), turnIDs: normalizeMessageFilters(req.TurnIDs)}
+}
+
+// admits reports whether the reader asked for a live frame: messages and
+// Message Drafts within its scope, and every notice.
+func (s messageScope) admits(payload PortalLivePayload) bool {
+	switch p := payload.(type) {
+	case *UnifiedMessagePayload:
+		return s.includes(p.Message)
+	case *MessageDraftPayload:
+		return p.Frame != nil && s.includes(p.Frame.asMessage())
+	default:
+		return true
+	}
 }
 
 func (s messageScope) includes(m *Message) bool {

@@ -157,7 +157,9 @@ func (c NativeLaunchConfig) prepareRun(layout launchLayout, request domain.Launc
 	// Bypass mode needs no allow rule for the Gateway's tools; the Gateway
 	// enforces each caller's authority on every call. Prompts of any other
 	// mode reach the person through the stdio permission prompt tool.
-	args := []string{c.Binary, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--replay-user-messages", "--permission-prompt-tool", "stdio"}
+	// Partial messages carry the model's text deltas, which Dispatcher tells
+	// live readers as Message Drafts.
+	args := []string{c.Binary, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--replay-user-messages", "--include-partial-messages", "--permission-prompt-tool", "stdio"}
 	args = append(args, permissionArguments(request.PermissionMode)...)
 	args = append(args, "--system-prompt", request.Capabilities.Prompt)
 	// A continued or recovered start resumes the Work's conversation only

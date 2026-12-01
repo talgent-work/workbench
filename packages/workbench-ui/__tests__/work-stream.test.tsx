@@ -2,6 +2,7 @@ import { act, cleanup, renderHook } from "@testing-library/react";
 import { Code, ConnectError } from "@connectrpc/connect";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { UnifiedMessageKind } from "@talgent/contracts/dispatcher/public/v1/unified_message_pb";
 import { useWorkStream } from "../hooks/use-work-stream";
 import { WorkStreamSourceContext, type WorkStreamSource } from "../lib/work-stream-source";
 
@@ -87,4 +88,28 @@ it("reconnects a stream that has gone silent", async () => {
   await pass(2_000);
   await pass(1_000);
   expect(watchStream).toHaveBeenCalledTimes(2);
+});
+
+// A Message Draft is the root Agent's assistant text: it follows the Work and
+// kind filters a recorded assistant message follows.
+it("delivers Message Drafts of this Work that the kind filter admits as assistant text", async () => {
+  const draft = (agentWorkId: string, text: string) => ({ payload: { case: "messageDraft", value: { agentWorkId, turnId: "turn", draftKey: "m1:0", offset: 0, text } } });
+  const frames: Script = async function* (signal) {
+    yield draft("other", "Not mine");
+    yield draft("work", "Mine");
+    await new Promise(resolve => signal.addEventListener("abort", resolve, { once: true }));
+  };
+  const wrapper = ({ children }: { children: ReactNode }) => <WorkStreamSourceContext.Provider value={source}>{children}</WorkStreamSourceContext.Provider>;
+  let { source } = sourceOf([frames, frames]);
+  const onMessageDraft = vi.fn();
+  renderHook(() => useWorkStream({ workId: "work", onMessage: vi.fn(), onMessageDraft }), { wrapper });
+  await settle();
+  expect(onMessageDraft.mock.calls.map(([frame]) => frame.text)).toEqual(["Mine"]);
+  cleanup();
+
+  ({ source } = sourceOf([frames]));
+  const toolsOnly = vi.fn();
+  renderHook(() => useWorkStream({ workId: "work", kinds: [UnifiedMessageKind.ACTION], onMessage: vi.fn(), onMessageDraft: toolsOnly }), { wrapper });
+  await settle();
+  expect(toolsOnly).not.toHaveBeenCalled();
 });

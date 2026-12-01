@@ -48,14 +48,15 @@ it("counts each kind of call once a group is closed, failures included", () => {
   expect(toolGroupSummary([{ toolName: "TodoWrite", failed: false }, { toolName: "TodoWrite", failed: false }])).toBe("Used TodoWrite 2 times");
 });
 
-// The running group reads "Using tools"; its rows are fixed and only their
-// state mark changes. No "Thinking…" line stands in for the live status.
+// The running group reads "Using tools", animated as the live activity; its
+// rows are fixed and only their state mark changes. No "Thinking…" line
+// stands in for the live status.
 it("keeps the running group's rows fixed while only their state marks change", async () => {
   const deliver = serve([user("u", 0, "Fix the build"), action("read", 1, "Read", "src/app.ts"), observation("read", 3), action("run", 4, "Bash", "pnpm test")]);
   show();
   const group = await screen.findByRole("button", { name: "Using tools" });
   expect(screen.queryByText("Thinking…")).not.toBeInTheDocument();
-  expect(screen.getByRole("button", { name: /Working for/ })).toHaveAttribute("data-live");
+  expect(within(group).getByText("Using tools")).toHaveClass("wm-thinking");
   await userEvent.click(group);
   const rows = screen.getAllByRole("listitem");
   expect(rows.map(row => within(row).getByRole("button").textContent)).toEqual(["Read src/app.ts", "Run pnpm test"]);
@@ -66,7 +67,9 @@ it("keeps the running group's rows fixed while only their state marks change", a
   expect(within(screen.getAllByRole("listitem")[1]).getByRole("button").textContent).toBe("Run pnpm test");
   // What follows closes the group; its title becomes the count, once.
   await act(async () => deliver(at(10, textMessage("note", "turn", UnifiedMessageKind.ASSISTANT, "The test fails on a fixture."))));
-  expect(await screen.findByRole("button", { name: "Read a file, ran a command · 1 failed" })).toHaveAttribute("aria-expanded", "true");
+  const closed = await screen.findByRole("button", { name: "Read a file, ran a command · 1 failed" });
+  expect(closed).toHaveAttribute("aria-expanded", "true");
+  expect(within(closed).getByText("Read a file, ran a command · 1 failed")).not.toHaveClass("wm-thinking");
 });
 
 it("titles a finished Turn with its duration and steps", async () => {

@@ -1,4 +1,4 @@
-import { Fragment, memo, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Button, Tooltip } from "@heroui/react";
 import { ArrowDown, Check, ChevronDown, Copy } from "lucide-react";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
@@ -7,6 +7,7 @@ import { Markdown } from "../markdown";
 import { Process, ProcessMessage, type OpenTool } from "./work-process";
 import type { LocalInput, useWorkConversation } from "../../hooks/use-work-conversation";
 import { echoedInputId, type WorkTurn } from "../../lib/work-conversation";
+import type { MessageDraft } from "../../lib/work-message-drafts";
 import { useNow } from "../../lib/use-now";
 import { countSteps, duration, secondsBetween } from "../../lib/work-tool-activity";
 import "./work-message-flow.css";
@@ -36,6 +37,11 @@ export function WorkMessageFlow({ conversation, currentTurnId, waiting, onOpenTo
   // Keep at most one inline output reader mounted across the whole window.
   const [detailId, setDetailId] = useState<string | null>(null);
   const navigationTurns = conversation.navigationTurns;
+  const { drafts, turns, browsingHistory } = conversation;
+  // A Turn a background task started has no recorded message when its reply
+  // begins: its drafts show in a Turn of their own, after everything recorded.
+  const draftTurn = useMemo<WorkTurn | undefined>(() => drafts.drafts.length && drafts.turnId && !browsingHistory && !turns.some(turn => turn.turnId === drafts.turnId)
+    ? { key: `drafts-${drafts.turnId}`, turnId: drafts.turnId, messages: [] } : undefined, [drafts, turns, browsingHistory]);
   const navigation = useRef(navigationTurns);
   useEffect(() => { navigation.current = navigationTurns; });
   const pendingTurn = useRef<string | null>(null);
@@ -149,7 +155,7 @@ export function WorkMessageFlow({ conversation, currentTurnId, waiting, onOpenTo
   }}>
     <div className="wm-conversation">
       {conversation.loading && <p className="sr-only" role="status">Loading messages…</p>}
-      {conversation.turns.map(turn => <TurnView key={turn.key} turn={turn} active={Boolean(turn.turnId && turn.turnId === currentTurnId)} waiting={waiting} anchoredId={conversation.newUserId} clockOffset={conversation.clockOffset} detailId={detailId} onDetail={setDetailId} onOpenTool={onOpenTool} />)}
+      {(draftTurn ? [...turns, draftTurn] : turns).map(turn => <TurnView key={turn.key} turn={turn} drafts={turn.turnId && turn.turnId === drafts.turnId ? drafts.drafts : undefined} active={Boolean(turn.turnId && turn.turnId === currentTurnId)} waiting={waiting} anchoredId={conversation.newUserId} clockOffset={conversation.clockOffset} detailId={detailId} onDetail={setDetailId} onOpenTool={onOpenTool} />)}
       {conversation.localInputs.length > 0 && <LocalInputs inputs={conversation.localInputs} anchoredId={conversation.newUserId} />}
     </div>
   </div>
@@ -171,8 +177,8 @@ export function WorkMessageFlow({ conversation, currentTurnId, waiting, onOpenTo
   </>;
 }
 
-const TurnView = memo(function TurnView({ turn, active, waiting, anchoredId, clockOffset, detailId, onDetail, onOpenTool }: {
-  turn: WorkTurn; active: boolean; waiting: boolean; anchoredId?: string; clockOffset: number; detailId: string | null;
+const TurnView = memo(function TurnView({ turn, drafts = [], active, waiting, anchoredId, clockOffset, detailId, onDetail, onOpenTool }: {
+  turn: WorkTurn; drafts?: readonly MessageDraft[]; active: boolean; waiting: boolean; anchoredId?: string; clockOffset: number; detailId: string | null;
   onDetail: (id: string | null) => void; onOpenTool: OpenTool;
 }) {
   const users = turn.messages.filter(message => message.kind === UnifiedMessageKind.USER);
@@ -208,7 +214,7 @@ const TurnView = memo(function TurnView({ turn, active, waiting, anchoredId, clo
     const before = secondsBetween(segment.user ?? segment.process[0], segments[index + 1]?.user) ?? 0;
     return <div className="wm-segment" key={segment.user?.id ?? "process"}>
       {segment.user && <UserMessage user={segment.user} />}
-      <Segment messages={segment.process} running={last && running} settled={!last || result?.status === ResultStatus.SUCCESS} shown={last ? Boolean(segment.process.length || running || result) : segment.process.length > 0}
+      <Segment messages={segment.process} drafts={last ? drafts : []} running={last && running} settled={!last || result?.status === ResultStatus.SUCCESS} shown={last ? Boolean(segment.process.length || drafts.length || running || result) : segment.process.length > 0}
         label={last ? label : `Worked for ${duration(before)} before your update`} detailId={detailId} onDetail={onDetail} onOpenTool={onOpenTool} />
     </div>;
   });
@@ -245,10 +251,10 @@ function UserMessage({ user }: { user: UnifiedMessage }) {
 
 // A segment's process is collapsed once settled: a successful Turn's last
 // segment, or any segment a later Steer followed. Otherwise it stays open.
-// The running segment's title sticks to the top of the reading area: it is the
-// Turn's only live status.
-function Segment({ messages, running, settled, shown, label, detailId, onDetail, onOpenTool }: {
-  messages: UnifiedMessage[]; running: boolean; settled: boolean; shown: boolean; label: ReactNode;
+// The running segment's title scrolls with its work; the running tool group
+// carries the live activity further down.
+function Segment({ messages, drafts, running, settled, shown, label, detailId, onDetail, onOpenTool }: {
+  messages: UnifiedMessage[]; drafts: readonly MessageDraft[]; running: boolean; settled: boolean; shown: boolean; label: ReactNode;
   detailId: string | null; onDetail: (id: string | null) => void; onOpenTool: OpenTool;
 }) {
   const processId = useId();
@@ -257,8 +263,8 @@ function Segment({ messages, running, settled, shown, label, detailId, onDetail,
   const open = expanded[phase];
   if (!shown) return null;
   return <>
-    <Button variant="ghost" className="wm-process-toggle" data-live={running || undefined} aria-expanded={open} aria-controls={processId} onPress={() => setExpanded(value => ({ ...value, [phase]: !open }))}><span>{label}</span><ChevronDown size={15} className={open ? "wm-chevron-open" : ""} aria-hidden="true" /></Button>
-    <div className="wm-process" id={processId} hidden={!open}>{open && <Process messages={messages} running={running} detailId={detailId} onDetail={onDetail} onOpenTool={onOpenTool} />}</div>
+    <Button variant="ghost" className="wm-process-toggle" aria-expanded={open} aria-controls={processId} onPress={() => setExpanded(value => ({ ...value, [phase]: !open }))}><span>{label}</span><ChevronDown size={15} className={open ? "wm-chevron-open" : ""} aria-hidden="true" /></Button>
+    <div className="wm-process" id={processId} hidden={!open}>{open && <Process messages={messages} drafts={drafts} running={running} detailId={detailId} onDetail={onDetail} onOpenTool={onOpenTool} />}</div>
   </>;
 }
 

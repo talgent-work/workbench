@@ -76,6 +76,8 @@ type nativeExecution struct {
 	// exitSignalled marks that this replica asked the process to exit, so the
 	// exit is not told to readers as an error.
 	exitSignalled bool
+	// told is what readers were told of the Work's Message Drafts.
+	told draftsTold
 	// activityReportedAt is when Turn activity was last reported to Agent.
 	activityReportedAt time.Time
 	// dirty marks state changed since the last snapshot.
@@ -152,7 +154,7 @@ func (m *NativeExecutions) adopt(ctx context.Context, workID string, binding *co
 		return nil
 	}
 	reading, cancel := context.WithCancelCause(m.ctx)
-	entry := &nativeExecution{ctx: reading, cancel: cancel, done: make(chan struct{}), claimed: make(chan struct{})}
+	entry := &nativeExecution{ctx: reading, cancel: cancel, done: make(chan struct{}), claimed: make(chan struct{}), told: newDraftsTold()}
 	m.connections[workID] = entry
 	m.workers.Add(1)
 	m.mu.Unlock()

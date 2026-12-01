@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	dispatcherpublicv1 "github.com/talgent-work/contracts/gen/go/dispatcher/public/v1"
+	streamgatewaypublicv1 "github.com/talgent-work/contracts/gen/go/streamgateway/public/v1"
 )
 
 type deliveryRecorder struct {
@@ -43,6 +44,11 @@ func (r *deliveryRecorder) PublishLive(_ context.Context, msg *dispatcherpublicv
 	return nil
 }
 
+// PublishDraft ignores Message Drafts, which never reach the message log.
+func (r *deliveryRecorder) PublishDraft(context.Context, *streamgatewaypublicv1.MessageDraftFrame) error {
+	return nil
+}
+
 func (r *deliveryRecorder) PublishDiagnostic(_ context.Context, d Diagnostic) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -58,7 +64,7 @@ func (r *deliveryRecorder) snapshot() ([][]string, []string, []Diagnostic) {
 
 func newRecordingSink(t *testing.T, r *deliveryRecorder) *Sink {
 	t.Helper()
-	sink, err := NewSink(r, r, r, slog.Default())
+	sink, err := NewSink(r, r, r, r, slog.Default())
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = sink.Close(context.Background()) })
 	return sink
@@ -127,7 +133,7 @@ func TestSinkNoticeIsLiveOnly(t *testing.T) {
 // Intent (real): closing appends what was handed over.
 func TestSinkCloseAppendsQueuedMessages(t *testing.T) {
 	r := &deliveryRecorder{}
-	sink, err := NewSink(r, r, r, slog.Default())
+	sink, err := NewSink(r, r, r, r, slog.Default())
 	require.NoError(t, err)
 	sink.Deliver(message("a", dispatcherpublicv1.UnifiedMessageKind_UNIFIED_MESSAGE_KIND_ACTION))
 	require.NoError(t, sink.Close(context.Background()))

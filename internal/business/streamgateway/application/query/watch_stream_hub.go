@@ -189,14 +189,16 @@ func (h *workHub) close() {
 }
 
 // LiveReader is one reader's view of a Work's live frames. Messages and
-// notices queue up to liveReaderBuffer and are dropped beyond it; the Work's
+// notices queue up to liveReaderBuffer and are dropped beyond it; Message
+// Drafts queue apart, so they never cost a message its place; the Work's
 // state keeps only its latest frame; an access withdrawal never waits behind
-// either.
+// any of them.
 type LiveReader struct {
 	id      string
 	drops   LiveDropRecorder
 	logger  *slog.Logger
 	data    chan PortalLivePayload
+	drafts  chan *MessageDraftPayload
 	state   chan *WorkStatePayload
 	revoked chan struct{}
 	ended   chan struct{}
@@ -210,10 +212,16 @@ type LiveReader struct {
 // delivery is best-effort, and its history read covers what it missed.
 const liveReaderBuffer = 256
 
+// liveReaderDraftBuffer caps the Message Draft frames waiting for one reader.
+// Beyond it the newest are dropped; the draft's next whole-text frame, at
+// most a second later, recovers its text.
+const liveReaderDraftBuffer = 16
+
 func newLiveReader(id string, drops LiveDropRecorder, logger *slog.Logger) *LiveReader {
 	return &LiveReader{
 		id: id, drops: drops, logger: logger,
 		data:    make(chan PortalLivePayload, liveReaderBuffer),
+		drafts:  make(chan *MessageDraftPayload, liveReaderDraftBuffer),
 		state:   make(chan *WorkStatePayload, 1),
 		revoked: make(chan struct{}),
 		ended:   make(chan struct{}),
@@ -237,14 +245,24 @@ func (r *LiveReader) offer(payload PortalLivePayload) {
 			}
 			r.state <- p
 		}
+	case *MessageDraftPayload:
+		select {
+		case r.drafts <- p:
+		default:
+			r.dropped(payload)
+		}
 	default:
 		select {
 		case r.data <- payload:
 		default:
-			r.drops.Dropped(frameKind(payload))
-			r.behindOnce.Do(func() { r.logger.Info("live reader fell behind; dropping its newest frames") })
+			r.dropped(payload)
 		}
 	}
+}
+
+func (r *LiveReader) dropped(payload PortalLivePayload) {
+	r.drops.Dropped(frameKind(payload))
+	r.behindOnce.Do(func() { r.logger.Info("live reader fell behind; dropping its newest frames") })
 }
 
 func (r *LiveReader) end() { r.endOnce.Do(func() { close(r.ended) }) }
@@ -256,6 +274,8 @@ func frameKind(payload PortalLivePayload) string {
 	switch payload.(type) {
 	case *UnifiedMessagePayload:
 		return "message"
+	case *MessageDraftPayload:
+		return "message_draft"
 	case *DiagnosticPayload:
 		return "diagnostic"
 	default:

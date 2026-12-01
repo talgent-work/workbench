@@ -10,6 +10,7 @@ import (
 	"time"
 
 	dispatcherpublicv1 "github.com/talgent-work/contracts/gen/go/dispatcher/public/v1"
+	streamgatewaypublicv1 "github.com/talgent-work/contracts/gen/go/streamgateway/public/v1"
 )
 
 const (
@@ -39,6 +40,11 @@ type DiagnosticPublisher interface {
 	PublishDiagnostic(ctx context.Context, diagnostic Diagnostic) error
 }
 
+// DraftPublisher tells live readers part or all of a Message Draft.
+type DraftPublisher interface {
+	PublishDraft(ctx context.Context, frame *streamgatewaypublicv1.MessageDraftFrame) error
+}
+
 type delivery struct {
 	message *dispatcherpublicv1.UnifiedMessage
 	// appended reports the synchronous append of a turn RESULT.
@@ -53,6 +59,7 @@ type Sink struct {
 	log         MessageLog
 	live        LivePublisher
 	diagnostics DiagnosticPublisher
+	drafts      DraftPublisher
 	logger      *slog.Logger
 	queue       chan delivery
 	// published feeds live publication apart from batching, so a slow live
@@ -63,11 +70,11 @@ type Sink struct {
 	done      chan struct{}
 }
 
-func NewSink(log MessageLog, live LivePublisher, diagnostics DiagnosticPublisher, logger *slog.Logger) (*Sink, error) {
-	if log == nil || live == nil || diagnostics == nil || logger == nil {
+func NewSink(log MessageLog, live LivePublisher, diagnostics DiagnosticPublisher, drafts DraftPublisher, logger *slog.Logger) (*Sink, error) {
+	if log == nil || live == nil || diagnostics == nil || drafts == nil || logger == nil {
 		return nil, errors.New("dispatcher: message delivery dependencies required")
 	}
-	s := &Sink{log: log, live: live, diagnostics: diagnostics, logger: logger.With("component", "dispatcher.message_delivery"),
+	s := &Sink{log: log, live: live, diagnostics: diagnostics, drafts: drafts, logger: logger.With("component", "dispatcher.message_delivery"),
 		queue: make(chan delivery, queueCapacity), published: make(chan *dispatcherpublicv1.UnifiedMessage, queueCapacity), closed: make(chan struct{}), done: make(chan struct{})}
 	go s.run()
 	return s, nil
@@ -128,6 +135,13 @@ func (s *Sink) DeliverResult(ctx context.Context, msg *dispatcherpublicv1.Unifie
 // Work Message Stream. Readers who are not watching never see it.
 func (s *Sink) PublishNotice(ctx context.Context, workID, reason, message string) error {
 	return s.diagnostics.PublishDiagnostic(ctx, Diagnostic{AgentWorkID: workID, Severity: "warning", Reason: reason, Message: message, OccurredAt: time.Now().UTC()})
+}
+
+// PublishDraft tells live readers part or all of a Message Draft. It never
+// enters the message log or its queue: a frame that cannot be published is
+// lost, and the next frame at offset 0 recovers it.
+func (s *Sink) PublishDraft(ctx context.Context, frame *streamgatewaypublicv1.MessageDraftFrame) error {
+	return s.drafts.PublishDraft(ctx, frame)
 }
 
 // Close appends what is queued and stops the sink.

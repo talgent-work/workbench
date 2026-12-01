@@ -28,7 +28,23 @@ func (m *NativeExecutions) run(entry *nativeExecution, client *execd.Client) {
 	entry.reading = true
 	entry.mu.Unlock()
 	go m.snapshotPeriodically(ctx, entry)
+	drafting, stopDrafting := context.WithCancel(ctx)
+	drafted := make(chan struct{})
+	go func() {
+		defer close(drafted)
+		m.publishDrafts(drafting, entry)
+	}()
 	err := m.consume(ctx, entry, client)
+	stopDrafting()
+	<-drafted
+	entry.mu.Lock()
+	ended := err == nil && entry.Exited
+	entry.mu.Unlock()
+	if ended {
+		// The process exited: readers are told at once that its drafts are
+		// gone, before the exit is acknowledged and reading stops.
+		m.publishDueDrafts(context.WithoutCancel(ctx), entry)
+	}
 	entry.mu.Lock()
 	held := entry.attached
 	entry.attached, entry.broken = false, true
