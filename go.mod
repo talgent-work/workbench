@@ -15,7 +15,7 @@ require (
 	github.com/alicebob/miniredis/v2 v2.37.0
 	github.com/coder/websocket v1.8.14
 	github.com/gabriel-vasile/mimetype v1.4.13
-	github.com/go-jimu/components v0.12.13
+	github.com/go-jimu/components v0.12.14
 	github.com/go-jimu/contrib/message/kafka v0.5.10
 	github.com/go-jimu/contrib/taskqueue/asynq v0.5.11
 	github.com/go-jimu/contrib/transaction/xorm v0.5.10
