@@ -88,7 +88,7 @@ func newGroup(in processRuntimes) (*lifecycle.Group, error) {
 		add("connectrpc.listener", phase{start: in.Server.Listen, shutdown: in.Server.Close})
 	}
 	for _, consumer := range in.Consumers {
-		add("messagebus."+consumer.Group, consumer)
+		add("messagebus."+consumer.Group, consumer.Service)
 	}
 	for _, lane := range in.Lanes {
 		add("taskqueue."+lane.Name(), phase{start: lane.Start, shutdown: lane.Stop})

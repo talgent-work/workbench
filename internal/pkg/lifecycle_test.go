@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-jimu/components/lifecycle"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/fx"
 
@@ -56,6 +57,26 @@ func TestARuntimeStoppingOnItsOwnShutsTheProcessDown(t *testing.T) {
 	shutdowner := &shutdowns{}
 	in := processRuntimes{
 		Runtimes:   []runtimes.Runtime{runtimes.Runner("agent.outbox", runtimes.Relay, failing{stopped: stopped})},
+		Shutdowner: shutdowner,
+		Logger:     slog.New(slog.DiscardHandler),
+	}
+	group, err := newGroup(in)
+	require.NoError(t, err)
+	require.NoError(t, group.Start(context.Background()))
+
+	close(stopped)
+	require.Eventually(t, shutdowner.failedExit, time.Second, 10*time.Millisecond)
+	require.NoError(t, group.Shutdown(context.Background()))
+}
+
+// A consumer that stops on its own, such as after a failed commit, shuts the
+// process down too: the Group must see the consumer's own Service, which
+// reports its exit, not the Consumer struct that only embeds it.
+func TestAConsumerStoppingOnItsOwnShutsTheProcessDown(t *testing.T) {
+	stopped := make(chan struct{})
+	shutdowner := &shutdowns{}
+	in := processRuntimes{
+		Consumers:  []*messagebus.Consumer{{Group: "agent-desk-assignments", Service: lifecycle.Adapt("consumer", failing{stopped: stopped})}},
 		Shutdowner: shutdowner,
 		Logger:     slog.New(slog.DiscardHandler),
 	}
