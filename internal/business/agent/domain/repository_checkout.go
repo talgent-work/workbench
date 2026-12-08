@@ -24,10 +24,10 @@ func IsCheckoutReason(reason string) bool {
 // RepositoryCheckout is one selected repository's checkout outcome: checked
 // out, or not checked out with its reason.
 type RepositoryCheckout struct {
-	RepositoryID string
-	CheckedOut   bool
+	RepositoryID string `json:"repository_id"`
+	CheckedOut   bool   `json:"checked_out"`
 	// Reason is the safe reason it was not checked out; empty when it was.
-	Reason string
+	Reason string `json:"reason,omitempty"`
 }
 
 func (c RepositoryCheckout) valid() bool {
