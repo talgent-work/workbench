@@ -295,5 +295,8 @@ func (c *credentialChanges) next(t *testing.T, n int) []domain.CredentialChange 
 // none asserts that nothing more is published for a while.
 func (c *credentialChanges) none(t *testing.T) {
 	t.Helper()
-	require.Never(t, func() bool { return len(c.published.Messages()) > c.read }, 300*time.Millisecond, 20*time.Millisecond, "nothing more is published")
+	// The condition reads a copy: Never may still run it while the test
+	// reads the next changes.
+	read := c.read
+	require.Never(t, func() bool { return len(c.published.Messages()) > read }, 300*time.Millisecond, 20*time.Millisecond, "nothing more is published")
 }
