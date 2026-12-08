@@ -27,7 +27,7 @@ func (r *Recovery) InputsChanged(ctx context.Context, change domain.InputChange)
 			err = r.enqueuer.Enqueue(ctx, task, agenttask.InputChangeNotice()...)
 		}
 		if err != nil && r.app.Logger != nil {
-			// The fact is handled again a bounded number of times; this
+			// The fact is handled again until every notice is queued; this
 			// names the Work whose notice it has not queued yet.
 			r.app.Logger.WarnContext(ctx, "input change notice not queued", slog.String("work_id", workID), slog.String("change_id", change.ID), slog.Any("error", err))
 		}
