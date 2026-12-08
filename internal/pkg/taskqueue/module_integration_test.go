@@ -17,7 +17,7 @@ import (
 )
 
 // Identical task type names in separate runtime owners must neither collide
-// during registration nor dispatch through a different owner's processor.
+// during registration nor dispatch through a different owner's handler.
 func TestModulesIsolateLanesAndSchemas(t *testing.T) {
 	addr, db := middlewaretest.RedisDB(t)
 	type receipt struct{ owner, payload string }
@@ -32,15 +32,15 @@ func TestModulesIsolateLanesAndSchemas(t *testing.T) {
 			Module(name),
 			fx.Module("business."+name,
 				Bind(name),
-				fx.Provide(fx.Annotate(func() componenttask.Handler {
-					return componenttask.NewRawHandler(testTaskType, func(_ context.Context, task componenttask.Task) error {
-						processed <- receipt{owner: name, payload: string(task.Payload())}
-						return nil
-					})
-				}, fx.ResultTags(fmt.Sprintf(`group:%q`, "taskqueue.processors."+name)))),
-				fx.Invoke(func(client componenttask.Enqueuer, registry *componenttask.SchemaRegistry) error {
+				fx.Invoke(func(client componenttask.Enqueuer, registry *componenttask.SchemaRegistry, registrar componenttask.Registrar) error {
 					clients[name] = client
 					registries[name] = registry
+					if err := registrar.Register(componenttask.NewRawHandler(testTaskType, func(_ context.Context, task componenttask.Task) error {
+						processed <- receipt{owner: name, payload: string(task.Payload())}
+						return nil
+					})); err != nil {
+						return err
+					}
 					return registry.Register(componenttask.Definition{Kind: testTaskType, Queue: name}, func() any { return &runtimeTestPayload{} })
 				}),
 			),

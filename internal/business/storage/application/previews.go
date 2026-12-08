@@ -58,7 +58,7 @@ func (a *Application) RequestFilePreview(ctx context.Context, at Position) (File
 	if err != nil {
 		return FilePreview{}, err
 	}
-	render := task.RenderPreview{Directory: opened.position.Directory, Name: opened.position.Name, Digest: opened.key.Digest}
+	render := task.Rendering{Directory: opened.position.Directory, Name: opened.position.Name, Digest: opened.key.Digest}
 	if err := task.RequestRendering(ctx, a.tasks.Renderings, render, a.preview.Rendering, a.now()); err != nil {
 		// Never queued, the request holds nothing back from the next opening.
 		return FilePreview{}, errors.Join(fmt.Errorf("storage: request rendering: %w", err), a.previewCopies.Remove(context.WithoutCancel(ctx), opened.key))
@@ -72,7 +72,7 @@ func (a *Application) RequestFilePreview(ctx context.Context, at Position) (File
 // position is abandoned. A busy converter returns ErrConverterBusy so the
 // rendering is retried; any other failure abandons it, leaving the next
 // opening to request it again.
-func (a *Application) RenderPreview(ctx context.Context, render task.RenderPreview) (err error) {
+func (a *Application) RenderPreview(ctx context.Context, render task.Rendering) (err error) {
 	key, err := domain.NewPreviewKey(render.Digest)
 	if err != nil {
 		return err
@@ -111,7 +111,7 @@ func (a *Application) RenderPreview(ctx context.Context, render task.RenderPrevi
 
 // renderContent renders the content still at the requested position; one
 // replaced or gone settles nothing.
-func (a *Application) renderContent(ctx context.Context, render task.RenderPreview, key domain.PreviewKey) (domain.RenderingSettlement, io.ReadCloser, error) {
+func (a *Application) renderContent(ctx context.Context, render task.Rendering, key domain.PreviewKey) (domain.RenderingSettlement, io.ReadCloser, error) {
 	position, err := domain.NewFilePosition(render.Directory, render.Name)
 	if err != nil {
 		return domain.RenderingSettlement{}, nil, err

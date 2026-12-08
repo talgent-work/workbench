@@ -16,7 +16,6 @@ const (
 	defaultRequestRefreshSkew     = 5 * time.Minute
 	defaultRefreshLeaseDuration   = 30 * time.Second
 	defaultBatchSize              = 100
-	defaultQueueName              = "scm-maintenance"
 
 	ReasonProactivePoll  = "proactive_poll"
 	ReasonAccessExpiring = "proactive_poll/access_expiring"
@@ -76,7 +75,6 @@ type Config struct {
 	RequestRefreshSkew     Duration `json:"request-refresh-skew" toml:"request-refresh-skew" yaml:"request-refresh-skew"`
 	RefreshLeaseDuration   Duration `json:"refresh-lease-duration" toml:"refresh-lease-duration" yaml:"refresh-lease-duration"`
 	BatchSize              int      `json:"batch-size" toml:"batch-size" yaml:"batch-size"`
-	QueueName              string   `json:"queue-name" toml:"queue-name" yaml:"queue-name"`
 }
 
 func (c Config) Normalize() (Config, error) {
@@ -98,9 +96,6 @@ func (c Config) Normalize() (Config, error) {
 	}
 	if out.BatchSize <= 0 {
 		out.BatchSize = defaultBatchSize
-	}
-	if strings.TrimSpace(out.QueueName) == "" {
-		out.QueueName = defaultQueueName
 	}
 	return out, nil
 }

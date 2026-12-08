@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect/v2"
+	"github.com/go-jimu/components/message/inbox"
 	"github.com/talgent-work/workbench/internal/pkg/connectrpc"
 	"github.com/talgent-work/workbench/internal/pkg/eventbus"
 	"github.com/talgent-work/workbench/internal/pkg/messagebus"
@@ -57,6 +58,15 @@ type AccountConfig = agentaccount.Config
 // records live in agent_outbox_records and agent_inbox_records.
 const Context = "agent"
 
+// InboxTag names Agent's Inbox for the modules whose Message Handlers apply
+// their messages in it.
+const InboxTag = `name:"agent"`
+
+type inboxIn struct {
+	fx.In
+	Inbox *inbox.Inbox `name:"agent"`
+}
+
 // RPCConfig separates control callers from execution-observation senders.
 type RPCConfig struct {
 	ControlToken  string `json:"control-token" toml:"control-token" yaml:"control-token"`
@@ -71,8 +81,10 @@ var Module = fx.Module("domain.agent",
 	// commit until it succeeds.
 	eventbus.Outbox(Context),
 	eventHandlers,
-	// Agent's Message Handlers apply each message once in its Inbox.
+	// Agent's Message Handlers apply each message once in its Inbox, which
+	// DeskAssignmentModule takes under InboxTag.
 	messagebus.Inbox(Context),
+	fx.Provide(fx.Annotate(func(ib *inbox.Inbox) *inbox.Inbox { return ib }, fx.ResultTags(InboxTag))),
 	fx.Invoke(fx.Annotate(RegisterRPCHandlers, fx.ParamTags(``, ``, ``, `optional:"true"`))),
 	fx.Invoke(RegisterStandaloneWorkHandlers),
 	fx.Provide(fx.Annotate(agentaccount.NewClient, fx.As(new(command.AccountPort)))),

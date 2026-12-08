@@ -22,10 +22,10 @@ func TestRecoveryTasksConcernTheObjectTheyRecover(t *testing.T) {
 		payload proto.Message
 		id      func(proto.Message) string
 	}{
-		"execution":   {agenttask.NewReconcileExecution, agenttask.ReconcileExecutionType, agenttask.RecoveryQueue, "", &agenttaskv1.ReconcileExecutionTaskV1{}, func(m proto.Message) string { return m.(*agenttaskv1.ReconcileExecutionTaskV1).GetExecutionId() }},
-		"long step":   {agenttask.NewRunLongExecutionStep, agenttask.RunLongExecutionStepType, agenttask.PreparationQueue, "", &agenttaskv1.RunLongExecutionStepTaskV1{}, func(m proto.Message) string { return m.(*agenttaskv1.RunLongExecutionStepTaskV1).GetExecutionId() }},
-		"work":        {agenttask.NewRecoverWork, agenttask.RecoverWorkType, agenttask.RecoveryQueue, "", &agenttaskv1.RecoverWorkTaskV1{}, func(m proto.Message) string { return m.(*agenttaskv1.RecoverWorkTaskV1).GetWorkId() }},
-		"reclamation": {agenttask.NewRequestWorkReclamation, agenttask.RequestWorkReclamationType, agenttask.RecoveryQueue, "agent:workspace-reclamation:id-1", &agenttaskv1.RequestWorkspaceReclamationTaskV1{}, func(m proto.Message) string { return m.(*agenttaskv1.RequestWorkspaceReclamationTaskV1).GetWorkId() }},
+		"execution":   {agenttask.NewReconcileExecution, agenttask.ReconcileExecution.Kind, agenttask.RecoveryQueue, "", &agenttaskv1.ReconcileExecutionTaskV1{}, func(m proto.Message) string { return m.(*agenttaskv1.ReconcileExecutionTaskV1).GetExecutionId() }},
+		"long step":   {agenttask.NewRunLongExecutionStep, agenttask.RunLongExecutionStep.Kind, agenttask.PreparationQueue, "", &agenttaskv1.RunLongExecutionStepTaskV1{}, func(m proto.Message) string { return m.(*agenttaskv1.RunLongExecutionStepTaskV1).GetExecutionId() }},
+		"work":        {agenttask.NewRecoverWork, agenttask.RecoverWork.Kind, agenttask.RecoveryQueue, "", &agenttaskv1.RecoverWorkTaskV1{}, func(m proto.Message) string { return m.(*agenttaskv1.RecoverWorkTaskV1).GetWorkId() }},
+		"reclamation": {agenttask.NewRequestWorkReclamation, agenttask.RequestWorkReclamation.Kind, agenttask.RecoveryQueue, "agent:workspace-reclamation:id-1", &agenttaskv1.RequestWorkspaceReclamationTaskV1{}, func(m proto.Message) string { return m.(*agenttaskv1.RequestWorkspaceReclamationTaskV1).GetWorkId() }},
 	} {
 		t.Run(name, func(t *testing.T) {
 			task, err := tc.build("id-1")
@@ -53,7 +53,7 @@ func TestCoalescedObjectsAreNamedByKindAndIdentity(t *testing.T) {
 func TestSweepHasNoFixedKey(t *testing.T) {
 	task, err := agenttask.NewSweepRecovery()
 	require.NoError(t, err)
-	require.Equal(t, agenttask.SweepRecoveryType, task.Kind())
+	require.Equal(t, agenttask.SweepRecovery.Kind, task.Kind())
 	require.Equal(t, agenttask.RecoveryQueue, task.Queue())
 	require.Empty(t, task.ID())
 }

@@ -54,10 +54,21 @@ func TestAQueuedStartBeginsAQueuedExecution(t *testing.T) {
 	require.True(t, execution.Desk.SeatedAt.IsZero())
 
 	seatedAt := w.now().Add(time.Minute)
-	seat := command.NewSeatExecutionHandler(w.now, w.executions)
-	require.ErrorIs(t, seat.DeskAssigned(ctx, w.work().ID, "another-desk", seatedAt), command.ErrDeskNotHeld)
-	require.NoError(t, seat.DeskAssigned(ctx, w.work().ID, "desk-test", seatedAt))
-	require.NoError(t, seat.DeskAssigned(ctx, w.work().ID, "desk-test", seatedAt.Add(time.Minute)), "a repeated assignment changes nothing")
+	inbox := &commandtest.Inbox{}
+	seat := command.NewSeatExecutionHandler(w.now, w.executions, inbox, 0)
+	seating := command.DeskSeated{Reference: "assigned", WorkID: w.work().ID, DeskID: "desk-test", SeatedAt: seatedAt}
+	elsewhere := seating
+	elsewhere.Reference, elsewhere.DeskID = "elsewhere", "another-desk"
+	require.ErrorIs(t, seat.DeskAssigned(ctx, elsewhere), command.ErrDeskNotHeld)
+	require.Equal(t, 3, inbox.Runs, "a Desk no execution holds is looked for again, a bounded number of times")
+	w.executions.Conflicts = 2
+	require.NoError(t, seat.DeskAssigned(ctx, seating), "a seating that lost a concurrent change is tried again")
+	require.Equal(t, 6, inbox.Runs)
+	require.NoError(t, seat.DeskAssigned(ctx, seating), "a repeated report runs nothing")
+	require.Equal(t, 6, inbox.Runs)
+	later := seating
+	later.Reference, later.SeatedAt = "again", seatedAt.Add(time.Minute)
+	require.NoError(t, seat.DeskAssigned(ctx, later), "another report of the same seating changes nothing")
 	seated := w.execution(t)
 	require.Equal(t, domain.ExecutionStarting, seated.State)
 	require.Equal(t, seatedAt.Add(domain.StartupDeadline).UTC(), seated.StartupDeadlineAt().UTC())

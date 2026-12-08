@@ -1,8 +1,8 @@
-package taskprocessor_test
+package taskhandler_test
 
 import (
 	"context"
-	"log/slog"
+	"slices"
 	"testing"
 	"time"
 
@@ -13,7 +13,7 @@ import (
 	"github.com/talgent-work/workbench/internal/business/agent/application/command/commandtest"
 	agenttask "github.com/talgent-work/workbench/internal/business/agent/application/task"
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
-	"github.com/talgent-work/workbench/internal/business/agent/transport/taskprocessor"
+	"github.com/talgent-work/workbench/internal/business/agent/transport/taskhandler"
 )
 
 // observed records each observation the reconciliation makes of a queued
@@ -61,15 +61,24 @@ func recovery(t *testing.T, environments *observed) (*application.Recovery, stri
 	return application.NewRecovery(&application.Application{}, nil, &commandtest.ObjectTasks{}, repository, nil, reconciliation, nil, nil), queued.ID
 }
 
-func processorFor(t *testing.T, processors []componenttask.Handler, kind componenttask.Kind) componenttask.Handler {
+// lane records what is bound to it and runs it.
+type lane struct {
+	*componenttask.Router
+	bound []componenttask.Kind
+}
+
+func (l *lane) Register(handler componenttask.Handler) error {
+	l.bound = append(l.bound, handler.Kind())
+	return l.Router.Register(handler)
+}
+
+// lanes are Agent's recovery and preparation lanes with every handler bound.
+func lanes(t *testing.T, recovery taskhandler.Recovery) (recoveryLane, preparationLane *lane) {
 	t.Helper()
-	for _, processor := range processors {
-		if processor.Kind() == kind {
-			return processor
-		}
-	}
-	t.Fatalf("no processor for %s", kind)
-	return nil
+	recoveryLane, preparationLane = &lane{Router: componenttask.NewRouter()}, &lane{Router: componenttask.NewRouter()}
+	require.NoError(t, taskhandler.BindRecovery(componenttask.NewSchemaRegistry(), recoveryLane, recovery))
+	require.NoError(t, taskhandler.BindPreparation(componenttask.NewSchemaRegistry(), preparationLane, recovery.(taskhandler.LongExecutionStep)))
+	return recoveryLane, preparationLane
 }
 
 // The reconciliation task delegates its execution once.
@@ -78,7 +87,8 @@ func TestReconcileTaskDelegatesItsExecutionOnce(t *testing.T) {
 	recovery, id := recovery(t, environments)
 	task, err := agenttask.NewReconcileExecution(id)
 	require.NoError(t, err)
-	require.NoError(t, processorFor(t, taskprocessor.RecoveryProcessors(recovery, slog.Default()), agenttask.ReconcileExecutionType).Handle(context.Background(), task))
+	recoveryLane, _ := lanes(t, recovery)
+	require.NoError(t, recoveryLane.Handle(context.Background(), task))
 	require.Equal(t, []string{id}, environments.ids)
 }
 
@@ -87,12 +97,11 @@ func TestReconcileTaskDelegatesItsExecutionOnce(t *testing.T) {
 func TestLongStepTaskRunsOnlyOnThePreparationWorkers(t *testing.T) {
 	environments := &observed{}
 	recovery, id := recovery(t, environments)
-	for _, processor := range taskprocessor.RecoveryProcessors(recovery, slog.Default()) {
-		require.NotEqual(t, agenttask.RunLongExecutionStepType, processor.Kind(), "no recovery worker waits for a long step")
-	}
+	recoveryLane, preparationLane := lanes(t, recovery)
+	require.NotContains(t, recoveryLane.bound, agenttask.RunLongExecutionStep.Kind, "no recovery worker waits for a long step")
 	task, err := agenttask.NewRunLongExecutionStep(id)
 	require.NoError(t, err)
-	require.NoError(t, processorFor(t, taskprocessor.PreparationProcessors(recovery, slog.Default()), agenttask.RunLongExecutionStepType).Handle(context.Background(), task))
+	require.NoError(t, preparationLane.Handle(context.Background(), task))
 	require.Equal(t, []string{id}, environments.ids)
 }
 
@@ -113,22 +122,35 @@ var removedTypes = []struct {
 	{true, "agent.initial-execution.prepare.v1"},
 }
 
-// Agent's queues serve exactly seven tasks: Reconcile execution, Run long
-// execution step, Recover Work, Request workspace reclamation, Close removed
-// Application's Work, Deliver input change notice and the Recovery sweep.
+// Agent's lanes serve exactly the seven tasks it enqueues or schedules, each
+// on its own lane: Reconcile execution, Recover Work, Request workspace
+// reclamation, Close removed Application's Work, Deliver input change notice
+// and the Recovery sweep on the recovery lane, and Run long execution step on
+// the preparation lane.
 func TestAgentServesSevenTasks(t *testing.T) {
 	recovery, _ := recovery(t, &observed{})
 	removed := map[componenttask.Kind]bool{}
 	for _, step := range removedTypes {
 		removed[step.kind] = true
 	}
-	var served []componenttask.Kind
-	for _, processor := range append(taskprocessor.RecoveryProcessors(recovery, slog.Default()), taskprocessor.PreparationProcessors(recovery, slog.Default())...) {
-		if !removed[processor.Kind()] {
-			served = append(served, processor.Kind())
+	served := func(l *lane) []componenttask.Kind {
+		var kinds []componenttask.Kind
+		for _, kind := range l.bound {
+			if !removed[kind] {
+				kinds = append(kinds, kind)
+			}
 		}
+		return kinds
 	}
-	require.ElementsMatch(t, []componenttask.Kind{agenttask.ReconcileExecutionType, agenttask.RunLongExecutionStepType, agenttask.RecoverWorkType, agenttask.RequestWorkReclamationType, agenttask.CloseRemovedApplicationWorkType, agenttask.DeliverInputChangeNoticeType, agenttask.SweepRecoveryType}, served)
+	recoveryLane, preparationLane := lanes(t, recovery)
+	require.ElementsMatch(t, []componenttask.Kind{agenttask.ReconcileExecution.Kind, agenttask.RecoverWork.Kind, agenttask.RequestWorkReclamation.Kind,
+		agenttask.CloseRemovedApplicationWork.Kind, agenttask.DeliverInputChangeNotice.Kind, agenttask.SweepRecovery.Kind}, served(recoveryLane))
+	require.Equal(t, []componenttask.Kind{agenttask.RunLongExecutionStep.Kind}, served(preparationLane))
+	for _, def := range []componenttask.Definition{agenttask.ReconcileExecution, agenttask.RecoverWork, agenttask.RequestWorkReclamation,
+		agenttask.CloseRemovedApplicationWork, agenttask.DeliverInputChangeNotice, agenttask.SweepRecovery} {
+		require.Equal(t, agenttask.RecoveryQueue, def.Queue, def.Kind)
+	}
+	require.Equal(t, agenttask.PreparationQueue, agenttask.RunLongExecutionStep.Queue)
 }
 
 // A task queued under a type no longer enqueued is dropped without
@@ -136,32 +158,47 @@ func TestAgentServesSevenTasks(t *testing.T) {
 func TestTasksOfRemovedTypesAreDropped(t *testing.T) {
 	environments := &observed{}
 	recovery, id := recovery(t, environments)
+	recoveryLane, preparationLane := lanes(t, recovery)
 	for _, removed := range removedTypes {
-		step := struct {
-			processors []componenttask.Handler
-			kind       componenttask.Kind
-		}{taskprocessor.RecoveryProcessors(recovery, slog.Default()), removed.kind}
+		serving := recoveryLane
 		if removed.preparation {
-			step.processors = taskprocessor.PreparationProcessors(recovery, slog.Default())
+			serving = preparationLane
 		}
 		// The removed payloads carried the execution's identity as field 1.
-		queued, err := componenttask.New(componenttask.Definition{Kind: step.kind}, []byte{0x0a, 0x01, 0x78}, componenttask.WithID("agent:allocation:"+id))
+		queued, err := componenttask.New(componenttask.Definition{Kind: removed.kind}, []byte{0x0a, 0x01, 0x78}, componenttask.WithID("agent:allocation:"+id))
 		require.NoError(t, err)
-		require.NoError(t, processorFor(t, step.processors, step.kind).Handle(context.Background(), queued), step.kind)
+		require.NoError(t, serving.Handle(context.Background(), queued), removed.kind)
 	}
 	require.Empty(t, environments.ids)
 }
 
-// A malformed task is dropped rather than archived, so it cannot hold its key
-// against later wakes for the same object.
-func TestMalformedRecoveryTaskIsDroppedWithoutDelegating(t *testing.T) {
+// A malformed task can never run: it ends at once without delegating. The
+// lane archives it, and the next wake of its object replaces it.
+func TestMalformedRecoveryTaskEndsWithoutDelegating(t *testing.T) {
 	environments := &observed{}
 	recovery, _ := recovery(t, environments)
-	processors := append(taskprocessor.RecoveryProcessors(recovery, slog.Default()), taskprocessor.PreparationProcessors(nil, slog.Default())...)
-	for _, processor := range processors {
-		malformed, err := componenttask.New(componenttask.Definition{Kind: processor.Kind()}, []byte{0xff, 0xff}, componenttask.WithID("agent:allocation:id"))
-		require.NoError(t, err)
-		require.NoError(t, processor.Handle(context.Background(), malformed), processor.Kind())
+	recoveryLane, preparationLane := lanes(t, recovery)
+	for _, serving := range []*lane{recoveryLane, preparationLane} {
+		for _, kind := range serving.bound {
+			malformed, err := componenttask.New(componenttask.Definition{Kind: kind}, []byte{0xff, 0xff},
+				componenttask.WithID("agent:allocation:id"), componenttask.WithPayloadCodec(componenttask.ProtoCodec))
+			require.NoError(t, err)
+			err = serving.Handle(context.Background(), malformed)
+			if slices.Contains(retired, kind) {
+				require.NoError(t, err, kind)
+				continue
+			}
+			require.ErrorIs(t, err, componenttask.ErrPermanent, kind)
+		}
 	}
 	require.Empty(t, environments.ids)
 }
+
+// retired are the removed kinds, which decode nothing.
+var retired = func() []componenttask.Kind {
+	kinds := make([]componenttask.Kind, 0, len(removedTypes))
+	for _, removed := range removedTypes {
+		kinds = append(kinds, removed.kind)
+	}
+	return kinds
+}()

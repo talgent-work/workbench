@@ -107,11 +107,8 @@ var ConnectionsModule = fx.Module(
 	}),
 	fx.Provide(scmgithub.NewCatalog, fx.Private),
 	fx.Provide(fx.Annotate(scopemaintenance.NewScheduler, fx.As(new(application.MarketplaceTaskQueuePort)), fx.As(fx.Self()))),
-	fx.Provide(func(candidates query.ProviderAuthorizationQueryRepository, scheduler *scopemaintenance.Scheduler) *scopemaintenance.ReconcileScanProcessor {
-		return scopemaintenance.NewReconcileScanProcessor(candidates, scheduler, time.Now)
-	}),
-	fx.Provide(func(connections *application.PersonalConnections) *scopemaintenance.ObserveProcessor {
-		return scopemaintenance.NewObserveProcessor(connections)
+	fx.Provide(func(candidates query.ProviderAuthorizationQueryRepository, scheduler *scopemaintenance.Scheduler) *scopemaintenance.ReconcileScan {
+		return scopemaintenance.NewReconcileScan(candidates, scheduler, time.Now)
 	}),
 	fx.Provide(scmgithub.NewAuthorizer, scmgithub.NewCredentialSupplier, fx.Private),
 	fx.Provide(fx.Annotate(scmgithub.NewGitHub, fx.As(new(application.GitHubPort)))),
@@ -122,13 +119,9 @@ var ConnectionsModule = fx.Module(
 		authorizations domain.ProviderAuthorizationRepository,
 		candidates query.ProviderAuthorizationQueryRepository,
 		enqueuer componenttask.Enqueuer,
-		registry *componenttask.SchemaRegistry,
 		cfg tokenmaintenance.Config,
-	) *tokenmaintenance.RefreshScanProcessor {
-		return tokenmaintenance.NewRefreshScanProcessor(authorizations, candidates, enqueuer, registry, cfg, time.Now)
-	}),
-	fx.Provide(func(credentials *application.ProviderCredentials) *tokenmaintenance.RefreshAuthorizationProcessor {
-		return tokenmaintenance.NewRefreshAuthorizationProcessor(credentials)
+	) *tokenmaintenance.RefreshScan {
+		return tokenmaintenance.NewRefreshScan(authorizations, candidates, enqueuer, cfg, time.Now)
 	}),
 	fx.Provide(func(store application.AuthorizationStore, queries query.ProviderAuthorizationQueryRepository, providers application.ProviderDeclarations,
 		github application.GitHubPort, oauth application.OAuthProviderPort, tasks application.MarketplaceTaskQueuePort, credentials *application.ProviderCredentials) *application.PersonalConnections {

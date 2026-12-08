@@ -31,7 +31,7 @@ func TestTaskqueue_ArchivedKeyIsReplacedWhilePendingKeyAbsorbs(t *testing.T) {
 	addr, db := middlewaretest.RedisDB(t)
 	cfg := Option{RedisAddr: addr, RedisDB: db, WorkerConcurrency: 1, QueueName: DefaultQueueName}
 	lc := fxtest.NewLifecycle(t)
-	enqueuer := NewEnqueuer(cfg, slog.Default())
+	enqueuer := NewEnqueuer(cfg, slog.Default(), nil)
 	lc.RequireStart()
 	defer lc.RequireStop()
 	inspector := asynq.NewInspector(redisConn(cfg))

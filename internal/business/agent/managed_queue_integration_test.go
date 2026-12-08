@@ -13,6 +13,7 @@ import (
 
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
+	"github.com/go-jimu/components/message/inbox"
 	jimuxorm "github.com/go-jimu/contrib/transaction/xorm"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
@@ -77,9 +78,9 @@ func startManagedQueue(t *testing.T, ctx context.Context) *managedQueue {
 		mysqltest.Provide(t, "workbench", db),
 		fx.Provide(func() kubernetes.Interface { return kube }),
 		fx.Provide(func() command.DispatcherPort { return port }),
-		fx.Invoke(func(handler *command.ReconcileExecutionHandler, executions domain.AgentExecutionRepository) {
-			reconciliation, seating = handler, command.NewSeatExecutionHandler(time.Now, executions)
-		}),
+		fx.Invoke(fx.Annotate(func(handler *command.ReconcileExecutionHandler, executions domain.AgentExecutionRepository, ib *inbox.Inbox) {
+			reconciliation, seating = handler, command.NewSeatExecutionHandler(time.Now, executions, ib, 0)
+		}, fx.ParamTags(``, ``, agent.InboxTag))),
 		fx.Populate(&reconnection),
 		runtimetest.Option(),
 	)
@@ -208,8 +209,8 @@ func TestAFullManagedComputerQueuesOrRejectsByItsPolicy(t *testing.T) {
 	q.fail(t, ctx, running)
 	queuedDesk, desk := q.deskOf(t, queued)
 	require.Equal(t, "occupied", desk)
-	require.ErrorIs(t, q.seating.DeskAssigned(ctx, queued, uuid.NewString(), time.Now()), command.ErrDeskNotHeld, "a Desk the Work does not hold is asked for again")
-	require.ErrorIs(t, q.seating.DeskAssigned(ctx, uuid.NewString(), queuedDesk, time.Now()), command.ErrDeskNotHeld, "so is one whose Work is not visible yet")
+	require.ErrorIs(t, q.seating.DeskAssigned(ctx, command.DeskSeated{Reference: uuid.NewString(), WorkID: queued, DeskID: uuid.NewString(), SeatedAt: time.Now()}), command.ErrDeskNotHeld, "a Desk the Work does not hold is asked for again")
+	require.ErrorIs(t, q.seating.DeskAssigned(ctx, command.DeskSeated{Reference: uuid.NewString(), WorkID: uuid.NewString(), DeskID: queuedDesk, SeatedAt: time.Now()}), command.ErrDeskNotHeld, "so is one whose Work is not visible yet")
 	time.Sleep(10 * time.Millisecond) // Agent's clock moves past Computer's seating.
 	q.reconcile(t, ctx, queued)
 	require.Equal(t, 1, q.startedFor(t, queued), "reconciliation finds the seated Desk whose Desk Assigned it missed")
@@ -220,7 +221,14 @@ func TestAFullManagedComputerQueuesOrRejectsByItsPolicy(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, since, seatedRun.Desk.SeatedAt.UnixMilli(), "the Startup Deadline counts from Computer's seating")
 	require.Equal(t, seatedRun.Desk.SeatedAt.Add(domain.StartupDeadline), seatedRun.StartupDeadlineAt())
-	require.NoError(t, q.seating.DeskAssigned(ctx, queued, queuedDesk, time.Now()), "a repeated fact changes nothing")
+	assigned := uuid.NewString()
+	require.NoError(t, q.seating.DeskAssigned(ctx, command.DeskSeated{Reference: assigned, WorkID: queued, DeskID: queuedDesk, SeatedAt: time.Now()}), "a repeated fact changes nothing")
+	applied, err := q.db.Table("agent_inbox_records").Where("consumer = ? AND message_id = ?", command.SeatExecutionConsumer, assigned).Count()
+	require.NoError(t, err)
+	require.EqualValues(t, 1, applied, "the seating's Inbox record commits with it")
+	unheld, err := q.db.Table("agent_inbox_records").Where("consumer = ?", command.SeatExecutionConsumer).Count()
+	require.NoError(t, err)
+	require.EqualValues(t, 1, unheld, "a seating that failed recorded nothing, so its message is handled again")
 	require.Equal(t, seatedRun.Desk.SeatedAt, q.runs.latest(t, ctx, queued).Desk.SeatedAt)
 	require.Equal(t, 1, q.startedFor(t, queued))
 

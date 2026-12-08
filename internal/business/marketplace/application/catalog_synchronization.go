@@ -67,7 +67,7 @@ func (a *CatalogSynchronization) Request(ctx context.Context, force bool) (*Sync
 	if run.Status != "queued" {
 		return run, nil
 	}
-	queued, err := catalogtask.NewSynchronization(run.ID)
+	queued, err := catalogtask.NewSynchronizeCatalog(run.ID)
 	if err != nil {
 		return nil, err
 	}

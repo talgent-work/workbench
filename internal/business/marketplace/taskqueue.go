@@ -6,72 +6,39 @@ import (
 	componenttask "github.com/go-jimu/components/task"
 	"go.uber.org/fx"
 
+	"github.com/talgent-work/workbench/internal/business/marketplace/application"
 	"github.com/talgent-work/workbench/internal/business/marketplace/application/scopemaintenance"
+	marketplacetask "github.com/talgent-work/workbench/internal/business/marketplace/application/task"
 	"github.com/talgent-work/workbench/internal/business/marketplace/application/tokenmaintenance"
-	scmtaskprocessor "github.com/talgent-work/workbench/internal/business/marketplace/transport/taskprocessor"
+	"github.com/talgent-work/workbench/internal/business/marketplace/transport/taskhandler"
 	pkgtaskqueue "github.com/talgent-work/workbench/internal/pkg/taskqueue"
 )
 
+// TaskqueueModule binds Marketplace's maintenance handlers to its lane and
+// schedules their scans.
 var TaskqueueModule = fx.Module(
 	"domain.marketplace.connections.taskqueue",
 	fx.Provide(
-		func(p *tokenmaintenance.RefreshScanProcessor) scmtaskprocessor.RefreshScanProcessor { return p },
-		func(p *tokenmaintenance.RefreshAuthorizationProcessor) scmtaskprocessor.RefreshAuthorizationProcessor {
-			return p
-		},
-		fx.Annotate(
-			scmtaskprocessor.NewRefreshScanTaskProcessor,
-			fx.As(new(componenttask.Handler)),
-			fx.ResultTags(pkgtaskqueue.ProcessorTag(Queue)),
-		),
-		fx.Annotate(
-			scmtaskprocessor.NewRefreshAuthorizationTaskProcessor,
-			fx.As(new(componenttask.Handler)),
-			fx.ResultTags(pkgtaskqueue.ProcessorTag(Queue)),
-		),
-		fx.Annotate(
-			newRefreshScanPeriodicTasks,
-			fx.ResultTags(pkgtaskqueue.PeriodicTasksTag(Queue)),
-		),
-		func(p *scopemaintenance.ReconcileScanProcessor) scmtaskprocessor.ScopeReconcileScanProcessor {
-			return p
-		},
-		func(p *scopemaintenance.ObserveProcessor) scmtaskprocessor.ScopeObserveProcessor { return p },
-		fx.Annotate(
-			scmtaskprocessor.NewScopeReconcileScanTaskProcessor,
-			fx.As(new(componenttask.Handler)),
-			fx.ResultTags(pkgtaskqueue.ProcessorTag(Queue)),
-		),
-		fx.Annotate(
-			scmtaskprocessor.NewScopeObserveTaskProcessor,
-			fx.As(new(componenttask.Handler)),
-			fx.ResultTags(pkgtaskqueue.ProcessorTag(Queue)),
-		),
-		fx.Annotate(
-			newScopeReconcilePeriodicTasks,
-			fx.ResultTags(pkgtaskqueue.PeriodicTasksTag(Queue)),
-		),
-		registerMaintenanceTaskSchemas,
+		fx.Annotate(newRefreshScanPeriodicTasks, fx.ResultTags(pkgtaskqueue.PeriodicTasksTag(Queue))),
+		fx.Annotate(newScopeReconcilePeriodicTasks, fx.ResultTags(pkgtaskqueue.PeriodicTasksTag(Queue))),
 	),
+	fx.Invoke(bindMaintenance),
 )
 
-type maintenanceTaskSchemasRegistered struct{}
-
-func registerMaintenanceTaskSchemas(
-	registry *componenttask.SchemaRegistry,
-	cfg tokenmaintenance.Config,
-) (maintenanceTaskSchemasRegistered, error) {
-	if err := scmtaskprocessor.RegisterTaskSchemas(registry, cfg); err != nil {
-		return maintenanceTaskSchemasRegistered{}, err
-	}
-	return maintenanceTaskSchemasRegistered{}, nil
+func bindMaintenance(
+	schemas *componenttask.SchemaRegistry,
+	lane componenttask.Registrar,
+	refreshes *tokenmaintenance.RefreshScan,
+	credentials *application.ProviderCredentials,
+	scopes *scopemaintenance.ReconcileScan,
+	connections *application.PersonalConnections,
+) error {
+	return taskhandler.BindMaintenance(schemas, lane, taskhandler.Maintenance{
+		Refreshes: refreshes, Renewal: credentials, Scopes: scopes, Observations: connections,
+	})
 }
 
-func newRefreshScanPeriodicTasks(
-	_ maintenanceTaskSchemasRegistered,
-	cfg tokenmaintenance.Config,
-	registry *componenttask.SchemaRegistry,
-) ([]componenttask.Periodic, error) {
+func newRefreshScanPeriodicTasks(cfg tokenmaintenance.Config) ([]componenttask.Periodic, error) {
 	normalized, err := cfg.Normalize()
 	if err != nil {
 		return nil, err
@@ -91,7 +58,7 @@ func newRefreshScanPeriodicTasks(
 	if err != nil {
 		return nil, err
 	}
-	task, err := registry.NewJSON(&tokenmaintenance.RefreshScanPayload{})
+	task, err := marketplacetask.NewRefreshAuthorizationScan()
 	if err != nil {
 		return nil, err
 	}
@@ -109,15 +76,12 @@ func newRefreshScanPeriodicTasks(
 
 // The daily reconciliation corrects scopes a lost Provider notification left
 // stale; the scan runs hourly and observes scopes older than a day.
-func newScopeReconcilePeriodicTasks(
-	_ maintenanceTaskSchemasRegistered,
-	registry *componenttask.SchemaRegistry,
-) ([]componenttask.Periodic, error) {
+func newScopeReconcilePeriodicTasks() ([]componenttask.Periodic, error) {
 	schedule, err := componenttask.IntervalSchedule(scopemaintenance.ScanInterval)
 	if err != nil {
 		return nil, err
 	}
-	task, err := registry.NewJSON(&scopemaintenance.ReconcileScanPayload{})
+	task, err := marketplacetask.NewReconcileAccessScopeScan()
 	if err != nil {
 		return nil, err
 	}

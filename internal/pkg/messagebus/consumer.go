@@ -28,6 +28,8 @@ type consumerRunner interface {
 type Consumer struct {
 	// Group is the consumer group, which names the Consumer in the Group.
 	Group string
+	// Topics are the topics it consumes: the kinds its handlers are bound to.
+	Topics []string
 	lifecycle.Service
 }
 

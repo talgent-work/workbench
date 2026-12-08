@@ -23,6 +23,17 @@ fact occurred, not when it was sent. A rollback leaves the tables; let each cont
 its records (no row left with `status` 1 in any `*_outbox_records` table) before rolling back, since
 an earlier `controlplane` never publishes them.
 
+A consumed message whose handling fails for a reason a retry may heal is now handled again until it
+succeeds, holding up its partition, instead of being dropped after three attempts; one that no retry
+can change is dropped at once and logged at Error as `messagebus message dropped`. Alert on that
+log, and on a consumer group's lag that keeps growing. The `.retry` and `.dlq` topics
+`scripts/deploy/bootstrap-kafka.sh` created are no longer used; delete them once this release runs.
+
+Marketplace's credential renewal and access-scope tasks now always run on the `scm-maintenance`
+queue: `marketplace.connections.maintenance.queue-name` is no longer read, so a deployment that set
+it to another queue must list `scm-maintenance` in `marketplace-taskqueue.queue-names`. Those tasks
+now carry protobuf payloads; the ones still queued by an earlier `controlplane` run as before.
+
 ## The release that gives a person's Works their Personal Variables
 
 Apply

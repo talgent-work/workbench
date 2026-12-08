@@ -1,10 +1,8 @@
-package taskprocessor_test
+package taskhandler_test
 
 import (
-	"bytes"
 	"context"
 	"errors"
-	"log/slog"
 	"testing"
 
 	componenttask "github.com/go-jimu/components/task"
@@ -13,7 +11,6 @@ import (
 	"github.com/talgent-work/workbench/internal/business/agent/application/command"
 	"github.com/talgent-work/workbench/internal/business/agent/application/command/commandtest"
 	agenttask "github.com/talgent-work/workbench/internal/business/agent/application/task"
-	"github.com/talgent-work/workbench/internal/business/agent/transport/taskprocessor"
 )
 
 type refusingStorage struct {
@@ -33,23 +30,21 @@ func attempt(retried int) context.Context {
 }
 
 // A Work Reclamation Request Storage keeps refusing is retried up to its
-// ceiling; the attempt that exhausts it ends the reclamation as failed, with
-// an error naming the Work and the cause.
+// ceiling: every attempt delivers the request once and returns Storage's
+// refusal, and the last one ends the reclamation as a failure the lane logs
+// under the task's ID, which names the Work.
 func TestAReclamationRequestEndsAtItsCeilingAsAnObservableFailure(t *testing.T) {
 	storage := &refusingStorage{}
-	var logs bytes.Buffer
-	logger := slog.New(slog.NewJSONHandler(&logs, nil))
 	recovery := application.NewRecovery(&application.Application{}, nil, &commandtest.ObjectTasks{}, nil, nil, nil, storage, nil)
-	processor := processorFor(t, taskprocessor.RecoveryProcessors(recovery, logger), agenttask.RequestWorkReclamationType)
+	recoveryLane, _ := lanes(t, recovery)
 	task, err := agenttask.NewRequestWorkReclamation("work-1")
 	require.NoError(t, err)
+	require.Equal(t, "agent:workspace-reclamation:work-1", task.ID())
 
-	require.Error(t, processor.Handle(attempt(agenttask.ReclamationRetries-1), task), "a failure before the ceiling is retried")
-	require.NotContains(t, logs.String(), "work reclamation failed")
-
-	require.Error(t, processor.Handle(attempt(agenttask.ReclamationRetries), task))
-	require.Contains(t, logs.String(), `"level":"ERROR","msg":"work reclamation failed"`)
-	require.Contains(t, logs.String(), `"work_id":"work-1"`)
-	require.Contains(t, logs.String(), `"error":"storage unavailable"`)
+	for _, retried := range []int{agenttask.ReclamationRetries - 1, agenttask.ReclamationRetries} {
+		err := recoveryLane.Handle(attempt(retried), task)
+		require.EqualError(t, err, "storage unavailable")
+		require.NotErrorIs(t, err, componenttask.ErrPermanent, "the lane's ceiling ends the request")
+	}
 	require.Equal(t, 2, storage.requests)
 }

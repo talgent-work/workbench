@@ -100,7 +100,6 @@ marketplace:
       request-refresh-skew: "5m"
       refresh-lease-duration: "30s"
       batch-size: 100
-      queue-name: "scm-maintenance"
     # The GitHub App behind the github Provider: repository access and
     # access-scope observation.
     github:

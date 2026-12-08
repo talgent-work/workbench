@@ -41,7 +41,7 @@ func NewDeliverInputChangeNotice(workID string, change domain.InputChange) (comp
 	}
 	payload := &agenttaskv1.DeliverInputChangeNoticeTaskV1{WorkId: workID, ChangeId: change.ID, Directory: directory, File: change.File,
 		PreviousFile: change.PreviousFile, Operation: fileOperations[change.Operation], OccurredAt: timestamppb.New(change.At)}
-	return keyed(DeliverInputChangeNoticeType, RecoveryQueue, "input-change-notice", workID+":"+change.ID, payload)
+	return keyed(DeliverInputChangeNotice, "input-change-notice", workID+":"+change.ID, payload)
 }
 
 // InputChangeOf is the change a queued notice tells of.

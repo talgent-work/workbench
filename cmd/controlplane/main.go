@@ -136,6 +136,7 @@ func appOptions(opt Option) []fx.Option {
 		internalpkg.RedisModule,
 		connectrpc.Module,
 		messagebus.PublisherModule,
+		messagebus.ConsumerModule,
 		internalpkg.NATSLazyModule,
 		internalpkg.LazyClickHouseModule,
 		account.Module,

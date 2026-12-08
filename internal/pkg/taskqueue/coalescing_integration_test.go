@@ -24,7 +24,7 @@ func TestCoalescedWakeDuringAnAttemptReconcilesAgainAfterIt(t *testing.T) {
 	addr, db := middlewaretest.RedisDB(t)
 	cfg := Option{RedisAddr: addr, RedisDB: db, WorkerConcurrency: 2, QueueName: DefaultQueueName, RetryDelayMin: Duration(100 * time.Millisecond), RetryDelayMax: Duration(200 * time.Millisecond), taskCheckInterval: testTaskCheckInterval}
 	logger := slog.New(slog.DiscardHandler)
-	coalescing := NewCoalescing(cfg, NewEnqueuer(cfg, logger), logger)
+	coalescing := NewCoalescing(cfg, NewEnqueuer(cfg, logger, nil), logger)
 	const object = "taskqueue.integration.object"
 	wake := func(ctx context.Context) error {
 		task, err := componenttask.New(testTaskDefinition, []byte("{}"))
@@ -36,7 +36,7 @@ func TestCoalescedWakeDuringAnAttemptReconcilesAgainAfterIt(t *testing.T) {
 	firstRead := make(chan struct{})
 	release := make(chan struct{})
 	reconciled := make(chan struct{})
-	processor := componenttask.NewRawHandler(testTaskType, func(ctx context.Context, _ componenttask.Task) error {
+	handler := componenttask.NewRawHandler(testTaskType, func(ctx context.Context, _ componenttask.Task) error {
 		return coalescing.Run(ctx, object, func(context.Context) error {
 			if running.Add(1) > 1 {
 				overlapped.Add(1)
@@ -52,7 +52,7 @@ func TestCoalescedWakeDuringAnAttemptReconcilesAgainAfterIt(t *testing.T) {
 			return nil
 		}, wake)
 	})
-	lane, err := NewLane(cfg.QueueName, cfg, logger, []componenttask.Handler{processor}, nil)
+	lane, err := servingLane(cfg.QueueName, cfg, logger, handler)
 	require.NoError(t, err)
 	require.NoError(t, lane.Start(t.Context()))
 	defer func() { require.NoError(t, lane.Stop(context.Background())) }()

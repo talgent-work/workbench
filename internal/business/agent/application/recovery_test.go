@@ -63,7 +63,7 @@ func (e *recordingEnqueuer) reconciliations(t *testing.T) []string {
 	defer e.mu.Unlock()
 	var woken []string
 	for _, task := range e.tasks {
-		if task.Kind() != agenttask.ReconcileExecutionType {
+		if task.Kind() != agenttask.ReconcileExecution.Kind {
 			continue
 		}
 		require.Equal(t, agenttask.RecoveryQueue, task.Queue())
@@ -248,7 +248,7 @@ func TestReconciliationWakesTheLongStepItsExecutionDecided(t *testing.T) {
 	preparing := f.execution(t, "work-1", domain.RealizationCloud, bound(t))
 	require.NoError(t, f.recovery.ReconcileExecution(ctx, preparing))
 	require.Equal(t, []string{"agent:execution-long-step:" + preparing}, f.enqueuer.keys)
-	require.Equal(t, agenttask.RunLongExecutionStepType, f.enqueuer.tasks[0].Kind())
+	require.Equal(t, agenttask.RunLongExecutionStep.Kind, f.enqueuer.tasks[0].Kind())
 	require.Equal(t, agenttask.PreparationQueue, f.enqueuer.tasks[0].Queue())
 	require.Greater(t, f.enqueuer.options[0].Timeout(), domain.StartupDeadline)
 	require.Zero(t, f.environment.Prepared, "the reconciliation never prepares itself")

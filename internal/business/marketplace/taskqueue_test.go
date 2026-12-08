@@ -7,6 +7,7 @@ import (
 
 	componenttask "github.com/go-jimu/components/task"
 
+	marketplacetask "github.com/talgent-work/workbench/internal/business/marketplace/application/task"
 	"github.com/talgent-work/workbench/internal/business/marketplace/application/tokenmaintenance"
 )
 
@@ -19,14 +20,9 @@ func TestNewRefreshScanPeriodicTask_UsesMaintenanceTaskDefinition(t *testing.T) 
 		RequestRefreshSkew:     tokenmaintenance.Duration(5 * time.Minute),
 		RefreshLeaseDuration:   tokenmaintenance.Duration(30 * time.Second),
 		BatchSize:              100,
-		QueueName:              "scm-maintenance",
-	}
-	registry := componenttask.NewSchemaRegistry()
-	if err := tokenmaintenance.RegisterTaskSchemas(registry, cfg); err != nil {
-		t.Fatalf("register task schemas: %v", err)
 	}
 
-	periodicTasks, err := newRefreshScanPeriodicTasks(maintenanceTaskSchemasRegistered{}, cfg, registry)
+	periodicTasks, err := newRefreshScanPeriodicTasks(cfg)
 	if err != nil {
 		t.Fatalf("new periodic tasks: %v", err)
 	}
@@ -43,11 +39,11 @@ func TestNewRefreshScanPeriodicTask_UsesMaintenanceTaskDefinition(t *testing.T) 
 	if periodic.Schedule().Interval() != 2*time.Minute {
 		t.Fatalf("interval = %s, want 2m", periodic.Schedule().Interval())
 	}
-	if periodic.Task().Kind() != tokenmaintenance.TaskTypeRefreshScan {
-		t.Fatalf("task type = %q, want %q", periodic.Task().Kind(), tokenmaintenance.TaskTypeRefreshScan)
+	if periodic.Task().Kind() != marketplacetask.RefreshAuthorizationScan.Kind {
+		t.Fatalf("task type = %q, want %q", periodic.Task().Kind(), marketplacetask.RefreshAuthorizationScan.Kind)
 	}
-	if periodic.Task().Queue() != cfg.QueueName {
-		t.Fatalf("queue = %q, want %q", periodic.Task().Queue(), cfg.QueueName)
+	if periodic.Task().Queue() != "scm-maintenance" {
+		t.Fatalf("queue = %q, want scm-maintenance", periodic.Task().Queue())
 	}
 	options := periodic.EnqueuePolicy()
 	if got, want := options.UniqueTTL(), tokenmaintenance.RefreshScanUniqueTTL(cfg); got != want {
@@ -59,12 +55,8 @@ func TestNewRefreshScanPeriodicTask_UsesMaintenanceTaskDefinition(t *testing.T) 
 // of represented by a false Enabled flag on a periodic task contract.
 func TestNewRefreshScanPeriodicTasks_DisabledMaintenanceOmitsProducer(t *testing.T) {
 	cfg := disabledMaintenanceConfig(t)
-	registry := componenttask.NewSchemaRegistry()
-	if err := tokenmaintenance.RegisterTaskSchemas(registry, cfg); err != nil {
-		t.Fatalf("register task schemas: %v", err)
-	}
 
-	periodicTasks, err := newRefreshScanPeriodicTasks(maintenanceTaskSchemasRegistered{}, cfg, registry)
+	periodicTasks, err := newRefreshScanPeriodicTasks(cfg)
 	if err != nil {
 		t.Fatalf("new periodic tasks: %v", err)
 	}
@@ -80,4 +72,22 @@ func disabledMaintenanceConfig(t *testing.T) tokenmaintenance.Config {
 		t.Fatalf("unmarshal disabled config: %v", err)
 	}
 	return cfg
+}
+
+// The scope reconciliation scans hourly on the maintenance lane, unique for
+// all but a minute of its hour.
+func TestScopeReconcileScanRunsHourly(t *testing.T) {
+	periodicTasks, err := newScopeReconcilePeriodicTasks()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(periodicTasks) != 1 {
+		t.Fatalf("periodic tasks len = %d, want 1", len(periodicTasks))
+	}
+	periodic := periodicTasks[0]
+	if periodic.Name() != "scm.provider_access_scope_reconcile_scan" || periodic.Schedule().Interval() != time.Hour ||
+		periodic.Task().Kind() != marketplacetask.ReconcileAccessScopeScan.Kind || periodic.Task().Queue() != "scm-maintenance" ||
+		periodic.EnqueuePolicy().UniqueTTL() != 59*time.Minute {
+		t.Fatalf("periodic = %s %s %s %s %s", periodic.Name(), periodic.Schedule().Interval(), periodic.Task().Kind(), periodic.Task().Queue(), periodic.EnqueuePolicy().UniqueTTL())
+	}
 }

@@ -120,7 +120,7 @@ func TestTheApplicationOwnerReadsButNeverDrivesTheApplicationsWork(t *testing.T)
 	payload := &accountintegrationv1.ApplicationRemovedV1{EventId: uuid.NewString(), ApplicationId: supportDesk}
 	fact, err := integrationmessage.New(integrationmessage.KindOf(payload), payload, integrationmessage.WithKey(supportDesk))
 	require.NoError(t, err)
-	require.NoError(t, messagehandler.NewApplicationRemovalHandler(recovery).Handle(m.ctx, fact))
+	require.NoError(t, messagehandler.NewApplicationRemovedHandler(recovery).Handle(m.ctx, fact, payload))
 	_, err = access.AdmitWorkReader(sessionControlRequest(m.ctx), &agentprivatev1.AdmitWorkReaderRequest{WorkId: work, ReaderId: supportDesk})
 	denied(err)
 	readable()

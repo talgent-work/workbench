@@ -4,7 +4,6 @@ package agent_test
 
 import (
 	"context"
-	"log/slog"
 	"sync"
 	"testing"
 
@@ -23,7 +22,6 @@ import (
 	agenttask "github.com/talgent-work/workbench/internal/business/agent/application/task"
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
 	"github.com/talgent-work/workbench/internal/business/agent/transport/messagehandler"
-	"github.com/talgent-work/workbench/internal/business/agent/transport/taskprocessor"
 )
 
 // queuedTasks records the tasks a policy queues, with the options they were
@@ -81,8 +79,8 @@ func TestARemovedApplicationsWorksAreClosed(t *testing.T) {
 	payload := &accountintegrationv1.ApplicationRemovedV1{EventId: uuid.NewString(), ApplicationId: supportDesk}
 	fact, err := integrationmessage.New(integrationmessage.KindOf(payload), payload, integrationmessage.WithKey(supportDesk))
 	require.NoError(t, err)
-	handler := messagehandler.NewApplicationRemovalHandler(recovery)
-	require.NoError(t, handler.Handle(m.ctx, fact))
+	handler := messagehandler.NewApplicationRemovedHandler(recovery)
+	require.NoError(t, handler.Handle(m.ctx, fact, payload))
 
 	// Removed Application admits nothing: a stream it still holds is refused
 	// at its next re-admission, and so is every read and control.
@@ -95,17 +93,11 @@ func TestARemovedApplicationsWorksAreClosed(t *testing.T) {
 
 	require.Len(t, queued.tasks, 1, "only the removed Application's Work is closed")
 	task := queued.tasks[0]
-	require.Equal(t, agenttask.CloseRemovedApplicationWorkType, task.Kind())
+	require.Equal(t, agenttask.CloseRemovedApplicationWork.Kind, task.Kind())
 	require.Equal(t, "agent:removed-application-work:"+work, task.ID())
 	require.Equal(t, agenttask.RemovedApplicationCloseRetries, queued.retries[0])
 
-	var close componenttask.Handler
-	for _, processor := range taskprocessor.RecoveryProcessors(recovery, slog.Default()) {
-		if processor.Kind() == agenttask.CloseRemovedApplicationWorkType {
-			close = processor
-		}
-	}
-	require.NotNil(t, close)
+	close := recoveryTask(t, recovery, agenttask.CloseRemovedApplicationWork.Kind)
 	require.NoError(t, close.Handle(m.ctx, task))
 	closing, err := m.app.Works.Get(m.ctx, work)
 	require.NoError(t, err)
@@ -123,7 +115,7 @@ func TestARemovedApplicationsWorksAreClosed(t *testing.T) {
 	}
 
 	queued.tasks, queued.retries = nil, nil
-	require.NoError(t, handler.Handle(m.ctx, fact), "a repeated fact queues the closes of the Works still unclosed")
+	require.NoError(t, handler.Handle(m.ctx, fact, payload), "a repeated fact queues the closes of the Works still unclosed")
 	require.Len(t, queued.tasks, 1)
 	require.Equal(t, task.ID(), queued.tasks[0].ID(), "keyed by the Work, so the queued task absorbs it")
 }

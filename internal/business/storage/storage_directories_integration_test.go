@@ -170,11 +170,11 @@ func TestOneReclamationRemovesAWorksDirectoriesAfterPublicationsFinish(t *testin
 	workspace := f.folder(workDirectory("work-1", "workspace"))
 	require.DirExists(t, workspace, "a copy in progress keeps its source")
 	require.NoDirExists(t, filepath.Join(f.working, home[0].SubPath), "a Directory nothing copies from goes at once")
-	require.Equal(t, 1, f.queue.size(applicationtask.RemoveReclaimedContentType), "the copied Directory's removal waits and retries")
+	require.Equal(t, 1, f.queue.size(applicationtask.RemoveReclaimedContent.Kind), "the copied Directory's removal waits and retries")
 	close(release)
 	require.NoError(t, <-finished)
 	f.removals()
-	require.Zero(t, f.queue.size(applicationtask.RemoveReclaimedContentType))
+	require.Zero(t, f.queue.size(applicationtask.RemoveReclaimedContent.Kind))
 
 	require.NoDirExists(t, workspace)
 	require.NoDirExists(t, filepath.Join(f.working, home[0].SubPath), "every Directory with the Work's lifetime goes")
@@ -211,7 +211,7 @@ func TestAPermanentDirectoryRefusesReclamation(t *testing.T) {
 	directory, err = f.directories.Get(t.Context(), id)
 	require.NoError(t, err)
 	require.Equal(t, domain.DirectoryAllocated, directory.State)
-	require.Zero(t, f.queue.size(applicationtask.RemoveReclaimedContentType))
+	require.Zero(t, f.queue.size(applicationtask.RemoveReclaimedContent.Kind))
 }
 
 // Directories are laid out by their owner element and name.

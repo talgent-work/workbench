@@ -7,36 +7,9 @@ import (
 	componenttask "github.com/go-jimu/components/task"
 )
 
-const (
-	TaskTypeRefreshScan          componenttask.Kind = "scm.github_authorization_refresh_scan.v1"
-	TaskTypeRefreshAuthorization componenttask.Kind = "scm.github_authorization_refresh.v1"
-)
-
-type RefreshScanPayload struct{}
-
-func RegisterTaskSchemas(registry *componenttask.SchemaRegistry, cfg Config) error {
-	normalized, err := cfg.Normalize()
-	if err != nil {
-		return err
-	}
-	for _, registration := range []struct {
-		def     componenttask.Definition
-		factory func() any
-	}{
-		{def: taskDefinition(TaskTypeRefreshScan, normalized.QueueName), factory: func() any { return &RefreshScanPayload{} }},
-		{def: taskDefinition(TaskTypeRefreshAuthorization, normalized.QueueName), factory: func() any { return &RefreshAuthorizationPayload{} }},
-	} {
-		if err := registry.Register(registration.def, registration.factory); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func taskDefinition(taskType componenttask.Kind, queue string) componenttask.Definition {
-	return componenttask.Definition{Kind: taskType, Queue: queue}
-}
-
+// AuthorizationTaskEnqueueOptions is the policy of one authorization's
+// renewal: delayed by a jitter stable per authorization, unique for a scan
+// interval past it, so the scans that find it meanwhile schedule nothing more.
 func AuthorizationTaskEnqueueOptions(authorizationID string, cfg Config) []componenttask.EnqueueOption {
 	jitter := StableJitter(authorizationID, cfg.ScanInterval.Duration())
 	return []componenttask.EnqueueOption{

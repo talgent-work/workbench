@@ -15,7 +15,7 @@ import (
 
 // Recovery queues and performs Agent's tasks: its retained recovery
 // obligations, whose wake only enqueues the task for one object while its
-// processor performs one step from current state and the periodic sweep
+// handler performs one step from current state and the periodic sweep
 // re-wakes every unfinished object, and the deliveries it queues once, such as
 // a Work Reclamation Request or an input change notice.
 type Recovery struct {
@@ -62,7 +62,7 @@ func NewRecovery(app *Application, enqueuer componenttask.Enqueuer, objects Obje
 // Computer mounted no Work Directories. The task is keyed by the Work, so a
 // repeated request collapses into the task already queued; it is retried, up
 // to its ceiling, until Storage accepts the request, and a request that
-// exhausts them ends as a reclamation failure its processor logs.
+// exhausts them ends as a reclamation failure its lane logs.
 func (r *Recovery) RequestWorkReclamation(ctx context.Context, closed domain.WorkClosedEvent) error {
 	if !closed.Cloud {
 		return nil

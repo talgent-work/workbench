@@ -1,0 +1,39 @@
+syntax = "proto3";
+
+package marketplace.task.v1;
+
+option go_package = "github.com/talgent-work/workbench/gen/marketplace/task/v1;marketplacetaskv1";
+
+// The field names below are the JSON names these tasks carried before they
+// had a protobuf payload: a task queued then still decodes, through the JSON
+// codec it was queued with, into the same message.
+
+// RefreshAuthorizationScanTaskV1 asks Marketplace to schedule the renewal of
+// every Active authorization whose credential expires soon. It runs every
+// scan interval.
+message RefreshAuthorizationScanTaskV1 {}
+
+// RefreshAuthorizationTaskV1 asks Marketplace to renew one authorization's
+// credential before it expires.
+message RefreshAuthorizationTaskV1 {
+  // The authorization to renew.
+  string authorization_id = 1;
+  // The renewal attempt the scan scheduled; zero for the first.
+  int32 attempt = 2;
+  // When the credential expires, in Unix milliseconds; diagnostic only.
+  int64 deadline_unix_ms = 3;
+  // Why the renewal was scheduled; diagnostic only.
+  string reason = 4;
+}
+
+// ReconcileAccessScopeScanTaskV1 asks Marketplace to schedule the observation
+// of every Active authorization whose access scope is stale or was never
+// observed. It runs every hour.
+message ReconcileAccessScopeScanTaskV1 {}
+
+// ObserveAccessScopeTaskV1 asks Marketplace to replace one authorization's
+// access scope with a live observation.
+message ObserveAccessScopeTaskV1 {
+  // The authorization to observe.
+  string authorization_id = 1;
+}

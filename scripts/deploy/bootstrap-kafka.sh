@@ -44,8 +44,6 @@ create_topic() {
 
 for topic in "${TOPICS[@]}"; do
   create_topic "${topic}"
-  create_topic "${topic}.retry"
-  create_topic "${topic}.dlq"
 done
 
 kafka_topics --bootstrap-server "${KAFKA_BOOTSTRAP_SERVER}" --list | sort

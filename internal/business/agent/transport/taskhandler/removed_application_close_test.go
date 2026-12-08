@@ -1,9 +1,7 @@
-package taskprocessor_test
+package taskhandler_test
 
 import (
-	"bytes"
 	"context"
-	"log/slog"
 	"testing"
 
 	componenttask "github.com/go-jimu/components/task"
@@ -14,7 +12,6 @@ import (
 	"github.com/talgent-work/workbench/internal/business/agent/application/command/commandtest"
 	agenttask "github.com/talgent-work/workbench/internal/business/agent/application/task"
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
-	"github.com/talgent-work/workbench/internal/business/agent/transport/taskprocessor"
 )
 
 func closeAttempt(retried int) context.Context {
@@ -24,7 +21,8 @@ func closeAttempt(retried int) context.Context {
 }
 
 // A removed Application's Work that keeps refusing its close is retried up to
-// the ceiling; the attempt that exhausts it logs an error naming the Work.
+// the ceiling: every attempt returns the refusal, and the last one ends the
+// close as a failure the lane logs under the task's ID, which names the Work.
 func TestARemovedApplicationsWorkCloseEndsAtItsCeilingAsAnObservableFailure(t *testing.T) {
 	// The Work's definition never recorded that app-1 was removed, so every
 	// close is refused.
@@ -33,20 +31,17 @@ func TestARemovedApplicationsWorkCloseEndsAtItsCeilingAsAnObservableFailure(t *t
 		Definitions: oneDefinition{},
 		Commands:    application.Commands{CloseWork: command.NewCloseWorkHandler(nil, nil, nil, nil)},
 	}
-	var logs bytes.Buffer
 	recovery := application.NewRecovery(app, nil, &commandtest.ObjectTasks{}, nil, nil, nil, nil, nil)
-	processor := processorFor(t, taskprocessor.RecoveryProcessors(recovery, slog.New(slog.NewJSONHandler(&logs, nil))), agenttask.CloseRemovedApplicationWorkType)
+	recoveryLane, _ := lanes(t, recovery)
 	task, err := agenttask.NewCloseRemovedApplicationWork("work-1", "app-1")
 	require.NoError(t, err)
 	require.Equal(t, "agent:removed-application-work:work-1", task.ID())
 
-	require.ErrorIs(t, processor.Handle(closeAttempt(agenttask.RemovedApplicationCloseRetries-1), task), access.ErrAccessDenied, "a failure before the ceiling is retried")
-	require.NotContains(t, logs.String(), "removed application work close failed")
-
-	require.Error(t, processor.Handle(closeAttempt(agenttask.RemovedApplicationCloseRetries), task))
-	require.Contains(t, logs.String(), `"level":"ERROR","msg":"removed application work close failed"`)
-	require.Contains(t, logs.String(), `"work_id":"work-1"`)
-	require.Contains(t, logs.String(), `"application_id":"app-1"`)
+	for _, retried := range []int{agenttask.RemovedApplicationCloseRetries - 1, agenttask.RemovedApplicationCloseRetries} {
+		err := recoveryLane.Handle(closeAttempt(retried), task)
+		require.ErrorIs(t, err, access.ErrAccessDenied)
+		require.NotErrorIs(t, err, componenttask.ErrPermanent, "the lane's ceiling ends the close")
+	}
 }
 
 // oneWork is work-1, of definition agent-1.

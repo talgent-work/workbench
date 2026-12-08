@@ -12,7 +12,7 @@ import (
 	catalogtask "github.com/talgent-work/workbench/internal/business/marketplace/application/task"
 	"github.com/talgent-work/workbench/internal/business/marketplace/infrastructure"
 	transport "github.com/talgent-work/workbench/internal/business/marketplace/transport/connectrpc"
-	"github.com/talgent-work/workbench/internal/business/marketplace/transport/taskprocessor"
+	"github.com/talgent-work/workbench/internal/business/marketplace/transport/taskhandler"
 	"github.com/talgent-work/workbench/internal/pkg/connectrpc"
 	pkgtaskqueue "github.com/talgent-work/workbench/internal/pkg/taskqueue"
 	"go.uber.org/fx"
@@ -48,7 +48,9 @@ var SynchronizationModule = fx.Module("marketplace.synchronization",
 	fx.Provide(func(config SynchronizationConfig, runs *infrastructure.SynchronizationRuns, synchronizer application.PluginSourcePort, enqueuer componenttask.Enqueuer, logger *slog.Logger) *application.CatalogSynchronization {
 		return application.NewCatalogSynchronization(runs, synchronizer, enqueuer, time.Duration(config.TimeoutSeconds)*time.Second, config.Enabled, logger)
 	}),
-	fx.Provide(fx.Annotate(taskprocessor.NewSynchronizationProcessor, fx.ResultTags(pkgtaskqueue.ProcessorTag(Queue)))),
+	fx.Invoke(func(schemas *componenttask.SchemaRegistry, lane componenttask.Registrar, app *application.CatalogSynchronization) error {
+		return taskhandler.BindSynchronization(schemas, lane, app)
+	}),
 	fx.Provide(fx.Annotate(newSynchronizationPeriodicTasks, fx.ResultTags(pkgtaskqueue.PeriodicTasksTag(Queue)))),
 	fx.Invoke(func(config Config, app *application.CatalogSynchronization, server connectrpc.Server) {
 		// This private service authenticates the platform token itself; it does not
@@ -70,7 +72,7 @@ func newSynchronizationPeriodicTasks(config SynchronizationConfig) ([]componentt
 	if err != nil {
 		return nil, err
 	}
-	task, err := catalogtask.NewSynchronization("")
+	task, err := catalogtask.NewSynchronizeCatalog("")
 	if err != nil {
 		return nil, err
 	}

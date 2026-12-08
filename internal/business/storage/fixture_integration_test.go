@@ -26,6 +26,7 @@ import (
 	"xorm.io/xorm"
 
 	"github.com/talgent-work/contracts/gen/go/storage/private/v1/storageprivatev1connect"
+	storagetaskv1 "github.com/talgent-work/workbench/gen/storage/task/v1"
 	"github.com/talgent-work/workbench/internal/business/storage/application"
 	applicationtask "github.com/talgent-work/workbench/internal/business/storage/application/task"
 	"github.com/talgent-work/workbench/internal/business/storage/domain"
@@ -353,8 +354,10 @@ func (q *fakeQueue) size(kind componenttask.Kind) int {
 // renderings works every queued rendering once.
 func (f *fixture) renderings() {
 	f.t.Helper()
-	f.queue.run(f.t, applicationtask.RenderPreviewType, func(task componenttask.Task) error {
-		render, err := applicationtask.ParseRenderPreview(task.Payload())
+	f.queue.run(f.t, applicationtask.RenderPreview.Kind, func(task componenttask.Task) error {
+		payload := &storagetaskv1.RenderPreviewTaskV1{}
+		require.NoError(f.t, componenttask.DecodeProto(task, payload))
+		render, err := applicationtask.RenderingOf(payload)
 		require.NoError(f.t, err)
 		return f.app.RenderPreview(f.t.Context(), render)
 	}, func(err error) bool { return errors.Is(err, application.ErrConverterBusy) })
@@ -363,8 +366,10 @@ func (f *fixture) renderings() {
 // removals works every queued content removal once.
 func (f *fixture) removals() {
 	f.t.Helper()
-	f.queue.run(f.t, applicationtask.RemoveReclaimedContentType, func(task componenttask.Task) error {
-		removal, err := applicationtask.ParseRemoveReclaimedContent(task.Payload())
+	f.queue.run(f.t, applicationtask.RemoveReclaimedContent.Kind, func(task componenttask.Task) error {
+		payload := &storagetaskv1.RemoveReclaimedContentTaskV1{}
+		require.NoError(f.t, componenttask.DecodeProto(task, payload))
+		removal, err := applicationtask.ContentRemovalOf(payload)
 		require.NoError(f.t, err)
 		return f.app.RemoveReclaimedContent(f.t.Context(), removal)
 	}, func(err error) bool { return errors.Is(err, application.ErrPublicationInProgress) })

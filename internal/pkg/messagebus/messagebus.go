@@ -1,11 +1,14 @@
 // Package messagebus publishes and consumes Integration Messages on Kafka
 // through the go-jimu Kafka adapter. Bounded contexts depend on
-// message.Publisher and message.Handler only; brokers, consumer groups,
-// topics, retries and the consumers' lifecycle stay here.
+// message.Publisher, message.Subscriber and message.Bind only; brokers,
+// consumer groups, topics, the failure policy and the consumers' lifecycle
+// stay here.
 //
-// A process lists PublisherModule when it publishes. A module that consumes
-// builds its own Consumer with NewConsumer, under its own consumer group so
-// that its progress never depends on another module's, and provides it under
+// A process lists PublisherModule when it publishes, and ConsumerModule when
+// it consumes. A module that consumes builds its own Consumer with
+// NewConsumer, under its own consumer group so that its progress never
+// depends on another module's, binding its Message Handlers with message.Bind
+// on the process's shared payload registry, and provides the Consumer under
 // ConsumerTag; pkg.Lifecycle runs every Consumer. A context whose handlers
 // write its database also lists Inbox, so each message applies once.
 package messagebus
@@ -22,17 +25,11 @@ import (
 	jimukafka "github.com/go-jimu/contrib/message/kafka"
 	"github.com/twmb/franz-go/pkg/kgo"
 	"go.uber.org/fx"
-	"google.golang.org/protobuf/proto"
-	"google.golang.org/protobuf/reflect/protoreflect"
-	"google.golang.org/protobuf/reflect/protoregistry"
 )
 
 const (
 	publisherAttempts = 3
 	publisherBackoff  = 100 * time.Millisecond
-	// consumerAttempts is how often a failed message is handled in place,
-	// counting the first, before it is dropped.
-	consumerAttempts = 3
 	// handlerTimeout bounds one message's handlers. The consumer holds a
 	// rebalance until its batch is committed, and the client gives up its
 	// group session after kgo's 60s RebalanceTimeout; a stuck handler gives up
@@ -50,9 +47,9 @@ const (
 	consumerFetchMaxWait = time.Second
 )
 
-// consumerRetryBackoff waits 1s, then 2s, before a failed message is handled
-// again. It sets no jitter, unlike the adapter's default, which would spread
-// each wait anywhere down to zero.
+// consumerRetryBackoff waits 1s, doubling up to a minute, before a failed
+// message is handled again. It sets no jitter, unlike the adapter's default,
+// which would spread each wait anywhere down to zero.
 var consumerRetryBackoff = retry.Exponential(retry.ExponentialConfig{Min: time.Second, Max: time.Minute, Jitter: retry.JitterNone})
 
 // Option locates the Kafka brokers.
@@ -69,6 +66,12 @@ func (o Option) Validate() error {
 	}
 	return errors.New("messagebus: at least one broker is required")
 }
+
+// ConsumerModule provides the process's payload registry, which every
+// consumer resolves payloads with and every message.Bind fills.
+var ConsumerModule = fx.Module("internal.pkg.messagebus.consumers",
+	fx.Provide(message.NewPayloadRegistry),
+)
 
 // PublisherModule provides the process's message.Publisher.
 var PublisherModule = fx.Module("internal.pkg.messagebus.publisher",
@@ -97,26 +100,28 @@ func NewPublisher(option Option, logger *slog.Logger) (message.Publisher, error)
 	}))), nil
 }
 
-// NewConsumer consumes, in group, the topics its handlers listen to and
-// subscribes them. A handler failure is handled again in place, holding up
-// its partition behind it; decode and unhandled failures, a failure marked
-// message.ErrPermanent, and one that used its attempts are dropped and logged
-// at Error. Payloads resolve by their protobuf full name, which is the kind.
-func NewConsumer(option Option, group string, logger *slog.Logger, handlers ...message.Handler) (*Consumer, error) {
+// NewConsumer consumes, in group, the topics of the handlers bind subscribes,
+// resolving payloads with payloads, the registry message.Bind fills. Failures
+// follow failurePolicy: a transient one is handled again in place until it
+// succeeds, and one no retry can change is dropped and logged.
+func NewConsumer(option Option, group string, payloads *message.PayloadRegistry, logger *slog.Logger, bind func(message.Subscriber) error) (*Consumer, error) {
 	if err := option.Validate(); err != nil {
 		return nil, err
 	}
 	if strings.TrimSpace(group) == "" {
 		return nil, errors.New("messagebus: a consumer group is required")
 	}
-	var topics Topics
-	for _, handler := range handlers {
-		topics = append(topics, handler.Listening()...)
+	if payloads == nil || bind == nil {
+		return nil, errors.New("messagebus: a consumer needs the payload registry and its handlers")
+	}
+	handlers := &bound{}
+	if err := bind(handlers); err != nil {
+		return nil, fmt.Errorf("messagebus consumer %s: %w", group, err)
 	}
 	client, err := jimukafka.NewClient(
 		kgo.SeedBrokers(option.Brokers...),
 		kgo.ConsumerGroup(group),
-		kgo.ConsumeTopics(topics.Strings()...),
+		kgo.ConsumeTopics(handlers.topics().Strings()...),
 		kgo.DisableAutoCommit(),
 		kgo.BlockRebalanceOnPoll(),
 		kgo.FetchMaxWait(consumerFetchMaxWait),
@@ -127,9 +132,9 @@ func NewConsumer(option Option, group string, logger *slog.Logger, handlers ...m
 		return nil, fmt.Errorf("messagebus consumer %s: %w", group, err)
 	}
 	runner, err := jimukafka.NewConsumer(client,
-		jimukafka.RetryPolicy(jimukafka.RetryConfig{MaxAttempts: consumerAttempts, OnExhausted: jimukafka.FailureActionDrop}),
+		failurePolicy(logger.With(slog.String("consumer_group", group))),
 		jimukafka.WithRetryBackoff(consumerRetryBackoff),
-		jimukafka.WithPayloadResolver(message.PayloadResolverFunc(protoPayload)),
+		jimukafka.WithPayloadResolver(payloads),
 		jimukafka.WithHandlerTimeout(handlerTimeout),
 		jimukafka.WithLogger(logger),
 		jimukafka.WithCloseClient(true),
@@ -138,13 +143,35 @@ func NewConsumer(option Option, group string, logger *slog.Logger, handlers ...m
 		client.Close()
 		return nil, fmt.Errorf("messagebus consumer %s: %w", group, err)
 	}
-	for _, handler := range handlers {
+	for _, handler := range handlers.handlers {
 		if err := runner.Subscribe(handler); err != nil {
 			runner.Close()
 			return nil, fmt.Errorf("messagebus consumer %s: %w", group, err)
 		}
 	}
-	return newConsumer(group, runner, logger.With(slog.String("consumer_group", group))), nil
+	consumer := newConsumer(group, runner, logger.With(slog.String("consumer_group", group)))
+	consumer.Topics = handlers.topics().Strings()
+	return consumer, nil
+}
+
+// bound keeps the handlers a module binds, so the consumer reads their
+// topics, before it subscribes them to the consumer it builds.
+type bound struct{ handlers []message.Handler }
+
+func (b *bound) Subscribe(handler message.Handler) error {
+	if handler == nil {
+		return errors.New("messagebus: a nil handler")
+	}
+	b.handlers = append(b.handlers, handler)
+	return nil
+}
+
+func (b *bound) topics() Topics {
+	var topics Topics
+	for _, handler := range b.handlers {
+		topics = append(topics, handler.Listening()...)
+	}
+	return topics
 }
 
 // Topics are the kinds of the facts a consumer reads; a kind's topic is the
@@ -164,12 +191,4 @@ func (t Topics) Strings() []string {
 		topics = append(topics, string(kind))
 	}
 	return topics
-}
-
-func protoPayload(kind message.Kind) (proto.Message, error) {
-	typ, err := protoregistry.GlobalTypes.FindMessageByName(protoreflect.FullName(kind))
-	if err != nil {
-		return nil, fmt.Errorf("integration message payload %s: %w", kind, err)
-	}
-	return typ.New().Interface(), nil
 }

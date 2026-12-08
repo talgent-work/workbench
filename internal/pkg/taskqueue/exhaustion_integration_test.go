@@ -45,13 +45,13 @@ func TestATaskThatKeepsFailingEndsAtItsCeilingWithAnErrorLog(t *testing.T) {
 	cfg := Option{RedisAddr: addr, RedisDB: db, WorkerConcurrency: 1, QueueName: DefaultQueueName, RetryDelayMin: Duration(50 * time.Millisecond), RetryDelayMax: Duration(100 * time.Millisecond), taskCheckInterval: testTaskCheckInterval}
 	lc := fxtest.NewLifecycle(t)
 	var attempts atomic.Int32
-	processor := componenttask.NewRawHandler(testTaskType, func(context.Context, componenttask.Task) error {
+	handler := componenttask.NewRawHandler(testTaskType, func(context.Context, componenttask.Task) error {
 		attempts.Add(1)
 		return errors.New("downstream refused")
 	})
 	logs := &lockedBuffer{}
-	enqueuer := NewEnqueuer(cfg, slog.Default())
-	lane, err := NewLane(cfg.QueueName, cfg, slog.New(slog.NewJSONHandler(logs, nil)), []componenttask.Handler{processor}, nil)
+	enqueuer := NewEnqueuer(cfg, slog.Default(), nil)
+	lane, err := servingLane(cfg.QueueName, cfg, slog.New(slog.NewJSONHandler(logs, nil)), handler)
 	if err == nil {
 		lc.Append(fx.StartStopHook(lane.Start, lane.Stop))
 	}

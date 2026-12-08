@@ -11,6 +11,7 @@ import (
 	"github.com/go-jimu/components/lifecycle"
 	"github.com/go-jimu/components/message"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/types/known/timestamppb"
 	"gopkg.in/yaml.v3"
 )
 
@@ -30,16 +31,27 @@ func TestTopicsNameEachKindOnce(t *testing.T) {
 
 // The adapter refuses at construction a client that commits on its own or
 // rebalances while a batch is still being handled, and one without a payload
-// resolver; NewConsumer builds one it accepts and subscribes its handlers.
-func TestNewConsumerSubscribesItsHandlers(t *testing.T) {
+// resolver; NewConsumer builds one it accepts, binding its handlers' payloads
+// into the shared registry.
+func TestNewConsumerBindsItsHandlers(t *testing.T) {
 	discard := slog.New(slog.DiscardHandler)
-	consumer, err := NewConsumer(Option{Brokers: []string{"127.0.0.1:9092"}}, "group-a", discard, listening{"a.v1.Fact"})
+	payloads := message.NewPayloadRegistry()
+	bind := func(s message.Subscriber) error {
+		return message.Bind(payloads, s, func(context.Context, message.Message, *timestamppb.Timestamp) error { return nil })
+	}
+	consumer, err := NewConsumer(Option{Brokers: []string{"127.0.0.1:9092"}}, "group-a", payloads, discard, bind)
 	require.NoError(t, err)
 	require.Equal(t, "group-a", consumer.Group)
+	require.Equal(t, []string{"google.protobuf.Timestamp"}, consumer.Topics)
+	resolved, err := payloads.Resolve(message.KindOf(&timestamppb.Timestamp{}))
+	require.NoError(t, err)
+	require.IsType(t, &timestamppb.Timestamp{}, resolved)
 	require.NoError(t, consumer.Shutdown(context.Background()), "a consumer shut down before it ran never runs")
 
-	_, err = NewConsumer(Option{Brokers: []string{"127.0.0.1:9092"}}, " ", discard, listening{"a.v1.Fact"})
+	_, err = NewConsumer(Option{Brokers: []string{"127.0.0.1:9092"}}, " ", payloads, discard, bind)
 	require.Error(t, err, "a consumer needs its own group")
+	_, err = NewConsumer(Option{Brokers: []string{"127.0.0.1:9092"}}, "group-a", payloads, discard, func(message.Subscriber) error { return errors.New("not bound") })
+	require.ErrorContains(t, err, "not bound")
 }
 
 // A consumer that stops on its own cannot go on: it reports its exit, so the
@@ -77,11 +89,6 @@ func TestConsumerShutdownDrainsGracefully(t *testing.T) {
 	exiter := consumer.Service.(lifecycle.Exiter)
 	require.NoError(t, exiter.ExitErr())
 }
-
-type listening []message.Kind
-
-func (l listening) Listening() []message.Kind                   { return l }
-func (listening) Handle(context.Context, message.Message) error { return nil }
 
 type fakeRunner struct {
 	stop     chan error

@@ -28,7 +28,6 @@ import (
 	"github.com/talgent-work/workbench/internal/business/storage/infrastructure/publication"
 	storageconnect "github.com/talgent-work/workbench/internal/business/storage/transport/connectrpc"
 	storagehttp "github.com/talgent-work/workbench/internal/business/storage/transport/http"
-	"github.com/talgent-work/workbench/internal/business/storage/transport/taskprocessor"
 	"github.com/talgent-work/workbench/internal/pkg/authn"
 	"github.com/talgent-work/workbench/internal/pkg/connectrpc"
 	"github.com/talgent-work/workbench/internal/pkg/database"
@@ -201,12 +200,11 @@ var Module = fx.Module(
 	// Every message Storage publishes leaves through its Outbox.
 	fx.Invoke(publication.Bind),
 	// Each lane's tasks go through that lane's own client.
-	fx.Provide(fx.Annotate(newApplication, fx.ParamTags(``, ``, pkgtaskqueue.EnqueuerTag(PreviewQueue), pkgtaskqueue.EnqueuerTag(MaintenanceQueue)))),
-	fx.Provide(
-		fx.Annotate(newRenderPreviewProcessor, fx.As(new(componenttask.Handler)), fx.ResultTags(pkgtaskqueue.ProcessorTag(PreviewQueue))),
-		fx.Annotate(newMaintenanceProcessors, fx.ResultTags(pkgtaskqueue.ProcessorsTag(MaintenanceQueue))),
-		fx.Annotate(applicationtask.NewLapsePreviewCopies, fx.ResultTags(pkgtaskqueue.PeriodicTaskTag(MaintenanceQueue))),
-		fx.Annotate(applicationtask.NewRepairMappedView, fx.ResultTags(pkgtaskqueue.PeriodicTaskTag(MaintenanceQueue))),
+	fx.Provide(fx.Annotate(newApplication, fx.ParamTags(``, ``, pkgtaskqueue.LaneTag(PreviewQueue), pkgtaskqueue.LaneTag(MaintenanceQueue)))),
+	fx.Provide(fx.Annotate(newMaintenanceTasks, fx.ResultTags(pkgtaskqueue.PeriodicTasksTag(MaintenanceQueue)))),
+	fx.Invoke(
+		fx.Annotate(bindPreviews, fx.ParamTags(pkgtaskqueue.LaneTag(PreviewQueue), pkgtaskqueue.LaneTag(PreviewQueue))),
+		fx.Annotate(bindMaintenance, fx.ParamTags(pkgtaskqueue.LaneTag(MaintenanceQueue), pkgtaskqueue.LaneTag(MaintenanceQueue))),
 	),
 	fx.Invoke(registerHandlers, prepareMappedView),
 )
@@ -232,18 +230,6 @@ func newApplication(config Config, db *jimuxorm.DB, renderings, maintenance comp
 // standing readers' volumes need before anything is mapped.
 func prepareMappedView(lifecycle fx.Lifecycle, app *application.Application) {
 	lifecycle.Append(fx.Hook{OnStart: app.PrepareMappedView})
-}
-
-func newRenderPreviewProcessor(app *application.Application, logger *slog.Logger) *taskprocessor.RenderPreviewProcessor {
-	return taskprocessor.NewRenderPreviewProcessor(app, logger)
-}
-
-func newMaintenanceProcessors(app *application.Application, logger *slog.Logger) []componenttask.Handler {
-	return []componenttask.Handler{
-		taskprocessor.NewRemoveReclaimedContentProcessor(app, logger),
-		taskprocessor.NewLapsePreviewCopiesProcessor(app),
-		taskprocessor.NewRepairMappedViewProcessor(app),
-	}
 }
 
 // Layouts of Storage's file systems: the Directories of each, beside

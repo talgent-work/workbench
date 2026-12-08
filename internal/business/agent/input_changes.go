@@ -5,6 +5,7 @@ import (
 
 	"go.uber.org/fx"
 
+	"github.com/go-jimu/components/message"
 	"github.com/talgent-work/workbench/internal/business/agent/application"
 	"github.com/talgent-work/workbench/internal/business/agent/transport/messagehandler"
 	"github.com/talgent-work/workbench/internal/pkg/messagebus"
@@ -27,6 +28,9 @@ var InputChangeModule = fx.Module("agent.input_changes",
 	fx.Provide(fx.Annotate(newInputChangeConsumer, fx.ResultTags(messagebus.ConsumerTag))),
 )
 
-func newInputChangeConsumer(cfg InputChangeConfig, bus messagebus.Option, recovery *application.Recovery, logger *slog.Logger) (*messagebus.Consumer, error) {
-	return messagebus.NewConsumer(bus, consumerGroup(cfg.ConsumerGroup, defaultInputChangeGroup), logger, messagehandler.NewFileChangedHandler(recovery))
+func newInputChangeConsumer(cfg InputChangeConfig, bus messagebus.Option, payloads *message.PayloadRegistry, recovery *application.Recovery, logger *slog.Logger) (*messagebus.Consumer, error) {
+	changed := messagehandler.NewFileChangedHandler(recovery)
+	return messagebus.NewConsumer(bus, consumerGroup(cfg.ConsumerGroup, defaultInputChangeGroup), payloads, logger, func(s message.Subscriber) error {
+		return message.Bind(payloads, s, changed.Handle)
+	})
 }

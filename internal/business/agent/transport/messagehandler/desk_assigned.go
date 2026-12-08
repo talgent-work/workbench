@@ -4,56 +4,44 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
+	"strings"
 
-	integrationmessage "github.com/go-jimu/components/message"
+	"github.com/go-jimu/components/message"
 
 	computerintegrationv1 "github.com/talgent-work/contracts/gen/go/computer/integration/v1"
-	"github.com/talgent-work/workbench/internal/business/agent/domain"
+	"github.com/talgent-work/workbench/internal/business/agent/application/command"
 )
 
-// DeskAssignments seats a Work's execution once its Desk is seated.
-type DeskAssignments interface {
-	DeskAssigned(ctx context.Context, workID, deskID string, seatedAt time.Time) error
+// DeskSeatings seats a Work's execution once its Desk is seated.
+type DeskSeatings interface {
+	DeskAssigned(ctx context.Context, seated command.DeskSeated) error
 }
 
-// DeskAssignedHandler consumes Computer's Desk Assigned Published Fact.
+// DeskAssignedHandler receives Computer's Desk Assigned.
 type DeskAssignedHandler struct {
-	assignments DeskAssignments
+	seatings DeskSeatings
 }
 
-func NewDeskAssignedHandler(assignments DeskAssignments) *DeskAssignedHandler {
-	return &DeskAssignedHandler{assignments: assignments}
+func NewDeskAssignedHandler(seatings DeskSeatings) *DeskAssignedHandler {
+	return &DeskAssignedHandler{seatings: seatings}
 }
 
-func (h *DeskAssignedHandler) Listening() []integrationmessage.Kind {
-	return []integrationmessage.Kind{integrationmessage.KindOf(&computerintegrationv1.DeskAssignedV1{})}
-}
-
-// concurrentAttempts bounds retries of a seating that lost a concurrent
-// change of its execution, such as its Work's exit request.
-const concurrentAttempts = 3
-
-// Handle seats the execution when Computer seated its Desk. A fact for a Desk
-// no execution holds yet, such as one that overtook the commit of the
-// execution that took it, fails with command.ErrDeskNotHeld and is handled
-// again under the consumer's retry policy; once its attempts run out the
-// execution's reconciliation still finds the seated Desk.
-func (h *DeskAssignedHandler) Handle(ctx context.Context, msg integrationmessage.Message) error {
-	fact, ok := msg.Payload().(*computerintegrationv1.DeskAssignedV1)
-	if !ok || fact == nil {
-		return fmt.Errorf("agent desk assigned: unexpected payload %T", msg.Payload())
+// Handle seats the execution holding the Desk, once per message. A Desk no
+// execution holds even after the use case waited for it fails for good with
+// command.ErrDeskNotHeld: the execution's reconciliation finds a seated Desk
+// this message missed. A message that names no Work or Desk breaks
+// Computer's contract and fails for good too.
+func (h *DeskAssignedHandler) Handle(ctx context.Context, msg message.Message, assigned *computerintegrationv1.DeskAssignedV1) error {
+	if strings.TrimSpace(assigned.GetWorkId()) == "" || strings.TrimSpace(assigned.GetDeskId()) == "" {
+		return fmt.Errorf("%w: agent: Desk Assigned names no Work or Desk", message.ErrPermanent)
 	}
-	var seatedAt time.Time
-	if at := fact.GetOccurredAt(); at != nil {
-		seatedAt = at.AsTime()
+	seated := command.DeskSeated{Reference: msg.ID(), WorkID: assigned.GetWorkId(), DeskID: assigned.GetDeskId()}
+	if at := assigned.GetOccurredAt(); at != nil {
+		seated.SeatedAt = at.AsTime()
 	}
-	var err error
-	for range concurrentAttempts {
-		err = h.assignments.DeskAssigned(ctx, fact.GetWorkId(), fact.GetDeskId(), seatedAt)
-		if !errors.Is(err, domain.ErrConcurrentModification) {
-			break
-		}
+	err := h.seatings.DeskAssigned(ctx, seated)
+	if errors.Is(err, command.ErrDeskNotHeld) {
+		return fmt.Errorf("%w: %w", message.ErrPermanent, err)
 	}
 	return err
 }

@@ -471,7 +471,6 @@ data:
           batch-size: 100
           enabled: true
           proactive-refresh-window: 30m
-          queue-name: scm-maintenance
           refresh-lease-duration: 30s
           request-refresh-skew: 5m
           scan-interval: 5m

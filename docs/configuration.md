@@ -212,8 +212,8 @@ How Agent reaches Computer and Managed Computers.
 | `connections.credential-token` | `${AGENT_CONTROL_TOKEN:}` | Admits callers of Marketplace's private services: Work selection, Provider credentials, synchronization (`marketplace.private.v1.SynchronizationService`) and the operator's Connector withdrawal (`marketplace.private.v1.ConnectorOperationService/WithdrawConnector`), each with `Authorization: Bearer <token>` |
 | `connections.credential-cipher-key` | `${PROVIDER_CREDENTIAL_CIPHER_KEY:}` | Encrypts every Provider credential at rest, at least 32 random bytes; required once a Provider is declared. Base: Secret `provider-credentials` |
 | `connections.github.*` | `${GITHUB_APP_ID:}`, `${GITHUB_APP_SLUG:}`, `${GITHUB_APP_PRIVATE_KEY_PEM:}`, `${GITHUB_WEB_BASE_URL:https://github.com}`, `${GITHUB_API_BASE_URL:https://api.github.com}`, `${GITHUB_API_VERSION:2026-03-10}`, `${GITHUB_WEBHOOK_SECRET:}` | The GitHub App behind the `github` Provider, for repository access (keys `app-id`, `app-slug`, `private-key-pem`, `web-base-url`, `api-base-url`, `api-version`, `webhook-secret`). With `github` declared, it requires the App ID and private key. Base: Secret `github-scm`. |
-| `connections.maintenance.*` | `enabled: true`, `scan-interval: 5m`, `proactive-refresh-window: 30m`, `request-refresh-skew: 5m`, `refresh-lease-duration: 30s`, `batch-size: 100`, `queue-name: scm-maintenance` | Renewing every Provider's credentials before they expire |
-| `marketplace-taskqueue` | queues `marketplace-maintenance` and `scm-maintenance`, concurrency 6 | Synchronization and token maintenance; `queue-names` must include `marketplace-maintenance` |
+| `connections.maintenance.*` | `enabled: true`, `scan-interval: 5m`, `proactive-refresh-window: 30m`, `request-refresh-skew: 5m`, `refresh-lease-duration: 30s`, `batch-size: 100` | Renewing every Provider's credentials before they expire |
+| `marketplace-taskqueue` | queues `marketplace-maintenance` and `scm-maintenance`, concurrency 6 | Synchronization and token maintenance; `queue-names` must include `marketplace-maintenance` and `scm-maintenance` |
 
 ### Trace
 

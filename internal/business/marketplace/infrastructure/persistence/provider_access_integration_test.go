@@ -167,7 +167,7 @@ func newProviderAccessFixture(t *testing.T) *providerAccessFixture {
 		github: github, owner: owner, webhook: webhook,
 		client: marketplacepublicv1connect.NewMarketplaceServiceClient(connect.NewClient(connecthttp.NewTransport(server.Client(), server.URL))),
 		reconcile: func(now time.Time) error {
-			return scopemaintenance.NewReconcileScanProcessor(queries, scheduler, func() time.Time { return now }).Process(ctx)
+			return scopemaintenance.NewReconcileScan(queries, scheduler, func() time.Time { return now }).ScheduleStaleObservations(ctx)
 		},
 	}
 }

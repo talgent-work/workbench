@@ -26,6 +26,7 @@ func TestModuleWiring(t *testing.T) {
 		fx.Provide(fx.Annotate(func() transaction.Transactor { return nil }, fx.ResultTags(`name:"workbench"`))),
 		fx.Provide(fx.Annotate(func() componenttask.Enqueuer { return nil }, fx.ResultTags(`name:"marketplace"`))),
 		fx.Provide(fx.Annotate(func() *componenttask.SchemaRegistry { return nil }, fx.ResultTags(`name:"marketplace"`))),
+		fx.Provide(fx.Annotate(func() componenttask.Registrar { return nil }, fx.ResultTags(`name:"marketplace"`))),
 		fx.Provide(func() message.Publisher { return nil }),
 	)
 	require.NoError(t, err)

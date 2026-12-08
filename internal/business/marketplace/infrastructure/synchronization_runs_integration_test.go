@@ -26,7 +26,7 @@ import (
 	"github.com/talgent-work/workbench/internal/business/marketplace/infrastructure"
 	transport "github.com/talgent-work/workbench/internal/business/marketplace/transport/connectrpc"
 	marketplacehttp "github.com/talgent-work/workbench/internal/business/marketplace/transport/http"
-	"github.com/talgent-work/workbench/internal/business/marketplace/transport/taskprocessor"
+	"github.com/talgent-work/workbench/internal/business/marketplace/transport/taskhandler"
 	runtimequeue "github.com/talgent-work/workbench/internal/pkg/taskqueue"
 	"github.com/talgent-work/workbench/internal/testsupport/connecttest"
 	"github.com/talgent-work/workbench/internal/testsupport/middlewaretest"
@@ -51,7 +51,7 @@ func TestSynchronizationAPIQueueAndPublication(t *testing.T) {
 	// each run, and stops, without waiting out the provider's idle poll.
 	redisAddr, redisDB := middlewaretest.RedisDB(t)
 	cfg := runtimequeue.Option{RedisAddr: redisAddr, RedisDB: redisDB, WorkerConcurrency: 2, QueueName: "marketplace-maintenance"}.WithTaskCheckInterval(10 * time.Millisecond)
-	enqueuer := runtimequeue.NewEnqueuer(cfg, slog.Default())
+	enqueuer := runtimequeue.NewEnqueuer(cfg, slog.Default(), nil)
 	app := application.NewCatalogSynchronization(runs, synchronizer, enqueuer, time.Minute, true, logger)
 	handler := connecttest.Handler(func(s *connect.Server) {
 		marketplaceprivatev1connect.RegisterSynchronizationServiceHandler(s, transport.NewSynchronizationHandler(app, "fixture-platform-token"))
@@ -97,8 +97,9 @@ func TestSynchronizationAPIQueueAndPublication(t *testing.T) {
 		require.Equal(t, first.Run.Id, run.Id)
 		require.False(t, run.Force)
 	}
-	lane, err := runtimequeue.NewLane(cfg.QueueName, cfg, logger, []componenttask.Handler{taskprocessor.NewSynchronizationProcessor(app)}, nil)
+	lane, err := runtimequeue.NewLane(cfg.QueueName, cfg, logger, nil, nil)
 	require.NoError(t, err)
+	require.NoError(t, taskhandler.BindSynchronization(componenttask.NewSchemaRegistry(), lane, app))
 	require.NoError(t, lane.Start(t.Context()))
 	defer func() { require.NoError(t, lane.Stop(context.Background())) }()
 	waitResult := func(id string) *marketplaceprivatev1.SynchronizationRun {
@@ -128,9 +129,11 @@ func TestSynchronizationAPIQueueAndPublication(t *testing.T) {
 	require.True(t, next.Run.Force)
 	waitResult(next.Run.Id)
 	// The periodic trigger uses the same admission and execution command.
-	periodic, err := catalogtask.NewSynchronization("")
+	periodic, err := catalogtask.NewSynchronizeCatalog("")
 	require.NoError(t, err)
-	require.NoError(t, taskprocessor.NewSynchronizationProcessor(app).Handle(t.Context(), periodic))
+	direct := componenttask.NewRouter()
+	require.NoError(t, taskhandler.BindSynchronization(componenttask.NewSchemaRegistry(), direct, app))
+	require.NoError(t, direct.Handle(t.Context(), periodic))
 	latest, err := runs.Latest(t.Context())
 	require.NoError(t, err)
 	require.NotEqual(t, next.Run.Id, latest.ID)

@@ -305,10 +305,8 @@ var Module = fx.Module("domain.account",
 	fx.Provide(newGitHubIdentity, fx.Private),
 	fx.Provide(newApplication, fx.Private),
 	fx.Provide(newHTTPHandler, fx.Private),
-	fx.Provide(
-		fx.Annotate(newMaintenanceProcessors, fx.ResultTags(pkgtaskqueue.ProcessorsTag(MaintenanceQueue))),
-		fx.Annotate(newMaintenanceTasks, fx.ResultTags(pkgtaskqueue.PeriodicTasksTag(MaintenanceQueue))),
-	),
+	fx.Provide(fx.Annotate(newMaintenanceTasks, fx.ResultTags(pkgtaskqueue.PeriodicTasksTag(MaintenanceQueue)))),
+	fx.Invoke(fx.Annotate(bindMaintenance, fx.ParamTags(pkgtaskqueue.LaneTag(MaintenanceQueue), pkgtaskqueue.LaneTag(MaintenanceQueue)))),
 	fx.Invoke(register),
 	fx.Invoke(provisionSigningKey),
 )

@@ -6,6 +6,7 @@ import (
 
 	"go.uber.org/fx"
 
+	"github.com/go-jimu/components/message"
 	"github.com/talgent-work/workbench/internal/business/agent/application"
 	"github.com/talgent-work/workbench/internal/business/agent/transport/messagehandler"
 	"github.com/talgent-work/workbench/internal/pkg/messagebus"
@@ -27,8 +28,11 @@ var CredentialChangeModule = fx.Module("agent.credential_changes",
 	fx.Provide(fx.Annotate(newCredentialChangeConsumer, fx.ResultTags(messagebus.ConsumerTag))),
 )
 
-func newCredentialChangeConsumer(cfg CredentialChangeConfig, bus messagebus.Option, recovery *application.Recovery, logger *slog.Logger) (*messagebus.Consumer, error) {
-	return messagebus.NewConsumer(bus, consumerGroup(cfg.ConsumerGroup, defaultCredentialChangeGroup), logger, messagehandler.NewCredentialChangedHandler(recovery))
+func newCredentialChangeConsumer(cfg CredentialChangeConfig, bus messagebus.Option, payloads *message.PayloadRegistry, recovery *application.Recovery, logger *slog.Logger) (*messagebus.Consumer, error) {
+	changed := messagehandler.NewCredentialChangedHandler(recovery)
+	return messagebus.NewConsumer(bus, consumerGroup(cfg.ConsumerGroup, defaultCredentialChangeGroup), payloads, logger, func(s message.Subscriber) error {
+		return message.Bind(payloads, s, changed.Handle)
+	})
 }
 
 // consumerGroup is the configured consumer group of one of Agent's consumers,

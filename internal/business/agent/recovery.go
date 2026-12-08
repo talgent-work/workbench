@@ -13,7 +13,7 @@ import (
 	"github.com/talgent-work/workbench/internal/business/agent/application/eventhandler"
 	agenttask "github.com/talgent-work/workbench/internal/business/agent/application/task"
 	"github.com/talgent-work/workbench/internal/business/agent/infrastructure/execution"
-	"github.com/talgent-work/workbench/internal/business/agent/transport/taskprocessor"
+	"github.com/talgent-work/workbench/internal/business/agent/transport/taskhandler"
 	pkgkubernetes "github.com/talgent-work/workbench/internal/pkg/kubernetes"
 	pkgtaskqueue "github.com/talgent-work/workbench/internal/pkg/taskqueue"
 	"go.uber.org/fx"
@@ -73,12 +73,25 @@ var RecoveryModule = fx.Module("agent.recovery",
 		// handlers of the Work's events.
 		fx.Annotate(func(r *application.Recovery) *application.Recovery { return r }, fx.As(new(eventhandler.WorkRecovery))),
 		command.NewReconcileExecutionHandler,
-		fx.Annotate(taskprocessor.RecoveryProcessors, fx.ResultTags(pkgtaskqueue.ProcessorsTag(RecoveryQueue))),
-		fx.Annotate(taskprocessor.PreparationProcessors, fx.ResultTags(pkgtaskqueue.ProcessorsTag(PreparationQueue))),
 		fx.Annotate(newRecoverySweep, fx.ResultTags(pkgtaskqueue.PeriodicTaskTag(RecoveryQueue))),
 	),
 	fx.Invoke(wireRecoveryWakes, bindRecoveryHandlers, sweepOnStart),
+	fx.Invoke(
+		fx.Annotate(bindRecoveryTasks, fx.ParamTags(pkgtaskqueue.LaneTag(RecoveryQueue), pkgtaskqueue.LaneTag(RecoveryQueue))),
+		fx.Annotate(bindPreparationTasks, fx.ParamTags(pkgtaskqueue.LaneTag(PreparationQueue), pkgtaskqueue.LaneTag(PreparationQueue))),
+	),
 )
+
+// bindRecoveryTasks binds Agent's recovery handlers to its recovery lane.
+func bindRecoveryTasks(schemas *componenttask.SchemaRegistry, lane componenttask.Registrar, recovery *application.Recovery) error {
+	return taskhandler.BindRecovery(schemas, lane, recovery)
+}
+
+// bindPreparationTasks binds the long step's handler to Agent's preparation
+// lane.
+func bindPreparationTasks(schemas *componenttask.SchemaRegistry, lane componenttask.Registrar, recovery *application.Recovery) error {
+	return taskhandler.BindPreparation(schemas, lane, recovery)
+}
 
 func newRecoverySweep(cfg RecoveryConfig) (componenttask.Periodic, error) {
 	sweepInterval, err := cfg.sweepInterval()
@@ -94,7 +107,7 @@ func newRecoverySweep(cfg RecoveryConfig) (componenttask.Periodic, error) {
 		return componenttask.Periodic{}, err
 	}
 	// Every replica's scheduler fires; uniqueness keeps one sweep per interval.
-	return componenttask.NewPeriodic(string(agenttask.SweepRecoveryType), schedule, task, application.SweepPolicy(sweepInterval)...)
+	return componenttask.NewPeriodic(string(agenttask.SweepRecovery.Kind), schedule, task, application.SweepPolicy(sweepInterval)...)
 }
 
 // sweepOnStart recovers what a stopped process left unfinished without waiting

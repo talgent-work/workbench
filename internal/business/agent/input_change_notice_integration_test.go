@@ -23,7 +23,6 @@ import (
 	agenttask "github.com/talgent-work/workbench/internal/business/agent/application/task"
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
 	"github.com/talgent-work/workbench/internal/business/agent/transport/messagehandler"
-	"github.com/talgent-work/workbench/internal/business/agent/transport/taskprocessor"
 )
 
 // noticeTime is when every file change of these cases was committed.
@@ -31,7 +30,7 @@ var noticeTime = time.Date(2026, 11, 20, 8, 30, 0, 0, time.UTC)
 
 // inputChanges drives Notify changed inputs as the module runs it: Storage's
 // File Change Published Fact enters Agent's subscriber, which queues the
-// notices, and the recovery queue's processor delivers each one.
+// notices, and the recovery queue's handler delivers each one.
 type inputChanges struct {
 	m       *lifecycleModule
 	queued  *queuedTasks
@@ -43,12 +42,7 @@ func newInputChanges(m *lifecycleModule, logger *slog.Logger) *inputChanges {
 	queued := &queuedTasks{}
 	recovery := application.NewRecovery(m.app, queued, &commandtest.ObjectTasks{}, nil, m.app.ExecutionQueries, nil, nil, nil)
 	changes := &inputChanges{m: m, queued: queued, handler: messagehandler.NewFileChangedHandler(recovery)}
-	for _, processor := range taskprocessor.RecoveryProcessors(recovery, logger) {
-		if processor.Kind() == agenttask.DeliverInputChangeNoticeType {
-			changes.deliver = processor
-		}
-	}
-	require.NotNil(m.t, changes.deliver)
+	changes.deliver = recoveryTask(m.t, recovery, agenttask.DeliverInputChangeNotice.Kind)
 	return changes
 }
 
@@ -60,7 +54,7 @@ func (c *inputChanges) publish(eventID string, owner *storageintegrationv1.Owner
 	change.Directory = &storageintegrationv1.Directory{Owner: []*storageintegrationv1.OwnerFact{owner}, Name: "inputs"}
 	fact, err := integrationmessage.New(integrationmessage.KindOf(change), change)
 	require.NoError(c.m.t, err)
-	require.NoError(c.m.t, c.handler.Handle(c.m.ctx, fact))
+	require.NoError(c.m.t, c.handler.Handle(c.m.ctx, fact, change))
 	tasks := c.queued.take()
 	for _, task := range tasks {
 		require.NoError(c.m.t, c.deliver.Handle(c.m.ctx, task))
@@ -140,8 +134,9 @@ func TestOnlyAnUnclosedWorkWithoutAFileHomeIsNotified(t *testing.T) {
 	require.Empty(t, m.port.bufferedFor(homed))
 }
 
-// A notice whose delivery keeps failing is repeated up to its ceiling; the
-// attempt that exhausts it logs an error naming the Work.
+// A notice whose delivery keeps failing fails every attempt up to its
+// ceiling, for the lane to retry it; the lane logs the attempt that exhausts
+// it at Error with the task's ID, which names the Work.
 func TestAnUndeliverableNoticeEndsAsAnObservableFailure(t *testing.T) {
 	m := newLifecycleModule(t)
 	stopped := seedWork(t, m.db, seedDefinition(t, m.db), workSeed{subject: "stopped", state: domain.WorkStopped}).ID
@@ -155,16 +150,17 @@ func TestAnUndeliverableNoticeEndsAsAnObservableFailure(t *testing.T) {
 	change.Directory = &storageintegrationv1.Directory{Owner: []*storageintegrationv1.OwnerFact{workInputs(stopped)}, Name: "inputs"}
 	fact, err := integrationmessage.New(integrationmessage.KindOf(change), change)
 	require.NoError(t, err)
-	require.NoError(t, changes.handler.Handle(m.ctx, fact))
+	require.NoError(t, changes.handler.Handle(m.ctx, fact, change))
 	require.Len(t, changes.queued.tasks, 1)
 	require.Equal(t, agenttask.InputChangeNoticeRetries, changes.queued.retries[0])
 	task := changes.queued.tasks[0]
 
-	require.Error(t, changes.deliver.Handle(noticeAttempt(m.ctx, task, agenttask.InputChangeNoticeRetries-1), task), "a failure before the ceiling is retried")
-	require.NotContains(t, logs.String(), "input change notice failed")
-	require.Error(t, changes.deliver.Handle(noticeAttempt(m.ctx, task, agenttask.InputChangeNoticeRetries), task))
-	require.Contains(t, logs.String(), `"level":"ERROR","msg":"input change notice failed"`)
-	require.Contains(t, logs.String(), `"work_id":"`+stopped+`"`)
+	for _, retried := range []int{agenttask.InputChangeNoticeRetries - 1, agenttask.InputChangeNoticeRetries} {
+		err := changes.deliver.Handle(noticeAttempt(m.ctx, task, retried), task)
+		require.ErrorIs(t, err, m.port.inputError)
+		require.NotErrorIs(t, err, componenttask.ErrPermanent, "each attempt counts toward the ceiling")
+	}
+	require.Contains(t, task.ID(), stopped, "the exhausting attempt's log names the Work by the task's ID")
 }
 
 func noticeAttempt(ctx context.Context, task componenttask.Task, retried int) context.Context {

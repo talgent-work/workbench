@@ -1,4 +1,5 @@
-// Package task defines Storage's internal task contracts.
+// Package task defines Storage's task contracts: each task's kind, lane and
+// construction.
 package task
 
 import (
@@ -6,7 +7,6 @@ import (
 	"time"
 
 	componenttask "github.com/go-jimu/components/task"
-	"google.golang.org/protobuf/proto"
 
 	storagetaskv1 "github.com/talgent-work/workbench/gen/storage/task/v1"
 	"github.com/talgent-work/workbench/internal/business/storage/domain"
@@ -15,10 +15,11 @@ import (
 // Queue is the lane Storage renders Preview Copies on.
 const Queue = "storage-preview"
 
-const RenderPreviewType componenttask.Kind = "storage.preview.render.v1"
+// RenderPreview renders one content to its Preview Copy.
+var RenderPreview = componenttask.Definition{Kind: "storage.preview.render.v1", Queue: Queue}
 
-// RenderPreview names one content to render, as found at one File position.
-type RenderPreview struct {
+// Rendering names one content to render, as found at one File position.
+type Rendering struct {
 	Directory domain.DirectoryID
 	Name      string
 	Digest    string
@@ -39,33 +40,26 @@ const busyRetries = 100
 
 // NewRenderPreview builds the task, keyed by the content digest so a request
 // for content already queued or rendering is absorbed by that task.
-func NewRenderPreview(render RenderPreview) (componenttask.Task, error) {
-	payload, err := proto.Marshal(&storagetaskv1.RenderPreviewTaskV1{
+func NewRenderPreview(render Rendering) (componenttask.Task, error) {
+	return componenttask.NewProto(RenderPreview, &storagetaskv1.RenderPreviewTaskV1{
 		Directory: directoryMessage(render.Directory), Name: render.Name, Digest: render.Digest,
-	})
-	if err != nil {
-		return componenttask.Task{}, err
-	}
-	return componenttask.New(componenttask.Definition{Kind: RenderPreviewType, Queue: Queue}, payload, componenttask.WithID(render.Digest))
+	}, componenttask.WithID(render.Digest))
 }
 
-// ParseRenderPreview reads a queued rendering.
-func ParseRenderPreview(payload []byte) (RenderPreview, error) {
-	message := &storagetaskv1.RenderPreviewTaskV1{}
-	if err := proto.Unmarshal(payload, message); err != nil {
-		return RenderPreview{}, err
-	}
-	directory, err := directoryID(message.GetDirectory())
+// RenderingOf is the rendering a queued task asks for; a payload naming no
+// valid Directory never names one.
+func RenderingOf(payload *storagetaskv1.RenderPreviewTaskV1) (Rendering, error) {
+	directory, err := directoryID(payload.GetDirectory())
 	if err != nil {
-		return RenderPreview{}, err
+		return Rendering{}, err
 	}
-	return RenderPreview{Directory: directory, Name: message.GetName(), Digest: message.GetDigest()}, nil
+	return Rendering{Directory: directory, Name: payload.GetName(), Digest: payload.GetDigest()}, nil
 }
 
 // RequestRendering enqueues the rendering. A busy converter retries it after
 // the queue's retry delay without it counting as a failure; the deadline from
 // now ends every attempt.
-func RequestRendering(ctx context.Context, enqueuer componenttask.Enqueuer, render RenderPreview, policy RenderingPolicy, now time.Time) error {
+func RequestRendering(ctx context.Context, enqueuer componenttask.Enqueuer, render Rendering, policy RenderingPolicy, now time.Time) error {
 	queued, err := NewRenderPreview(render)
 	if err != nil {
 		return err
