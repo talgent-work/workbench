@@ -26,7 +26,7 @@ rolling back, since an earlier `controlplane` never publishes them.
 
 A consumed message whose handling fails for a reason a retry may heal is now handled again until it
 succeeds, holding up its partition, instead of being dropped after three attempts; one that no retry
-can change is dropped at once and logged at Error as `messagebus message dropped`. Alert on that
+can change is dropped at once and logged at Error as `kafka message dropped`. Alert on that
 log, and on a consumer group's lag that keeps growing. The `.retry` and `.dlq` topics
 `scripts/deploy/bootstrap-kafka.sh` created are no longer used; delete them once this release runs.
 

@@ -52,6 +52,18 @@ const (
 // which would spread each wait anywhere down to zero.
 var consumerRetryBackoff = retry.Exponential(retry.ExponentialConfig{Min: time.Second, Max: time.Minute, Jitter: retry.JitterNone})
 
+// consumerFailures decides each failed message of a consumer. A failure a
+// retry may heal, as jimukafka.DefaultRetryable judges it (a handler error,
+// timeout or panic not marked message.ErrPermanent), is handled again in
+// place with no attempt limit, after consumerRetryBackoff: its partition
+// waits, and nothing is lost while a dependency is down. A failure no retry
+// can change (a payload that does not decode, a kind no handler is bound to,
+// or a handler error marked message.ErrPermanent) is dropped at once; the
+// adapter logs the drop at Error with the record's topic, partition and
+// offset, the message's kind and ID once decoded, the stage and the error,
+// never the payload.
+var consumerFailures = jimukafka.RetryPolicy(jimukafka.RetryConfig{UnlimitedAttempts: true, OnExhausted: jimukafka.FailureActionDrop})
+
 // Option locates the Kafka brokers.
 type Option struct {
 	Brokers []string `json:"brokers" toml:"brokers" yaml:"brokers"`
@@ -95,14 +107,14 @@ func NewPublisher(option Option, logger *slog.Logger) (message.Publisher, error)
 	if err != nil {
 		return nil, fmt.Errorf("messagebus publisher: %w", err)
 	}
-	return jimukafka.NewPublisher(client, jimukafka.WithHeaderNames(headerNames), jimukafka.WithPublishRetry(publisherAttempts, retry.BackoffFunc(func(attempt int) time.Duration {
+	return jimukafka.NewPublisher(client, jimukafka.WithPublishRetry(publisherAttempts, retry.BackoffFunc(func(attempt int) time.Duration {
 		return time.Duration(max(attempt, 1)) * publisherBackoff
 	}))), nil
 }
 
 // NewConsumer consumes, in group, the topics of the handlers bind subscribes,
 // resolving payloads with payloads, the registry message.Bind fills. Failures
-// follow failurePolicy: a transient one is handled again in place until it
+// follow consumerFailures: a transient one is handled again in place until it
 // succeeds, and one no retry can change is dropped and logged.
 func NewConsumer(option Option, group string, payloads *message.PayloadRegistry, logger *slog.Logger, bind func(message.Subscriber) error) (*Consumer, error) {
 	if err := option.Validate(); err != nil {
@@ -132,10 +144,9 @@ func NewConsumer(option Option, group string, payloads *message.PayloadRegistry,
 		return nil, fmt.Errorf("messagebus consumer %s: %w", group, err)
 	}
 	runner, err := jimukafka.NewConsumer(client,
-		failurePolicy(logger.With(slog.String("consumer_group", group))),
+		consumerFailures,
 		jimukafka.WithRetryBackoff(consumerRetryBackoff),
 		jimukafka.WithPayloadResolver(payloads),
-		jimukafka.WithHeaderNames(headerNames),
 		jimukafka.WithHandlerTimeout(handlerTimeout),
 		jimukafka.WithLogger(logger),
 		jimukafka.WithCloseClient(true),
