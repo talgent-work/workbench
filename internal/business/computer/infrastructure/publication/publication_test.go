@@ -53,6 +53,7 @@ func TestDeskSeatedIsPublishedAsDeskAssigned(t *testing.T) {
 	seated := only[domain.DeskSeated](t, waiting.Events.Drain())
 
 	msg := relay.Publish(t, publication.DeskAssigned, seated)
+	relay.PublishTwice(t, publication.DeskAssigned, seated)
 
 	require.Equal(t, waiting.WorkID, msg.Key())
 	require.Equal(t, seatedAt, msg.OccurredAt())
@@ -78,6 +79,7 @@ func TestPresenceChangesArePublishedKeyedByTheComputer(t *testing.T) {
 	unreachable := only[domain.ComputerBecameUnreachable](t, computer.Events.Drain())
 
 	msg := relay.Publish(t, publication.ComputerBecameReachable, reachable)
+	relay.PublishTwice(t, publication.ComputerBecameReachable, reachable)
 	require.Equal(t, computer.ID, msg.Key())
 	require.Equal(t, regained, msg.OccurredAt())
 	back, ok := msg.Payload().(*computerintegrationv1.ComputerBecameReachableV1)
@@ -87,6 +89,7 @@ func TestPresenceChangesArePublishedKeyedByTheComputer(t *testing.T) {
 	require.Equal(t, regained, back.GetOccurredAt().AsTime())
 
 	msg = relay.Publish(t, publication.ComputerBecameUnreachable, unreachable)
+	relay.PublishTwice(t, publication.ComputerBecameUnreachable, unreachable)
 	require.Equal(t, computer.ID, msg.Key())
 	away, ok := msg.Payload().(*computerintegrationv1.ComputerBecameUnreachableV1)
 	require.True(t, ok)
@@ -106,6 +109,7 @@ func TestComputerRemovedIsPublishedKeyedByTheComputer(t *testing.T) {
 	removed := only[domain.ComputerRemoved](t, computer.Events.Drain())
 
 	msg := relay.Publish(t, publication.ComputerRemoved, removed)
+	relay.PublishTwice(t, publication.ComputerRemoved, removed)
 
 	require.Equal(t, computer.ID, msg.Key())
 	payload, ok := msg.Payload().(*computerintegrationv1.ComputerRemovedV1)

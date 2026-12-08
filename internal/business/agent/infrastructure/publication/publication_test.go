@@ -26,6 +26,7 @@ func TestASettlementIsPublishedAsPlatformInputSettled(t *testing.T) {
 		require.NoError(t, err)
 
 		msg := relay.Publish(t, publication.PlatformInputSettled, settled)
+		relay.PublishTwice(t, publication.PlatformInputSettled, settled)
 
 		require.Equal(t, "work-1", msg.Key())
 		require.Equal(t, at, msg.OccurredAt())

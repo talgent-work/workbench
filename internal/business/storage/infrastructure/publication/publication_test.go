@@ -26,6 +26,7 @@ func TestFileChangedIsPublishedFromTheChange(t *testing.T) {
 	changed := domain.RecordFileChanged(directory, "b.md", "a.md", domain.FileRenamed, writer, at)
 
 	msg := relay.Publish(t, publication.FileChanged, changed)
+	relay.PublishTwice(t, publication.FileChanged, changed)
 
 	require.Equal(t, `subject=case%3A1/inputs`, msg.Key(), "keyed by the Directory, as its tasks are")
 	require.Equal(t, directory.Key(), msg.Key())

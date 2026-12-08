@@ -14,6 +14,8 @@ import (
 	"github.com/go-jimu/components/event/outbox"
 	"github.com/go-jimu/components/event/outbox/outboxtest"
 	"github.com/go-jimu/components/message"
+	"github.com/go-jimu/components/message/inbox"
+	"github.com/go-jimu/components/message/inbox/inboxtest"
 	"github.com/go-jimu/components/transaction"
 	"github.com/go-jimu/components/transaction/transactiontest"
 	"github.com/stretchr/testify/require"
@@ -97,4 +99,29 @@ func (c committing) DispatchAll(ctx context.Context, events []event.Event) error
 	return c.relay.Manager.Within(ctx, func(ctx context.Context) error {
 		return c.relay.Outbox.DispatchAll(ctx, events)
 	})
+}
+
+// PublishTwice commits event e twice, each dispatch in a transaction of its
+// own as a sweep that re-asserts a fact does, and checks the two messages
+// the Relay published under the binding named binding carry the same ID, so
+// a consumer's Inbox applies the fact once.
+func (r *Relay) PublishTwice(t testing.TB, binding string, e event.Event) {
+	t.Helper()
+	first := r.Publish(t, binding, e)
+	second := r.Publish(t, binding, e)
+	require.Equal(t, first.ID(), second.ID(), "the same fact is the same message")
+
+	manager, err := transaction.NewManager(&transactiontest.Driver{})
+	require.NoError(t, err)
+	ib, err := inbox.New(&inboxtest.Store{Manager: manager}, manager)
+	require.NoError(t, err)
+	applied := 0
+	for _, msg := range []message.Message{first, second} {
+		_, err := ib.Within(context.Background(), "consumer", msg.ID(), func(context.Context) error {
+			applied++
+			return nil
+		})
+		require.NoError(t, err)
+	}
+	require.Equal(t, 1, applied, "the Inbox applies the fact once")
 }

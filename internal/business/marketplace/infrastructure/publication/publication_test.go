@@ -69,6 +69,7 @@ func TestEveryCredentialChangeIsPublishedFromTheAuthorization(t *testing.T) {
 	for _, auth := range []*domain.ProviderAuthorization{renewed, reconnect, reauthorized, revoked} {
 		changed := recorded(t, auth)
 		msg := relay.Publish(t, publication.CredentialChanged, changed)
+		relay.PublishTwice(t, publication.CredentialChanged, changed)
 
 		require.Equal(t, auth.ID, msg.Key(), "one authorization's changes stay in order")
 		require.Equal(t, changed.OccurredAt, msg.OccurredAt())

@@ -1,9 +1,11 @@
 // Package publication is every Integration Message Computer publishes: each
 // is bound to Computer's Outbox under a stable name, so its Relay publishes
-// the message until the broker accepts it, with the event's Delivery key as
-// the message ID. A translation is a plain function of the event: the
-// payload's event_id is the event's EventID and its times are the event's,
-// so every retry publishes the same message.
+// the message until the broker accepts it. A translation is a plain function
+// of the event: the event's EventID is the fact it publishes
+// (publish.Outgoing.FactID), from which the message ID is derived, and the
+// payload's event_id, and its times are the event's, so every retry, and
+// every dispatch of the same fact, publishes the same message, which a
+// consumer's Inbox applies once.
 package publication
 
 import (
@@ -42,6 +44,7 @@ func Bind(ob *outbox.Outbox, pub message.Publisher) error {
 // waited for it.
 func TranslateDeskSeated(seated domain.DeskSeated) publish.Outgoing {
 	return publish.Outgoing{
+		FactID: seated.EventID,
 		Payload: &computerintegrationv1.DeskAssignedV1{
 			EventId: seated.EventID, OccurredAt: timestamppb.New(seated.OccurredAt),
 			ComputerId: seated.ComputerID, DeskId: seated.DeskID, WorkId: seated.WorkID,
@@ -55,6 +58,7 @@ func TranslateDeskSeated(seated domain.DeskSeated) publish.Outgoing {
 // Became Reachable, keyed by the Computer.
 func TranslateComputerBecameReachable(reachable domain.ComputerBecameReachable) publish.Outgoing {
 	return publish.Outgoing{
+		FactID: reachable.EventID,
 		Payload: &computerintegrationv1.ComputerBecameReachableV1{
 			EventId: reachable.EventID, OccurredAt: timestamppb.New(reachable.OccurredAt), ComputerId: reachable.ComputerID,
 		},
@@ -68,6 +72,7 @@ func TranslateComputerBecameReachable(reachable domain.ComputerBecameReachable) 
 // lost.
 func TranslateComputerBecameUnreachable(unreachable domain.ComputerBecameUnreachable) publish.Outgoing {
 	return publish.Outgoing{
+		FactID: unreachable.EventID,
 		Payload: &computerintegrationv1.ComputerBecameUnreachableV1{
 			EventId: unreachable.EventID, OccurredAt: timestamppb.New(unreachable.OccurredAt),
 			ComputerId: unreachable.ComputerID, Since: timestamppb.New(unreachable.Since),
@@ -81,6 +86,7 @@ func TranslateComputerBecameUnreachable(unreachable domain.ComputerBecameUnreach
 // the Computer.
 func TranslateComputerRemoved(removed domain.ComputerRemoved) publish.Outgoing {
 	return publish.Outgoing{
+		FactID: removed.EventID,
 		Payload: &computerintegrationv1.ComputerRemovedV1{
 			EventId: removed.EventID, OccurredAt: timestamppb.New(removed.OccurredAt), ComputerId: removed.ComputerID,
 		},

@@ -23,6 +23,7 @@ func TestApplicationRemovedIsPublishedFromTheRemoval(t *testing.T) {
 	removed := application.Events.Drain()[0].(domain.ApplicationRemovedEvent)
 
 	msg := relay.Publish(t, publication.ApplicationRemoved, removed)
+	relay.PublishTwice(t, publication.ApplicationRemoved, removed)
 
 	id := string(application.ID)
 	require.Equal(t, id, msg.Key())
