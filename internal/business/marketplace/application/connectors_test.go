@@ -295,3 +295,31 @@ func TestUnnamedPublishersNeverBlockTheCatalogOrSelection(t *testing.T) {
 	index := slices.IndexFunc(selection.Catalog, func(c SelectableConnector) bool { return c.Name == "docs" })
 	require.Equal(t, "Unknown", selection.Catalog[index].Publisher)
 }
+
+// failingDeletes refuses every removal of an installation.
+type failingDeletes struct{ installedConnectors }
+
+var errDeleteRefused = errors.New("delete refused")
+
+func (failingDeletes) Delete(context.Context, *domain.InstalledConnector) error {
+	return errDeleteRefused
+}
+
+// Remove deleted Connector's installation reconciles the stored
+// installation: it removes one that exists, finds nothing to do the next
+// time, and returns a failure for its handler to run again.
+func TestADeletedConnectorsInstallationIsReconciled(t *testing.T) {
+	app, store := connectorApplication(t)
+	id := store.idOf("github")
+	_, err := app.InstallConnector(t.Context(), "user", id)
+	require.NoError(t, err)
+	deleted := domain.PrivateConnectorDeleted{ConnectorID: id, OwnerID: "user"}
+
+	failing := NewApplication(nil, nil, mcpCatalog(nil), store, NewPersonalConnections(ConnectionDependencies{}), ConnectorDependencies{Catalog: store, Installed: failingDeletes{installedConnectors{store}}, CatalogQueries: store, InstalledQueries: store})
+	require.ErrorIs(t, failing.RemoveDeletedConnectorInstallation(t.Context(), deleted), errDeleteRefused)
+	require.Contains(t, store.installed, "user/"+id, "a failed removal leaves the installation for the next run")
+
+	require.NoError(t, app.RemoveDeletedConnectorInstallation(t.Context(), deleted))
+	require.NotContains(t, store.installed, "user/"+id)
+	require.NoError(t, app.RemoveDeletedConnectorInstallation(t.Context(), deleted), "an installation already removed is done")
+}

@@ -87,6 +87,7 @@ var Module = fx.Module("domain.marketplace",
 	// every message Marketplace publishes leaves through it.
 	eventbus.Outbox(Context),
 	fx.Invoke(publication.Bind),
+	fx.Invoke(bindEventHandlers),
 	ConnectionsModule,
 	SynchronizationModule,
 	pkgtaskqueue.Bind(Queue),

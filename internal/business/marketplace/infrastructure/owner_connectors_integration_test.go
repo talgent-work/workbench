@@ -4,7 +4,9 @@ package infrastructure_test
 
 import (
 	"context"
+	"slices"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
@@ -149,8 +151,9 @@ func TestConnectorNamesAndProviderTargets(t *testing.T) {
 	require.Equal(t, "stdio", browser.Connector.Transport)
 }
 
-// Deleting a Private Connector removes its owner's installation; the
-// platform operator withdraws any Published Connector through the private API.
+// Deleting a Private Connector removes its owner's installation once the
+// deletion committed; the platform operator withdraws any Published
+// Connector through the private API.
 func TestDeletionPolicyAndOperatorWithdrawal(t *testing.T) {
 	_, _, app, client, server := setup(t)
 	ctx := t.Context()
@@ -160,9 +163,11 @@ func TestDeletionPolicyAndOperatorWithdrawal(t *testing.T) {
 	require.NoError(t, err)
 	_, err = client.DeleteConnector(as(ctx, alice), &marketplacepublicv1.DeleteConnectorRequest{ConnectorId: docs.ConnectorId, Version: installed.Connector.ConnectorVersion})
 	require.NoError(t, err)
-	mine, err := client.ListInstalledConnectors(as(ctx, alice), &marketplacepublicv1.ListInstalledConnectorsRequest{})
-	require.NoError(t, err)
-	require.NotContains(t, connectorStatuses(mine.Connectors), "docs=enabled", "the owner's installation goes with the Connector")
+	require.Eventually(t, func() bool {
+		mine, err := client.ListInstalledConnectors(as(ctx, alice), &marketplacepublicv1.ListInstalledConnectorsRequest{})
+		require.NoError(t, err)
+		return !slices.Contains(connectorStatuses(mine.Connectors), "docs=enabled")
+	}, 10*time.Second, 20*time.Millisecond, "the owner's installation goes with the Connector")
 	again := addDocs(t, client, as(ctx, alice), "docs")
 	require.NotEqual(t, docs.ConnectorId, again.ConnectorId, "a deleted name is free again")
 

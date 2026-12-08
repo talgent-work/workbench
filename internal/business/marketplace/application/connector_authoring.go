@@ -3,7 +3,6 @@ package application
 import (
 	"context"
 	"errors"
-	"log/slog"
 	"strings"
 	"time"
 
@@ -123,8 +122,8 @@ func (a *Application) WithdrawConnectorAsOperator(ctx context.Context, id string
 
 // DeleteConnector ends an owned Private Connector's existence and dispatches
 // its events in one transaction, so the deletion commits with their records;
-// the Policy Remove deleted Connector's installation follows in process once
-// it committed.
+// the Policy Remove deleted Connector's installation runs from that record
+// after the commit (RemoveDeletedConnectorInstallation).
 func (a *Application) DeleteConnector(ctx context.Context, command ConnectorCommand) error {
 	connector, err := a.ownedConnector(ctx, command)
 	if err != nil {
@@ -134,39 +133,29 @@ func (a *Application) DeleteConnector(ctx context.Context, command ConnectorComm
 		return err
 	}
 	events := connector.Events()
-	err = a.transactions.Within(ctx, func(ctx context.Context) error {
+	return a.transactions.Within(ctx, func(ctx context.Context) error {
 		if err := a.connectors.Delete(ctx, connector); err != nil {
 			return err
 		}
 		return a.events.DispatchAll(ctx, events)
 	})
+}
+
+// RemoveDeletedConnectorInstallation realizes the Policy Remove deleted
+// Connector's installation: the deleting owner's installation of the
+// Connector is uninstalled and removed. It reconciles what is stored now, so
+// an installation already gone is done, and running it again changes
+// nothing; a failure is returned, for the Outbox to run it again.
+func (a *Application) RemoveDeletedConnectorInstallation(ctx context.Context, deleted domain.PrivateConnectorDeleted) error {
+	installation, err := a.installedConnectors.Get(ctx, deleted.OwnerID, deleted.ConnectorID)
+	if errors.Is(err, domain.ErrConnectorInstallationNotFound) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
-	for _, event := range events {
-		if deleted, ok := event.(domain.PrivateConnectorDeleted); ok {
-			a.removeDeletedConnectorInstallation(ctx, deleted)
-		}
-	}
-	return nil
-}
-
-// removeDeletedConnectorInstallation realizes the Policy Remove deleted
-// Connector's installation. If it cannot complete, the installation names a
-// Connector that no longer exists, which no new Work selects, so the failure
-// is only reported.
-func (a *Application) removeDeletedConnectorInstallation(ctx context.Context, deleted domain.PrivateConnectorDeleted) {
-	installation, err := a.installedConnectors.Get(ctx, deleted.OwnerID, deleted.ConnectorID)
-	if errors.Is(err, domain.ErrConnectorInstallationNotFound) {
-		return
-	}
-	if err == nil {
-		installation.Uninstall()
-		err = a.installedConnectors.Delete(ctx, installation)
-	}
-	if err != nil {
-		a.logger.WarnContext(ctx, "removing a deleted Connector's installation failed", slog.String("connector_id", deleted.ConnectorID), slog.Any("error", err))
-	}
+	installation.Uninstall()
+	return a.installedConnectors.Delete(ctx, installation)
 }
 
 // GetConnectorIcon reads the icon of a Connector the owner may see.
