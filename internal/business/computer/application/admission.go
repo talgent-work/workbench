@@ -44,7 +44,9 @@ var ErrDeskLeft = errors.New("computer: the run's desk already left")
 
 // AdmitRun answers one run. Admission, the Desk it opens and their events
 // commit together, so two runs never claim the same room; repeating a Desk
-// identity returns that Desk's current answer.
+// identity returns that Desk's current answer. A Cloud Capacity raised at
+// admission seats the waiting Desks it makes room for in the same commit,
+// as leaving a Desk does.
 func (a *Application) AdmitRun(ctx context.Context, request AdmitRun) (Admission, error) {
 	if answer, found, err := a.existingAnswer(ctx, request); found || err != nil {
 		return answer, err
@@ -68,9 +70,10 @@ func (a *Application) AdmitRun(ctx context.Context, request AdmitRun) (Admission
 			if err != nil {
 				return err
 			}
+			now := a.now()
 			desk, rejection, err := computer.AdmitRun(domain.RunAdmission{
 				DeskID: request.DeskID, WorkID: request.WorkID, WorkOwnerID: request.WorkOwnerID, StarterID: request.StarterID, Sandbox: request.Sandbox,
-				Demand: computer.RunDemand(a.cloud.RunDemand), CloudCapacity: cloudCapacity, MinimumVersion: a.minimum, Now: a.now(),
+				Demand: computer.RunDemand(a.cloud.RunDemand), CloudCapacity: cloudCapacity, MinimumVersion: a.minimum, Now: now,
 			})
 			if err != nil {
 				return err
@@ -86,7 +89,12 @@ func (a *Application) AdmitRun(ctx context.Context, request AdmitRun) (Admission
 			if err := a.computers.Save(ctx, computer); err != nil {
 				return err
 			}
-			return a.events.DispatchAll(ctx, recorded([]*domain.Computer{computer}, []*domain.Desk{desk}))
+			assigned := computer.Events.Drain()
+			seated, err := a.seatAssigned(ctx, assigned, now)
+			if err != nil {
+				return err
+			}
+			return a.events.DispatchAll(ctx, append(append(assigned, seated...), recorded(nil, []*domain.Desk{desk})...))
 		})
 	})
 	if errors.Is(err, domain.ErrDeskTaken) {

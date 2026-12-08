@@ -167,6 +167,31 @@ func TestCloudAdmitsWithinItsClusterQuota(t *testing.T) {
 	require.Equal(t, oneRun, m.computers[cloudID].Capacity, "the lower Capacity applies once the room fits")
 }
 
+// A queuing Cloud whose raised quota makes room for its waiting Desks at the
+// next admission seats them in that commit: each records DeskSeated, as
+// when a Desk leaves, so its run learns of its room.
+func TestARaisedCloudQuotaSeatsTheWaitingDesksAtAdmission(t *testing.T) {
+	m := &memory{computers: map[string]domain.Computer{}, desks: map[string]domain.Desk{}}
+	queuing, err := domain.NewCloud(cloudID, "Cloud", oneRun, domain.AdmissionQueue)
+	require.NoError(t, err)
+	m.computers[cloudID] = *queuing
+	q, events := &quota{room: oneRun}, &dispatched{}
+	app := application.NewApplication(application.Dependencies{Computers: m, Desks: desks{m}, Transactions: inline{}, CloudCapacity: q, Events: events,
+		Cloud: application.Cloud{ID: cloudID, Name: "Cloud", RunDemand: oneRun}, Now: time.Now})
+	_, admission := admit(t, app)
+	require.Equal(t, application.AnswerSeated, admission.Answer)
+	waiting, admission := admit(t, app)
+	require.Equal(t, application.AnswerWaiting, admission.Answer)
+
+	q.room = domain.Room{MilliCPU: 2000, MemoryBytes: 2 << 30, Desks: 2}
+	_, admission = admit(t, app)
+	require.Equal(t, application.AnswerWaiting, admission.Answer, "the raised quota holds the seated run and the one it seats")
+	require.Equal(t, domain.DeskStateOccupied, m.desks[waiting].State)
+	seatings := dispatchedOf[domain.DeskSeated](events)
+	require.Len(t, seatings, 1)
+	require.Equal(t, waiting, seatings[0].DeskID)
+}
+
 // Each answer names what the admitting Computer is, a repeated one too.
 func TestRepeatedAdmissionOfADeskReturnsItsAnswer(t *testing.T) {
 	app, m, _ := newApp(t, oneRun)
