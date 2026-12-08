@@ -15,15 +15,16 @@ require (
 	github.com/alicebob/miniredis/v2 v2.37.0
 	github.com/coder/websocket v1.8.14
 	github.com/gabriel-vasile/mimetype v1.4.13
-	github.com/go-jimu/components v1.0.4
-	github.com/go-jimu/contrib/event/outbox/xorm v1.0.1
+	github.com/go-jimu/components v1.0.6
+	github.com/go-jimu/contrib/event/outbox/xorm v1.0.2
 	github.com/go-jimu/contrib/message/inbox/xorm v1.0.1
-	github.com/go-jimu/contrib/message/kafka v1.0.0
+	github.com/go-jimu/contrib/message/kafka v1.0.3
 	github.com/go-jimu/contrib/task/asynq v1.0.0
 	github.com/go-jimu/contrib/transaction/xorm v1.0.0
 	github.com/go-playground/validator/v10 v10.30.3
 	github.com/go-sql-driver/mysql v1.11.0
 	github.com/gofrs/flock v0.13.0
+	github.com/gogo/protobuf v1.3.2
 	github.com/google/uuid v1.6.0
 	github.com/hibiken/asynq v0.26.0
 	github.com/lestrrat-go/jwx/v3 v3.0.12
@@ -91,7 +92,6 @@ require (
 	github.com/go-playground/locales v0.14.1 // indirect
 	github.com/go-playground/universal-translator v0.18.1 // indirect
 	github.com/goccy/go-json v0.10.5 // indirect
-	github.com/gogo/protobuf v1.3.2 // indirect
 	github.com/golang/snappy v0.0.4 // indirect
 	github.com/google/gnostic-models v0.7.0 // indirect
 	github.com/google/go-cmp v0.7.0 // indirect
