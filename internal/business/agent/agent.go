@@ -2,7 +2,6 @@
 package agent
 
 import (
-	"context"
 	"log/slog"
 	"net/http"
 	"time"
@@ -12,6 +11,7 @@ import (
 	"github.com/go-jimu/components/event/inmem"
 	"github.com/talgent-work/workbench/internal/pkg/connectrpc"
 	"github.com/talgent-work/workbench/internal/pkg/eventbus"
+	"github.com/talgent-work/workbench/internal/pkg/messagebus"
 
 	"github.com/talgent-work/contracts/gen/go/agent/private/v1/agentprivatev1connect"
 	"github.com/talgent-work/contracts/gen/go/agent/public/v1/agentpublicv1connect"
@@ -55,6 +55,10 @@ func newComputerClient(httpClient *http.Client, config ComputerConfig, logger *s
 // Agent Account Command.
 type AccountConfig = agentaccount.Config
 
+// Context names Agent's records in its database: its Outbox and Inbox
+// records live in agent_outbox_records and agent_inbox_records.
+const Context = "agent"
+
 // RPCConfig separates control callers from execution-observation senders.
 type RPCConfig struct {
 	ControlToken  string `json:"control-token" toml:"control-token" yaml:"control-token"`
@@ -64,16 +68,17 @@ type RPCConfig struct {
 var Module = fx.Module("domain.agent",
 	pluginCatalogModule,
 	database.Bind("execution"),
-	// First of the module's hooks, so it starts first and stops last: the
-	// dispatcher accepts Agent's Domain Events before anything that raises
-	// them starts, and drains after it all stopped.
-	fx.Invoke(registerDomainEventLifecycle),
+	// pkg.Lifecycle starts the dispatcher and the Relay before anything that
+	// raises Agent's Domain Events, and drains them after it all stopped.
+	eventbus.BestEffort(Context),
+	eventbus.Outbox(Context),
+	// Agent's Message Handlers apply each message once in its Inbox.
+	messagebus.Inbox(Context),
 	fx.Invoke(fx.Annotate(RegisterRPCHandlers, fx.ParamTags(``, ``, ``, `optional:"true"`))),
 	fx.Invoke(RegisterStandaloneWorkHandlers),
 	fx.Provide(fx.Annotate(agentaccount.NewClient, fx.As(new(command.AccountPort)))),
 	fx.Provide(standalonework.New, fx.Private),
 	fx.Provide(newLiveStreamPublisher, newWorkStateUpdates),
-	fx.Provide(eventbus.NewDispatcher, fx.Private),
 	fx.Provide(func(d *inmem.Dispatcher) domainevent.Dispatcher { return d }, fx.Private),
 	fx.Provide(eventhandler.NewWorkAccessWithdrawals),
 	fx.Provide(eventhandler.NewWorkClosures),
@@ -215,14 +220,4 @@ func subscribeEventHandlers(in eventSubscriptions) error {
 		}
 	}
 	return nil
-}
-
-func registerDomainEventLifecycle(lc fx.Lifecycle, d *inmem.Dispatcher, logger *slog.Logger) {
-	lc.Append(fx.Hook{OnStart: d.Start, OnStop: func(ctx context.Context) error {
-		if err := d.Shutdown(ctx); err != nil {
-			logger.WarnContext(ctx, "domain event dispatcher shutdown failed", slog.Any("error", err))
-			return err
-		}
-		return nil
-	}})
 }

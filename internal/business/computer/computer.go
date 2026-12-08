@@ -35,6 +35,7 @@ import (
 	"github.com/talgent-work/workbench/internal/pkg/authn"
 	"github.com/talgent-work/workbench/internal/pkg/connectrpc"
 	"github.com/talgent-work/workbench/internal/pkg/database"
+	"github.com/talgent-work/workbench/internal/pkg/eventbus"
 )
 
 // Database is the Workbench core's MySQL engine, holding Computers and Desks.
@@ -104,8 +105,13 @@ func quantities(raw map[string]string, what string) (corev1.ResourceList, error)
 	return list, nil
 }
 
+// Context names Computer's records in the Workbench database: its Outbox
+// records live in computer_outbox_records.
+const Context = "computer"
+
 var Module = fx.Module("domain.computer",
 	database.Bind(Database),
+	eventbus.Outbox(Context),
 	fx.Provide(
 		fx.Private,
 		func() func() time.Time { return time.Now },

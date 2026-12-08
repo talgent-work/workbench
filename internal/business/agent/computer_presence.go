@@ -31,6 +31,6 @@ var ComputerPresenceModule = fx.Module("agent.computer_presence",
 	fx.Provide(fx.Annotate(newComputerPresenceConsumer, fx.ResultTags(messagebus.ConsumerTag))),
 )
 
-func newComputerPresenceConsumer(cfg ComputerPresenceConfig, bus messagebus.Option, shutdowner fx.Shutdowner, reach *command.ComputerReachHandler, reconnection *command.ComputerReconnectionHandler, logger *slog.Logger) (*messagebus.Consumer, error) {
-	return messagebus.NewConsumer(bus, consumerGroup(cfg.ConsumerGroup, defaultComputerPresenceGroup), shutdowner, logger, messagehandler.NewComputerPresenceHandler(reach, reconnection))
+func newComputerPresenceConsumer(cfg ComputerPresenceConfig, bus messagebus.Option, reach *command.ComputerReachHandler, reconnection *command.ComputerReconnectionHandler, logger *slog.Logger) (*messagebus.Consumer, error) {
+	return messagebus.NewConsumer(bus, consumerGroup(cfg.ConsumerGroup, defaultComputerPresenceGroup), logger, messagehandler.NewComputerPresenceHandler(reach, reconnection))
 }

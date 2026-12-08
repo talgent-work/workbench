@@ -28,6 +28,6 @@ var ApplicationRemovalModule = fx.Module("agent.application_removal",
 	fx.Provide(fx.Annotate(newApplicationRemovalConsumer, fx.ResultTags(messagebus.ConsumerTag))),
 )
 
-func newApplicationRemovalConsumer(cfg ApplicationRemovalConfig, bus messagebus.Option, shutdowner fx.Shutdowner, recovery *application.Recovery, logger *slog.Logger) (*messagebus.Consumer, error) {
-	return messagebus.NewConsumer(bus, consumerGroup(cfg.ConsumerGroup, defaultApplicationRemovalGroup), shutdowner, logger, messagehandler.NewApplicationRemovalHandler(recovery))
+func newApplicationRemovalConsumer(cfg ApplicationRemovalConfig, bus messagebus.Option, recovery *application.Recovery, logger *slog.Logger) (*messagebus.Consumer, error) {
+	return messagebus.NewConsumer(bus, consumerGroup(cfg.ConsumerGroup, defaultApplicationRemovalGroup), logger, messagehandler.NewApplicationRemovalHandler(recovery))
 }

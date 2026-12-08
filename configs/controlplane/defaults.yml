@@ -8,6 +8,28 @@ execution-mysql:
 kafka:
   brokers:
     - "${KAFKA_BROKER:127.0.0.1:9092}"
+# Every context's Outbox Relay: a published Integration Message, and any other
+# must-run reaction, is retried from its record until it succeeds. The owner
+# defaults to the hostname, the pod name in Kubernetes.
+outbox:
+  lease: "1m"
+  poll-interval: "5s"
+  workers: 4
+  batch-size: 32
+  min-backoff: "1s"
+  max-backoff: "5m"
+  retention: "168h"
+# Every context's Inbox keeps the IDs of the messages it applied this long;
+# it must outlast the longest redelivery.
+inbox:
+  retention: "168h"
+  purge-interval: "1h"
+# A command repeated under its idempotency key replays its first result for
+# the ttl; a repeat while it runs is refused until its lease ends.
+idempotency:
+  lease: "30s"
+  ttl: "24h"
+  purge-interval: "1h"
 nats:
   url: "${NATS_URL:nats://localhost:4222}"
 # Storage's and Marketplace's records.

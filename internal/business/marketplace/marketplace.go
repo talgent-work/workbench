@@ -22,6 +22,7 @@ import (
 	"github.com/talgent-work/workbench/internal/pkg/authn"
 	"github.com/talgent-work/workbench/internal/pkg/connectrpc"
 	"github.com/talgent-work/workbench/internal/pkg/database"
+	"github.com/talgent-work/workbench/internal/pkg/eventbus"
 	pkgtaskqueue "github.com/talgent-work/workbench/internal/pkg/taskqueue"
 	"go.uber.org/fx"
 )
@@ -74,7 +75,14 @@ const (
 	Queue    = "marketplace"
 )
 
+// Context names Marketplace's records in the Workbench database: its Outbox
+// records live in marketplace_outbox_records.
+const Context = "marketplace"
+
 var Module = fx.Module("domain.marketplace",
+	// The dispatcher and the Outbox serve the connections too.
+	eventbus.BestEffort(Context),
+	eventbus.Outbox(Context),
 	ConnectionsModule,
 	SynchronizationModule,
 	pkgtaskqueue.Bind(Queue),

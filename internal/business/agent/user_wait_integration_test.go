@@ -29,6 +29,7 @@ import (
 	"github.com/talgent-work/workbench/internal/business/agent/infrastructure"
 	"github.com/talgent-work/workbench/internal/business/agent/infrastructure/execution"
 	"github.com/talgent-work/workbench/internal/testsupport/computertest"
+	"github.com/talgent-work/workbench/internal/testsupport/runtimetest"
 	"go.uber.org/fx"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -74,7 +75,7 @@ func testModuleProcessRecovery(t *testing.T, loseReadiness bool) {
 		if recover {
 			options = append(options, agent.RecoveryModule, recoveryQueues(t), fx.Provide(func() command.ExecutionEnvironmentPort { return realizedEnvironments{} }), fx.Supply(domain.LeaseTerms{}, commandtest.CreationWaits))
 		}
-		runtime := fx.New(options...)
+		runtime := fx.New(append(options, runtimetest.Option())...)
 		require.NoError(t, runtime.Err())
 		require.NoError(t, runtime.Start(ctx))
 		var once sync.Once

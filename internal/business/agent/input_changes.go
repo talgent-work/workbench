@@ -27,6 +27,6 @@ var InputChangeModule = fx.Module("agent.input_changes",
 	fx.Provide(fx.Annotate(newInputChangeConsumer, fx.ResultTags(messagebus.ConsumerTag))),
 )
 
-func newInputChangeConsumer(cfg InputChangeConfig, bus messagebus.Option, shutdowner fx.Shutdowner, recovery *application.Recovery, logger *slog.Logger) (*messagebus.Consumer, error) {
-	return messagebus.NewConsumer(bus, consumerGroup(cfg.ConsumerGroup, defaultInputChangeGroup), shutdowner, logger, messagehandler.NewFileChangedHandler(recovery))
+func newInputChangeConsumer(cfg InputChangeConfig, bus messagebus.Option, recovery *application.Recovery, logger *slog.Logger) (*messagebus.Consumer, error) {
+	return messagebus.NewConsumer(bus, consumerGroup(cfg.ConsumerGroup, defaultInputChangeGroup), logger, messagehandler.NewFileChangedHandler(recovery))
 }

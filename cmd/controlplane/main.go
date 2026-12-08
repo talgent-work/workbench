@@ -18,6 +18,8 @@ import (
 	pkgclickhouse "github.com/talgent-work/workbench/internal/pkg/clickhouse"
 	"github.com/talgent-work/workbench/internal/pkg/connectrpc"
 	"github.com/talgent-work/workbench/internal/pkg/database"
+	"github.com/talgent-work/workbench/internal/pkg/eventbus"
+	"github.com/talgent-work/workbench/internal/pkg/idempotency"
 	pkgkubernetes "github.com/talgent-work/workbench/internal/pkg/kubernetes"
 	"github.com/talgent-work/workbench/internal/pkg/lifecyclelog"
 	"github.com/talgent-work/workbench/internal/pkg/messagebus"
@@ -52,8 +54,13 @@ type Option struct {
 	HTTP           connectrpc.Option `json:"http" toml:"http" yaml:"http"`
 	ExecutionMySQL database.Option   `name:"execution" json:"execution-mysql" toml:"execution-mysql" yaml:"execution-mysql"`
 	Kafka          messagebus.Option `json:"kafka" toml:"kafka" yaml:"kafka"`
-	NATS           pkgnats.Config    `json:"nats" toml:"nats" yaml:"nats"`
-	Redis          pkgredis.Config   `json:"redis" toml:"redis" yaml:"redis"`
+	// Outbox, Inbox and Idempotency are the policies of every context's
+	// records in its own database; each zero field takes its default.
+	Outbox      eventbus.OutboxOption  `json:"outbox" toml:"outbox" yaml:"outbox"`
+	Inbox       messagebus.InboxOption `json:"inbox" toml:"inbox" yaml:"inbox"`
+	Idempotency idempotency.Option     `json:"idempotency" toml:"idempotency" yaml:"idempotency"`
+	NATS        pkgnats.Config         `json:"nats" toml:"nats" yaml:"nats"`
+	Redis       pkgredis.Config        `json:"redis" toml:"redis" yaml:"redis"`
 
 	// WorkbenchMySQL holds Storage's and Marketplace's records.
 	WorkbenchMySQL       database.Option     `name:"workbench" json:"workbench-mysql" toml:"workbench-mysql" yaml:"workbench-mysql"`
@@ -104,7 +111,7 @@ func main() {
 		slog.Error("controlplane could not start", slog.Any("error", err))
 		os.Exit(1)
 	}
-	// A module that cannot go on, such as a stopped Kafka consumer, shuts the
+	// A runtime that cannot go on, such as a stopped Kafka consumer, shuts the
 	// application down with a failure exit code so that the process restarts.
 	shutdown := <-app.Wait()
 	stopCtx, cancelStop := context.WithTimeout(context.Background(), app.StopTimeout())
@@ -155,8 +162,8 @@ func appOptions(opt Option) []fx.Option {
 		pkgtaskqueue.Module(account.MaintenanceQueue),
 		pkgtaskqueue.Module(agent.RecoveryQueue),
 		pkgtaskqueue.Module(agent.PreparationQueue),
-		// The listener, consumers and task lanes stop before any business
-		// module closes its Domain Event dispatcher.
+		// Runs every context's dispatchers, Relays and purge loops, then the
+		// listener, consumers and task lanes, and stops them in reverse.
 		internalpkg.Lifecycle,
 	}
 }

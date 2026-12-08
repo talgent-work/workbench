@@ -83,6 +83,12 @@ github.com/go-faster/errors v0.7.1 h1:MkJTnDoEdi9pDabt1dpWf7AA8/BaSYZqibYyhZ20AY
 github.com/go-faster/errors v0.7.1/go.mod h1:5ySTjWFiphBs07IKuiL69nxdfd5+fzh1u7FPGZP2quo=
 github.com/go-jimu/components v1.0.4 h1:SnGyfu9cCEi82NDfREFS1Kf46gtBOdr0eFslekQmmUw=
 github.com/go-jimu/components v1.0.4/go.mod h1:9v1t8FjLkgogB580OGk81OJLCi/1S7LUrbd0Z80hbLQ=
+github.com/go-jimu/contrib/event/outbox/xorm v1.0.1 h1:NJd2ssfz8O5GNyr0MlTProiuCHUxsZ6/na1dMBRCdc8=
+github.com/go-jimu/contrib/event/outbox/xorm v1.0.1/go.mod h1:HDumFlllYAgz2bsexzZfQR8lJA+u0MPVfVEvuuzGOC8=
+github.com/go-jimu/contrib/idempotency/xorm v1.0.1 h1:+T7FAiRJBfB+FuVgNgrHP3p1mYbJ1KBcg6QiCBRFUAw=
+github.com/go-jimu/contrib/idempotency/xorm v1.0.1/go.mod h1:H2J3FCa7llaogsS8jIgfi6yBJxZFF+tCu9MAkIfspaM=
+github.com/go-jimu/contrib/message/inbox/xorm v1.0.1 h1:d8wCkwJOrr93eEAfy3kbEBUTDQc2EroCH33u9d+sYz0=
+github.com/go-jimu/contrib/message/inbox/xorm v1.0.1/go.mod h1:TeUTpOmW3Ck7tielKM+mpfKB51kljXgbOe2ubOMK2fc=
 github.com/go-jimu/contrib/message/kafka v1.0.0 h1:aqO8AD4zJlu8w3KSLJ4hAcgA/uPkDkbMDuswzBwD3Cw=
 github.com/go-jimu/contrib/message/kafka v1.0.0/go.mod h1:Yv8b+BruZYJla+A4Y/Lsf7jV+9+P9HbCTaO8oTIV1WI=
 github.com/go-jimu/contrib/task/asynq v1.0.0 h1:WLqRV13OeBDS4xL07LAIIQIUtsDMZhsVES+IcMnHbPY=

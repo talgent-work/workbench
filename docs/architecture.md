@@ -74,13 +74,22 @@ ddd-expert Go scaffold. `internal/pkg` holds what no context owns:
 A context's own contracts stay in the context, including records it publishes in a shared store;
 a context that reads another's record does so through its own adapter.
 
-`pkg.Lifecycle` orders each process's entry points: the listener, the message consumers and the
-task lanes. A process lists it after every context. The contexts composed in controlplane call
-each other's procedures over loopback, so the listener accepts calls before consumers and lanes
-start and until they drain; it reports ready only once they run. On stop, readiness is withdrawn
-first, then consumers and lanes finish what runs, then the listener drains and closes, and only
-then do contexts close their Domain Event dispatchers. Connection pools and task enqueuers stay
-open until the process exits, so those dispatchers' handlers still write, publish and enqueue.
+`pkg.Lifecycle` runs each process in one go-jimu `lifecycle.Group`. A process lists it after
+every context. It starts what the contexts run in the background first: each context's best-effort
+Domain Event dispatcher, then each context's Outbox Relay, then the Inbox and idempotency purge
+loops. Then it starts the entry points: the listener, the message consumers and the task lanes.
+The contexts composed in controlplane call each other's procedures over loopback, so the listener
+accepts calls before consumers and lanes start and until they drain; it reports ready only once
+they run. On stop, readiness is withdrawn first, then consumers and lanes finish what runs, then
+the listener drains and closes, and only then do the Relays and dispatchers stop. Connection pools
+and task enqueuers stay open until the process exits, so their handlers still write, publish and
+enqueue. Anything in the Group that stops on its own, such as a consumer whose commit failed,
+shuts the process down with exit code 1, so it restarts.
+
+Every context keeps its own records in its own database, in tables named for it:
+`<context>_outbox_records`, `<context>_inbox_records` and `<context>_idempotency_records`
+(`deploy/middleware/init/mysql/001_workbench.sql`). The `outbox`, `inbox` and `idempotency`
+sections of the controlplane configuration set their policies.
 
 Writes go through go-jimu's transaction Manager (`contrib/transaction/xorm`): a repository takes
 one session per statement and joins the caller's transaction with `WithinOrJoin` when it writes

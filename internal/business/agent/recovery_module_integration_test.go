@@ -32,6 +32,7 @@ import (
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
 	"github.com/talgent-work/workbench/internal/business/agent/infrastructure"
 	"github.com/talgent-work/workbench/internal/testsupport/computertest"
+	"github.com/talgent-work/workbench/internal/testsupport/runtimetest"
 	"go.uber.org/fx"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -74,7 +75,7 @@ func TestModuleRestartAdmitsNoResumeWithoutCaller(t *testing.T) {
 			// execution environments are controlled; native transport has its own tests.
 			options = append(options, agent.RecoveryModule, recoveryQueues(t), fx.Provide(func() command.ExecutionEnvironmentPort { return realizedEnvironments{} }), fx.Supply(domain.LeaseTerms{}, commandtest.CreationWaits))
 		}
-		app := fx.New(options...)
+		app := fx.New(append(options, runtimetest.Option())...)
 		require.NoError(t, app.Err())
 		require.NoError(t, app.Start(ctx))
 		var once sync.Once
@@ -198,6 +199,7 @@ func TestModuleRestartContinuesACommittedCreation(t *testing.T) {
 		mysqltest.Provide(t, "execution", db),
 		fx.Provide(func() kubernetes.Interface { return fake.NewClientset(quota) }),
 		fx.Provide(func() command.DispatcherPort { return port }),
+		runtimetest.Option(),
 	)
 	require.NoError(t, app.Err())
 	require.NoError(t, app.Start(ctx))

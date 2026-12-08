@@ -20,6 +20,7 @@ import (
 	"github.com/talgent-work/workbench/internal/testsupport/computertest"
 	"github.com/talgent-work/workbench/internal/testsupport/connecttest"
 	"github.com/talgent-work/workbench/internal/testsupport/mysqltest"
+	"github.com/talgent-work/workbench/internal/testsupport/runtimetest"
 	"go.uber.org/fx"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/kubernetes/fake"
@@ -91,6 +92,7 @@ func TestFailedSweepDoesNotSuppressLaterSweeps(t *testing.T) {
 		mysqltest.Provide(t, "execution", db),
 		fx.Provide(func() kubernetes.Interface { return fake.NewClientset() }),
 		fx.Provide(func() command.DispatcherPort { return port }),
+		runtimetest.Option(),
 	)
 	require.NoError(t, app.Err())
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

@@ -1,8 +1,9 @@
-// Package eventbus builds the in-memory Domain Event dispatcher each bounded
-// context keeps for its own events, and the execution log of its handlers.
-// The dispatcher rejects every event until it starts, so each context starts
-// it on start before pkg.Lifecycle starts the entry points that raise its
-// events, and shuts it down on stop after they stopped.
+// Package eventbus builds each bounded context's Domain Event dispatchers:
+// the Outbox on the context's database, which its use cases dispatch to
+// inside their transaction, and, for a context with best-effort handlers,
+// the in-memory dispatcher the Outbox hands every committed event; and the
+// execution log of those handlers. pkg.Lifecycle starts both before the
+// entry points that raise events, and shuts them down after those stopped.
 package eventbus
 
 import (
@@ -13,6 +14,9 @@ import (
 
 	"github.com/go-jimu/components/event"
 	"github.com/go-jimu/components/event/inmem"
+	"go.uber.org/fx"
+
+	"github.com/talgent-work/workbench/internal/pkg/runtimes"
 )
 
 // handlerTimeout bounds one handler call.
@@ -27,6 +31,19 @@ func NewDispatcher(logger *slog.Logger) *inmem.Dispatcher {
 		inmem.WithUnhandledEventHandler(func(unhandled inmem.UnhandledContext) {
 			logger.Debug("domain event has no subscriber", slog.String("event_kind", string(unhandled.Event.Kind())))
 		}),
+	)
+}
+
+// BestEffort provides, inside the module of the bounded context named name,
+// that context's best-effort dispatcher, private to the module, and runs it
+// in pkg.Lifecycle. Its handlers subscribe to the *inmem.Dispatcher; the
+// context's Outbox hands it every committed event.
+func BestEffort(name string) fx.Option {
+	return fx.Options(
+		fx.Provide(fx.Private, NewDispatcher),
+		fx.Provide(fx.Annotate(func(d *inmem.Dispatcher) runtimes.Runtime {
+			return runtimes.Runtime{Name: name + ".eventbus", Stage: runtimes.Dispatcher, Service: d}
+		}, fx.ResultTags(runtimes.Tag))),
 	)
 }
 

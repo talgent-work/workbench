@@ -36,6 +36,7 @@ import (
 	"github.com/talgent-work/workbench/internal/business/computer"
 	"github.com/talgent-work/workbench/internal/testsupport/connecttest"
 	"github.com/talgent-work/workbench/internal/testsupport/mysqltest"
+	"github.com/talgent-work/workbench/internal/testsupport/runtimetest"
 )
 
 // workspaceMachine stands in for the relay to Managed Computers: it serves
@@ -169,6 +170,7 @@ func startWorkspaceReading(t *testing.T, ctx context.Context) *workspaceReading 
 		mysqltest.Provide(t, "workbench", db),
 		fx.Provide(func() kubernetes.Interface { return kube }),
 		fx.Provide(func() command.DispatcherPort { return &sessionCommandRecorder{} }),
+		runtimetest.Option(),
 	)
 	require.NoError(t, app.Err())
 	require.NoError(t, app.Start(ctx))

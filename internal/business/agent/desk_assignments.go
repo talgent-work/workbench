@@ -31,6 +31,6 @@ var DeskAssignmentModule = fx.Module("agent.desk_assignments",
 	fx.Provide(fx.Annotate(newDeskAssignmentConsumer, fx.ResultTags(messagebus.ConsumerTag))),
 )
 
-func newDeskAssignmentConsumer(cfg DeskAssignmentConfig, bus messagebus.Option, shutdowner fx.Shutdowner, seating *command.SeatExecutionHandler, logger *slog.Logger) (*messagebus.Consumer, error) {
-	return messagebus.NewConsumer(bus, consumerGroup(cfg.ConsumerGroup, defaultDeskAssignmentGroup), shutdowner, logger, messagehandler.NewDeskAssignedHandler(seating))
+func newDeskAssignmentConsumer(cfg DeskAssignmentConfig, bus messagebus.Option, seating *command.SeatExecutionHandler, logger *slog.Logger) (*messagebus.Consumer, error) {
+	return messagebus.NewConsumer(bus, consumerGroup(cfg.ConsumerGroup, defaultDeskAssignmentGroup), logger, messagehandler.NewDeskAssignedHandler(seating))
 }

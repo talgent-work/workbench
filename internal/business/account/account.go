@@ -30,11 +30,18 @@ import (
 	"github.com/talgent-work/workbench/internal/pkg/authn"
 	"github.com/talgent-work/workbench/internal/pkg/connectrpc"
 	"github.com/talgent-work/workbench/internal/pkg/database"
+	"github.com/talgent-work/workbench/internal/pkg/eventbus"
+	"github.com/talgent-work/workbench/internal/pkg/idempotency"
 	pkgtaskqueue "github.com/talgent-work/workbench/internal/pkg/taskqueue"
 )
 
 // Database is the name of Account's own MySQL connection (talgent_account).
 const Database = "account"
+
+// Context names Account's records in its database: its Outbox and
+// idempotency records live in account_outbox_records and
+// account_idempotency_records.
+const Context = "account"
 
 // Config is Account's platform policy and the login OAuth App.
 type Config struct {
@@ -295,6 +302,8 @@ func register(r registration) {
 // connection "account" must be supplied by process composition.
 var Module = fx.Module("domain.account",
 	database.Bind(Database),
+	eventbus.Outbox(Context),
+	idempotency.Guard(Context),
 	fx.Provide(newRuntime, fx.Private),
 	fx.Provide(infrastructure.NewSigningKeys, fx.Private),
 	fx.Provide(newGitHubIdentity, fx.Private),

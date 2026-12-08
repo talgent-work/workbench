@@ -5,6 +5,16 @@ change. A release not listed here needs nothing beyond
 [deploying it](self-hosting.md#9-operations). Each release's full list of changes is on its
 GitHub release page.
 
+## The release that gives every context its own Outbox, Inbox and idempotency records
+
+Apply
+[`20261208-context-records.sql`](../deploy/middleware/migrations/20261208-context-records.sql)
+to each of the databases named by `ACCOUNT_MYSQL_DATABASE`, `AGENT_MYSQL_DATABASE` and
+`WORKBENCH_MYSQL_DATABASE`, then deploy `controlplane` of this release; an earlier `controlplane`
+keeps running against the new tables. The optional `outbox`, `inbox` and `idempotency` sections of
+the controlplane configuration set their policies; every field left out takes its default. The
+Outbox owner defaults to the hostname, the pod name in Kubernetes. A rollback leaves the tables.
+
 ## The release that gives a person's Works their Personal Variables
 
 Apply

@@ -31,6 +31,7 @@ import (
 	"github.com/talgent-work/workbench/internal/business/computer"
 	"github.com/talgent-work/workbench/internal/testsupport/connecttest"
 	"github.com/talgent-work/workbench/internal/testsupport/mysqltest"
+	"github.com/talgent-work/workbench/internal/testsupport/runtimetest"
 )
 
 // lifecycleModule is the production Agent and Computer modules, HTTP mapping
@@ -102,6 +103,7 @@ func (m *lifecycleModule) start() *lifecycleModule {
 			m.recovery, m.app = recovery, app
 		}),
 		fx.Options(m.options...),
+		runtimetest.Option(),
 	)
 	require.NoError(t, app.Err())
 	require.NoError(t, app.Start(m.ctx))

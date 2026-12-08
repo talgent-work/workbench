@@ -35,6 +35,7 @@ import (
 	"github.com/talgent-work/workbench/internal/business/computer"
 	"github.com/talgent-work/workbench/internal/testsupport/connecttest"
 	"github.com/talgent-work/workbench/internal/testsupport/mysqltest"
+	"github.com/talgent-work/workbench/internal/testsupport/runtimetest"
 )
 
 // managedLaptop is employee-a's Managed Computer: one Desk, queuing runs
@@ -80,6 +81,7 @@ func startManagedQueue(t *testing.T, ctx context.Context) *managedQueue {
 			reconciliation, seating = handler, command.NewSeatExecutionHandler(time.Now, executions)
 		}),
 		fx.Populate(&reconnection),
+		runtimetest.Option(),
 	)
 	require.NoError(t, app.Err())
 	require.NoError(t, app.Start(ctx))

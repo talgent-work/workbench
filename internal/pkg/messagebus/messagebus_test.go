@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-jimu/components/lifecycle"
 	"github.com/go-jimu/components/message"
 	"github.com/stretchr/testify/require"
-	"go.uber.org/fx"
 	"gopkg.in/yaml.v3"
 )
 
@@ -33,42 +33,49 @@ func TestTopicsNameEachKindOnce(t *testing.T) {
 // resolver; NewConsumer builds one it accepts and subscribes its handlers.
 func TestNewConsumerSubscribesItsHandlers(t *testing.T) {
 	discard := slog.New(slog.DiscardHandler)
-	consumer, err := NewConsumer(Option{Brokers: []string{"127.0.0.1:9092"}}, "group-a", &recordingShutdowner{}, discard, listening{"a.v1.Fact"})
+	consumer, err := NewConsumer(Option{Brokers: []string{"127.0.0.1:9092"}}, "group-a", discard, listening{"a.v1.Fact"})
 	require.NoError(t, err)
-	consumer.runner.Close()
+	require.Equal(t, "group-a", consumer.Group)
+	require.NoError(t, consumer.Shutdown(context.Background()), "a consumer shut down before it ran never runs")
 
-	_, err = NewConsumer(Option{Brokers: []string{"127.0.0.1:9092"}}, " ", &recordingShutdowner{}, discard, listening{"a.v1.Fact"})
+	_, err = NewConsumer(Option{Brokers: []string{"127.0.0.1:9092"}}, " ", discard, listening{"a.v1.Fact"})
 	require.Error(t, err, "a consumer needs its own group")
 }
 
-// A consumer that stops on its own cannot go on: the process shuts down with
-// a failure exit code and its restart consumes again from the last commit.
-func TestConsumerStoppingOnItsOwnShutsTheProcessDown(t *testing.T) {
+// A consumer that stops on its own cannot go on: it reports its exit, so the
+// process's lifecycle.Group shuts the process down, and its client leaves the
+// group; the restart consumes again from the last commit.
+func TestConsumerStoppingOnItsOwnReportsItsExit(t *testing.T) {
 	runner := &fakeRunner{stop: make(chan error, 1)}
-	shutdowner := &recordingShutdowner{}
-	consumer := newConsumer(runner, shutdowner, slog.New(slog.DiscardHandler))
+	consumer := newConsumer("group-a", runner, slog.New(slog.DiscardHandler))
 	require.NoError(t, consumer.Start(context.Background()))
 
 	runner.stop <- errors.New("commit failed")
-	require.Eventually(t, func() bool { return shutdowner.calls.Load() == 1 }, time.Second, 10*time.Millisecond)
+	exiter, ok := consumer.Service.(lifecycle.Exiter)
+	require.True(t, ok)
+	select {
+	case <-exiter.Exited():
+	case <-time.After(time.Second):
+		t.Fatal("the consumer did not report its exit")
+	}
+	require.ErrorContains(t, exiter.ExitErr(), "commit failed")
 	require.True(t, runner.closed.Load(), "the client leaves its group")
-	require.NoError(t, consumer.Stop(context.Background()))
+	require.NoError(t, consumer.Shutdown(context.Background()))
 }
 
-// Stop drains the consumer gracefully, so running handlers finish instead of
-// being canceled, and waits for its run to end without shutting the process
-// down a second time.
-func TestConsumerStopDrainsGracefully(t *testing.T) {
+// Shutdown drains the consumer gracefully, so running handlers finish instead
+// of being canceled, and waits for its run to end.
+func TestConsumerShutdownDrainsGracefully(t *testing.T) {
 	runner := &fakeRunner{stop: make(chan error, 1)}
-	shutdowner := &recordingShutdowner{}
-	consumer := newConsumer(runner, shutdowner, slog.New(slog.DiscardHandler))
+	consumer := newConsumer("group-a", runner, slog.New(slog.DiscardHandler))
 	require.NoError(t, consumer.Start(context.Background()))
 
-	require.NoError(t, consumer.Stop(context.Background()))
+	require.NoError(t, consumer.Shutdown(context.Background()))
 	require.True(t, runner.shutdown.Load())
 	require.False(t, runner.canceled.Load(), "a graceful stop does not cancel the run")
 	require.True(t, runner.closed.Load())
-	require.Zero(t, shutdowner.calls.Load())
+	exiter := consumer.Service.(lifecycle.Exiter)
+	require.NoError(t, exiter.ExitErr())
 }
 
 type listening []message.Kind
@@ -100,10 +107,3 @@ func (r *fakeRunner) Shutdown(context.Context) error {
 }
 
 func (r *fakeRunner) Close() { r.closed.Store(true) }
-
-type recordingShutdowner struct{ calls atomic.Int32 }
-
-func (s *recordingShutdowner) Shutdown(...fx.ShutdownOption) error {
-	s.calls.Add(1)
-	return nil
-}

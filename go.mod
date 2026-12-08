@@ -16,6 +16,9 @@ require (
 	github.com/coder/websocket v1.8.14
 	github.com/gabriel-vasile/mimetype v1.4.13
 	github.com/go-jimu/components v1.0.4
+	github.com/go-jimu/contrib/event/outbox/xorm v1.0.1
+	github.com/go-jimu/contrib/idempotency/xorm v1.0.1
+	github.com/go-jimu/contrib/message/inbox/xorm v1.0.1
 	github.com/go-jimu/contrib/message/kafka v1.0.0
 	github.com/go-jimu/contrib/task/asynq v1.0.0
 	github.com/go-jimu/contrib/transaction/xorm v1.0.0

@@ -73,16 +73,9 @@ var ConnectionsModule = fx.Module(
 		},
 		fx.As(new(domain.ProviderAuthorizationRepository)), fx.As(new(application.AuthorizationStore)),
 	)),
-	fx.Provide(eventbus.NewDispatcher, fx.Private),
 	fx.Provide(messagepublisher.NewCredentialChangePublisher),
-	// The dispatcher starts before, and shuts down after, pkg.Lifecycle's
-	// entry points that save authorizations.
-	fx.Invoke(func(lc fx.Lifecycle, events *inmem.Dispatcher, publisher *messagepublisher.CredentialChangePublisher, logger *slog.Logger) error {
-		if err := events.Subscribe(eventbus.Logging(logger, publisher)); err != nil {
-			return err
-		}
-		lc.Append(fx.StartStopHook(events.Start, events.Shutdown))
-		return nil
+	fx.Invoke(func(events *inmem.Dispatcher, publisher *messagepublisher.CredentialChangePublisher, logger *slog.Logger) error {
+		return events.Subscribe(eventbus.Logging(logger, publisher))
 	}),
 	fx.Provide(func(catalog *providerCatalog, cfg scmgithub.Config, cipher application.CredentialCipher, httpClient *http.Client) (application.ProviderAuthorizationPorts, error) {
 		ports := providerPorts{}

@@ -6,7 +6,8 @@
 // A process lists PublisherModule when it publishes. A module that consumes
 // builds its own Consumer with NewConsumer, under its own consumer group so
 // that its progress never depends on another module's, and provides it under
-// ConsumerTag; pkg.Lifecycle starts and stops every Consumer.
+// ConsumerTag; pkg.Lifecycle runs every Consumer. A context whose handlers
+// write its database also lists Inbox, so each message applies once.
 package messagebus
 
 import (
@@ -101,7 +102,7 @@ func NewPublisher(option Option, logger *slog.Logger) (message.Publisher, error)
 // its partition behind it; decode and unhandled failures, a failure marked
 // message.ErrPermanent, and one that used its attempts are dropped and logged
 // at Error. Payloads resolve by their protobuf full name, which is the kind.
-func NewConsumer(option Option, group string, shutdowner fx.Shutdowner, logger *slog.Logger, handlers ...message.Handler) (*Consumer, error) {
+func NewConsumer(option Option, group string, logger *slog.Logger, handlers ...message.Handler) (*Consumer, error) {
 	if err := option.Validate(); err != nil {
 		return nil, err
 	}
@@ -143,7 +144,7 @@ func NewConsumer(option Option, group string, shutdowner fx.Shutdowner, logger *
 			return nil, fmt.Errorf("messagebus consumer %s: %w", group, err)
 		}
 	}
-	return newConsumer(runner, shutdowner, logger.With(slog.String("consumer_group", group))), nil
+	return newConsumer(group, runner, logger.With(slog.String("consumer_group", group))), nil
 }
 
 // Topics are the kinds of the facts a consumer reads; a kind's topic is the

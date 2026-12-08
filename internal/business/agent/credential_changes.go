@@ -27,8 +27,8 @@ var CredentialChangeModule = fx.Module("agent.credential_changes",
 	fx.Provide(fx.Annotate(newCredentialChangeConsumer, fx.ResultTags(messagebus.ConsumerTag))),
 )
 
-func newCredentialChangeConsumer(cfg CredentialChangeConfig, bus messagebus.Option, shutdowner fx.Shutdowner, recovery *application.Recovery, logger *slog.Logger) (*messagebus.Consumer, error) {
-	return messagebus.NewConsumer(bus, consumerGroup(cfg.ConsumerGroup, defaultCredentialChangeGroup), shutdowner, logger, messagehandler.NewCredentialChangedHandler(recovery))
+func newCredentialChangeConsumer(cfg CredentialChangeConfig, bus messagebus.Option, recovery *application.Recovery, logger *slog.Logger) (*messagebus.Consumer, error) {
+	return messagebus.NewConsumer(bus, consumerGroup(cfg.ConsumerGroup, defaultCredentialChangeGroup), logger, messagehandler.NewCredentialChangedHandler(recovery))
 }
 
 // consumerGroup is the configured consumer group of one of Agent's consumers,
