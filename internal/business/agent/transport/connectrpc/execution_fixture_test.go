@@ -204,7 +204,7 @@ func loadedExecution(saved domain.AgentExecution) *domain.AgentExecution {
 func executionWorld(now func() time.Time, works domain.AgentWorkRepository, computers command.ComputerPort, buffer command.DispatcherPort) (*syncEvents, *rpcExecutions, *command.ExecutionCoordination) {
 	events := &syncEvents{}
 	executions := &rpcExecutions{events: events, now: now}
-	coordination := command.NewExecutionCoordination(now, works, commandtest.Definitions{}, &commandtest.PersonalVariables{}, executions, computers, buffer)
+	coordination := command.NewExecutionCoordination(now, works, commandtest.Definitions{}, &commandtest.PersonalVariables{}, executions, computers, buffer, commandtest.NewTransactions())
 	reports := eventhandler.NewApplyExecutionReport(coordination)
 	subscribe(events, eventhandler.NewBeginExecution(coordination).Handle)
 	subscribe(events, eventhandler.NewRequestProcessExit(coordination).Handle)

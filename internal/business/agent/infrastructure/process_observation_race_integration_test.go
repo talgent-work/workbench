@@ -43,15 +43,15 @@ func TestProcessObservationCannotReclaimConcurrentResume(t *testing.T) {
 	feedback := newRuns(t, f.jdb, f.sessions)
 	previous := feedback.latest(ctx, id)
 	barrier := &executionSaveBarrier{AgentExecutionRepository: feedback.executions, beforeSave: func() {
-		require.NoError(t, command.NewStopWorkHandler(f.sessions, access.NewWorkAuthorizer(infrastructure.NewWorkQueryRepository(f.jdb).WorkOwners), executionsOf(f.jdb)).Handle(ctx, command.WorkControl{SubjectID: "owner", WorkID: id, RequestID: uuid.NewString()}))
+		require.NoError(t, command.NewStopWorkHandler(f.sessions, access.NewWorkAuthorizer(infrastructure.NewWorkQueryRepository(f.jdb).WorkOwners), executionsOf(f.jdb), commandtest.NewTransactions()).Handle(ctx, command.WorkControl{SubjectID: "owner", WorkID: id, RequestID: uuid.NewString()}))
 		require.NoError(t, feedback.Handle(ctx, command.ExecutionFeedback{ProcessID: "process", WorkID: id, Kind: command.ExecutionExited}))
 		feedback.release(ctx, id)
-		resume := command.NewResumeWorkHandler(time.Now, f.sessions, f.agents, access.NewWorkAuthorizer(infrastructure.NewWorkQueryRepository(f.jdb).WorkOwners), computertest.Checked(startupAuthority{}), querytest.ProvidedModels(), commandtest.UnchangedPlugins{})
+		resume := command.NewResumeWorkHandler(time.Now, f.sessions, f.agents, access.NewWorkAuthorizer(infrastructure.NewWorkQueryRepository(f.jdb).WorkOwners), computertest.Checked(startupAuthority{}), querytest.ProvidedModels(), commandtest.UnchangedPlugins{}, commandtest.NewTransactions())
 		require.NoError(t, resume.Handle(ctx, command.StartWork{SubjectID: "owner", WorkID: id, RequestID: uuid.NewString()}))
 		require.NoError(t, feedback.Handle(ctx, command.ExecutionFeedback{ProcessID: "process", WorkID: id, Kind: command.ExecutorPrepared}))
 		require.NoError(t, feedback.Handle(ctx, command.ExecutionFeedback{ProcessID: "process", WorkID: id, Kind: command.AgentStarted}))
 	}}
-	stale := command.NewApplyExecutionFeedbackHandler(time.Now, f.sessions, barrier, feedback.coordination, &commandtest.InputBuffer{}, &commandtest.InputSettlements{})
+	stale := command.NewApplyExecutionFeedbackHandler(time.Now, f.sessions, barrier, feedback.coordination, &commandtest.InputBuffer{}, commandtest.NewTransactions())
 	require.NoError(t, stale.Handle(ctx, command.ExecutionFeedback{ProcessID: "process", WorkID: id, Kind: command.ExecutionExited}), "the exit is already recorded on its own execution")
 	resumed, err := feedback.executions.Latest(ctx, id)
 	require.NoError(t, err)

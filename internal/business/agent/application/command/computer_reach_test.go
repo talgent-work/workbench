@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/talgent-work/workbench/internal/business/agent/application/command"
+	"github.com/talgent-work/workbench/internal/business/agent/application/command/commandtest"
 	"github.com/talgent-work/workbench/internal/business/agent/application/query"
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
 	"github.com/talgent-work/workbench/internal/testsupport/connectorcatalogtest"
@@ -64,12 +65,12 @@ func managedWorking(t *testing.T) *world {
 // reachOver is the Computer reach of the world's Work, its Computer described
 // by place.
 func reachOver(w *world, now func() time.Time, place command.ComputerPort) *command.ComputerReachHandler {
-	return command.NewComputerReachHandler(now, w.works, place, computerWorks{id: w.work().ID}, w.executions, w.coordination, w.harness, nil)
+	return command.NewComputerReachHandler(now, w.works, place, computerWorks{id: w.work().ID}, w.executions, w.coordination, w.harness, nil, commandtest.NewTransactions())
 }
 
 // recoverOver is the Work's recovery over its Computer reach.
 func recoverOver(w *world, now func() time.Time, reach *command.ComputerReachHandler) *command.RecoverWorkHandler {
-	return command.NewRecoverWorkHandler(now, w.works, w.harness, command.NewInputAcceptance(w.works, w.harness), w.settlements, reach)
+	return command.NewRecoverWorkHandler(now, w.works, w.harness, command.NewInputAcceptance(w.works, w.harness, commandtest.NewTransactions()), commandtest.NewTransactions(), reach)
 }
 
 // A Presence change records and ends the Disconnection of each Work running

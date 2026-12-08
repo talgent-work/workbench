@@ -8,12 +8,10 @@ import (
 	"github.com/go-jimu/components/event"
 	"github.com/go-jimu/components/event/outbox"
 	"github.com/go-jimu/components/message"
-	jimuxorm "github.com/go-jimu/contrib/transaction/xorm"
 	"go.uber.org/fx"
 
 	"github.com/talgent-work/workbench/internal/business/agent/application/command"
 	"github.com/talgent-work/workbench/internal/business/agent/application/eventhandler"
-	"github.com/talgent-work/workbench/internal/business/agent/domain"
 	"github.com/talgent-work/workbench/internal/business/agent/infrastructure/publication"
 	"github.com/talgent-work/workbench/internal/pkg/eventbus"
 )
@@ -44,10 +42,10 @@ const (
 const OutboxTag = `name:"agent"`
 
 // eventHandlers binds every handler of Agent's Domain Events to Agent's
-// Outbox, and commits the settlements no change of a Work carries.
+// Outbox, which Agent's use cases dispatch their events to.
 var eventHandlers = fx.Options(
 	fx.Provide(fx.Annotate(func(ob *outbox.Outbox) *outbox.Outbox { return ob }, fx.ResultTags(OutboxTag))),
-	fx.Provide(fx.Annotate(newSettledInputs, fx.As(new(command.SettledInputs))), fx.Private),
+	fx.Provide(newTransactions),
 	fx.Provide(fx.Annotate(command.NewWorkAccessWithdrawals, fx.As(fx.Self())), fx.Private),
 	fx.Invoke(bindEventHandlers),
 )
@@ -111,25 +109,4 @@ func bindRecoveryHandlers(in recoveryHandlerDependencies) error {
 
 func bindHandler[E event.Event](ob *outbox.Outbox, logger *slog.Logger, name string, handle func(context.Context, E) error) error {
 	return outbox.Bind(ob, name, handle, eventbus.Logged(logger, name))
-}
-
-// settledInputs commits settlements on their own, in one transaction of
-// Agent's database whose only writes are their Outbox records.
-type settledInputs struct {
-	db     *jimuxorm.DB
-	events event.Dispatcher
-}
-
-func newSettledInputs(db *jimuxorm.DB, events event.Dispatcher) *settledInputs {
-	return &settledInputs{db: db, events: events}
-}
-
-func (s *settledInputs) Commit(ctx context.Context, settled ...domain.InputSettled) error {
-	events := make([]event.Event, len(settled))
-	for i, e := range settled {
-		events[i] = e
-	}
-	return s.db.Manager().Within(ctx, func(ctx context.Context) error {
-		return s.events.DispatchAll(ctx, events)
-	})
 }

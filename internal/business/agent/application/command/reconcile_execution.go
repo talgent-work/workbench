@@ -28,10 +28,11 @@ type ReconcileExecutionHandler struct {
 	// supplies obtains what the environment steps hand the environment from
 	// Storage and Marketplace.
 	supplies *EnvironmentSupplies
+	tx       Transactions
 }
 
-func NewReconcileExecutionHandler(now func() time.Time, lease domain.LeaseTerms, creationWaits domain.CreationWaits, executions domain.AgentExecutionRepository, environments ExecutionEnvironmentPort, harness DispatcherPort, computers ComputerPort, supplies *EnvironmentSupplies) *ReconcileExecutionHandler {
-	return &ReconcileExecutionHandler{now: now, lease: lease, creationWaits: creationWaits, executions: executions, environments: environments, harness: harness, computers: computers, supplies: supplies}
+func NewReconcileExecutionHandler(now func() time.Time, lease domain.LeaseTerms, creationWaits domain.CreationWaits, executions domain.AgentExecutionRepository, environments ExecutionEnvironmentPort, harness DispatcherPort, computers ComputerPort, supplies *EnvironmentSupplies, tx Transactions) *ReconcileExecutionHandler {
+	return &ReconcileExecutionHandler{now: now, lease: lease, creationWaits: creationWaits, executions: executions, environments: environments, harness: harness, computers: computers, supplies: supplies, tx: tx}
 }
 
 // reconcileRounds bounds the decisions one reconciliation makes: after a step
@@ -136,7 +137,7 @@ func (h *ReconcileExecutionHandler) decide(ctx context.Context, executionID stri
 		return nil, none, observation, err
 	}
 	if seated || decision.Changed {
-		if err := h.executions.Save(ctx, execution); err != nil {
+		if err := CommitExecution(ctx, h.tx, h.executions, execution); err != nil {
 			return nil, none, observation, err
 		}
 		if execution, err = h.executions.Get(ctx, executionID); err != nil {
@@ -199,7 +200,7 @@ func (h *ReconcileExecutionHandler) confirmRelease(ctx context.Context, executio
 	if err != nil || !confirmed {
 		return err
 	}
-	return h.executions.Save(ctx, execution)
+	return CommitExecution(ctx, h.tx, h.executions, execution)
 }
 
 // recordAttempts bounds the reloads of an outcome whose save lost a
@@ -227,7 +228,7 @@ func (h *ReconcileExecutionHandler) recorded(ctx context.Context, executionID st
 		if applyErr != nil || !changed {
 			return false, applyErr
 		}
-		if err = h.executions.Save(ctx, execution); !errors.Is(err, domain.ErrConcurrentModification) {
+		if err = CommitExecution(ctx, h.tx, h.executions, execution); !errors.Is(err, domain.ErrConcurrentModification) {
 			return err == nil, err
 		}
 	}

@@ -50,7 +50,7 @@ func TestWorkListsSelectAdmittedWorksByWorkCaller(t *testing.T) {
 	ctx := context.Background()
 	principal := access.NewWorkAuthorizer(infrastructure.NewWorkQueryRepository(f.jdb).WorkOwners)
 	reader := infrastructure.NewWorkQueryRepository(f.jdb)
-	app := &application.Application{WorkQueries: reader, Queries: application.Queries{ListWorks: query.NewListWorksHandler(reader)}}
+	app := &application.Application{Transactions: commandtest.NewTransactions(), WorkQueries: reader, Queries: application.Queries{ListWorks: query.NewListWorksHandler(reader)}}
 	api := connecttest.Handler(func(s *connect.Server) {
 		agentprivatev1connect.RegisterWorkFactsServiceHandler(s, transport.NewWorkFactsHandler(app, "control"))
 	})
@@ -69,14 +69,14 @@ func TestWorkListsSelectAdmittedWorksByWorkCaller(t *testing.T) {
 		creation.InitialExecution = &preparation
 		creation.RequestID = preparation.RequestID
 		creation.WorkKey, creation.WorkCaller = domain.WorkKey{Kind: "case", ID: uuid.NewString()}, domain.WorkCaller{Kind: "project", ID: projectID}
-		id, e := command.NewCreateWorkHandler(time.Now, domain.BuiltInPlugins{}, &commandtest.PersonalVariables{}, f.agents, f.sessions, principal, creationModels(), commandtest.StartCatalog(&creationCatalog{}, creationConnections{}), computertest.Checked(startupAuthority{}), creationPreparation(f.jdb, creationModels())).Handle(ctx, creation)
+		id, e := command.NewCreateWorkHandler(time.Now, domain.BuiltInPlugins{}, &commandtest.PersonalVariables{}, f.agents, f.sessions, principal, creationModels(), commandtest.StartCatalog(&creationCatalog{}, creationConnections{}), computertest.Checked(startupAuthority{}), creationPreparation(f.jdb, creationModels()), commandtest.NewTransactions()).Handle(ctx, creation)
 		require.NoError(t, e)
 		if stopped {
-			require.NoError(t, command.NewInputAcceptance(f.sessions, &commandtest.InputBuffer{}).HandOffInitialTaskInput(ctx, id))
+			require.NoError(t, command.NewInputAcceptance(f.sessions, &commandtest.InputBuffer{}, commandtest.NewTransactions()).HandOffInitialTaskInput(ctx, id))
 			for _, kind := range []command.ExecutionFeedbackKind{command.ExecutorPrepared, command.AgentStarted} {
 				require.NoError(t, feedback.Handle(ctx, command.ExecutionFeedback{ProcessID: "process", Kind: kind, WorkID: id}))
 			}
-			require.NoError(t, command.NewStopWorkHandler(f.sessions, principal, executionsOf(f.jdb)).Handle(ctx, command.WorkControl{SubjectID: owner, WorkID: id, RequestID: uuid.NewString()}))
+			require.NoError(t, command.NewStopWorkHandler(f.sessions, principal, executionsOf(f.jdb), commandtest.NewTransactions()).Handle(ctx, command.WorkControl{SubjectID: owner, WorkID: id, RequestID: uuid.NewString()}))
 			feedback.exit(ctx, id)
 			feedback.release(ctx, id)
 		}
@@ -86,7 +86,7 @@ func TestWorkListsSelectAdmittedWorksByWorkCaller(t *testing.T) {
 	second := makeSession(project, "TAL-2", true)
 	other := makeSession(uuid.NewString(), "OTHER-1", true)
 	starting := makeSession(project, "TAL-3", false)
-	continued, err := continuedRef(second, command.NewResumeWorkHandler(time.Now, f.sessions, f.agents, principal, computertest.Checked(startupAuthority{}), querytest.ProvidedModels(), commandtest.UnchangedPlugins{}).Handle(ctx, command.StartWork{SubjectID: owner, WorkID: second, RequestID: uuid.NewString()}))
+	continued, err := continuedRef(second, command.NewResumeWorkHandler(time.Now, f.sessions, f.agents, principal, computertest.Checked(startupAuthority{}), querytest.ProvidedModels(), commandtest.UnchangedPlugins{}, commandtest.NewTransactions()).Handle(ctx, command.StartWork{SubjectID: owner, WorkID: second, RequestID: uuid.NewString()}))
 	require.NoError(t, err)
 	for _, kind := range []command.ExecutionFeedbackKind{command.ExecutorPrepared, command.AgentStarted, command.UserInteractionRequired} {
 		require.NoError(t, feedback.Handle(ctx, command.ExecutionFeedback{ProcessID: "process", Kind: kind, WorkID: continued, InteractionID: "list-question", ObservationSequence: 1000, RequiredInteractionIDs: []string{"list-question"}}))
@@ -168,7 +168,7 @@ func TestWorkListsSelectAdmittedWorksByWorkCaller(t *testing.T) {
 
 	// An older archived Work remains discoverable even when newer live Works fill
 	// the requested page. Filtering must precede LIMIT.
-	require.NoError(t, command.NewCloseWorkHandler(f.sessions, principal, executionsOf(f.jdb), &commandtest.InputBuffer{}).Handle(ctx, command.WorkControl{SubjectID: owner, WorkID: first, RequestID: uuid.NewString()}))
+	require.NoError(t, command.NewCloseWorkHandler(f.sessions, principal, executionsOf(f.jdb), &commandtest.InputBuffer{}, commandtest.NewTransactions()).Handle(ctx, command.WorkControl{SubjectID: owner, WorkID: first, RequestID: uuid.NewString()}))
 	_, err = f.db.Exec("UPDATE agent_session SET updated_at=500 WHERE id=?", first)
 	require.NoError(t, err)
 	archived, err := client.ListWorks(controlRequest(ctx), &agentprivatev1.ListWorksRequest{AgentOwner: owner, WorkCaller: byCaller, Recent: true, Limit: 1, Archived: proto.Bool(true)})

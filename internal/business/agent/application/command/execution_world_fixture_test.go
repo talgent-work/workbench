@@ -27,7 +27,7 @@ type world struct {
 	environment  *commandtest.Environment
 	storage      *commandtest.Storage
 	accounts     *commandtest.Accounts
-	settlements  *commandtest.InputSettlements
+	settlements  *commandtest.Transactions
 	coordination *command.ExecutionCoordination
 	// lease is the platform's configured lease terms; zero leases nothing.
 	lease domain.LeaseTerms
@@ -37,9 +37,9 @@ type world struct {
 func newWorld(t *testing.T, work *domain.AgentWork) *world {
 	t.Helper()
 	w := &world{works: &feedbackSessionStore{session: work}, executions: &commandtest.Executions{}, harness: commandtest.NewHarness(),
-		computers: &commandtest.Computers{}, environment: &commandtest.Environment{}, storage: &commandtest.Storage{}, settlements: &commandtest.InputSettlements{}, at: time.Now()}
+		computers: &commandtest.Computers{}, environment: &commandtest.Environment{}, storage: &commandtest.Storage{}, settlements: commandtest.NewTransactions(), at: time.Now()}
 	w.accounts = &commandtest.Accounts{Now: w.now}
-	w.coordination = command.NewExecutionCoordination(w.now, w.works, commandtest.Definitions{}, &commandtest.PersonalVariables{}, w.executions, w.computers, w.harness)
+	w.coordination = command.NewExecutionCoordination(w.now, w.works, commandtest.Definitions{}, &commandtest.PersonalVariables{}, w.executions, w.computers, w.harness, commandtest.NewTransactions())
 	return w
 }
 
@@ -48,7 +48,7 @@ func worldOver(t *testing.T, works *feedbackSessionStore) *world {
 	t.Helper()
 	w := newWorld(t, works.session)
 	w.works = works
-	w.coordination = command.NewExecutionCoordination(w.now, works, commandtest.Definitions{}, &commandtest.PersonalVariables{}, w.executions, w.computers, w.harness)
+	w.coordination = command.NewExecutionCoordination(w.now, works, commandtest.Definitions{}, &commandtest.PersonalVariables{}, w.executions, w.computers, w.harness, commandtest.NewTransactions())
 	return w
 }
 
@@ -64,7 +64,7 @@ func (w *world) feedback() *command.ApplyExecutionFeedbackHandler {
 }
 
 func (w *world) reconciliation() *command.ReconcileExecutionHandler {
-	return command.NewReconcileExecutionHandler(w.now, w.lease, commandtest.CreationWaits, w.executions, w.environment, w.harness, w.computers, commandtest.Supplies(w.storage, w.accounts))
+	return command.NewReconcileExecutionHandler(w.now, w.lease, commandtest.CreationWaits, w.executions, w.environment, w.harness, w.computers, commandtest.Supplies(w.storage, w.accounts), commandtest.NewTransactions())
 }
 
 // execution is the Work's most recently begun execution.

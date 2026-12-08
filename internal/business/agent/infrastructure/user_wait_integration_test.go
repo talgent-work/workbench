@@ -41,7 +41,7 @@ func TestUserWaitTimeoutRecoversFromStoredOriginAndRetainsStopReason(t *testing.
 	require.NoError(t, err)
 	require.NoError(t, agents.Save(ctx, definition))
 	run := newRunsAt(t, jdb, sessions, clock)
-	id, err := command.NewCreateWorkHandler(time.Now, domain.BuiltInPlugins{}, &commandtest.PersonalVariables{}, agents, sessions, access.NewWorkAuthorizer(infrastructure.NewWorkQueryRepository(jdb).WorkOwners), creationModels(), commandtest.StartCatalog(&creationCatalog{}, creationConnections{}), computertest.Checked(startupAuthority{}), creationPreparation(jdb, creationModels())).Handle(ctx, command.CreateWork{WorkCaller: domain.WorkCaller{Kind: "project", ID: "project"}, WorkKey: domain.WorkKey{Kind: "case", ID: "case"}, RequestID: uuid.NewString(), SubjectID: "owner", AgentID: definition.ID})
+	id, err := command.NewCreateWorkHandler(time.Now, domain.BuiltInPlugins{}, &commandtest.PersonalVariables{}, agents, sessions, access.NewWorkAuthorizer(infrastructure.NewWorkQueryRepository(jdb).WorkOwners), creationModels(), commandtest.StartCatalog(&creationCatalog{}, creationConnections{}), computertest.Checked(startupAuthority{}), creationPreparation(jdb, creationModels()), commandtest.NewTransactions()).Handle(ctx, command.CreateWork{WorkCaller: domain.WorkCaller{Kind: "project", ID: "project"}, WorkKey: domain.WorkKey{Kind: "case", ID: "case"}, RequestID: uuid.NewString(), SubjectID: "owner", AgentID: definition.ID})
 	require.NoError(t, err)
 	feedback := func(kind command.ExecutionFeedbackKind, interaction, stop string) error {
 		return run.Handle(ctx, command.ExecutionFeedback{ProcessID: "process", Kind: kind, WorkID: id, InteractionID: interaction, ObservationSequence: 1000, RequiredInteractionIDs: []string{interaction}})
@@ -71,14 +71,14 @@ func TestUserWaitTimeoutRecoversFromStoredOriginAndRetainsStopReason(t *testing.
 	require.NoError(t, err)
 	require.Contains(t, ids, id, "existing production recovery scan includes the waiting execution")
 	recover := func() error {
-		return command.NewRecoverWorkHandler(clock, sessions, &commandtest.InputBuffer{}, command.NewInputAcceptance(sessions, &commandtest.InputBuffer{}), &commandtest.InputSettlements{}, nil).Handle(ctx, id)
+		return command.NewRecoverWorkHandler(clock, sessions, &commandtest.InputBuffer{}, command.NewInputAcceptance(sessions, &commandtest.InputBuffer{}, commandtest.NewTransactions()), commandtest.NewTransactions(), nil).Handle(ctx, id)
 	}
 	now = origin.Add(30*time.Minute - time.Millisecond)
 	require.NoError(t, recover())
 	require.False(t, run.latest(ctx, id).ExitRequest.Requested(), "no stop before the deadline")
 	now = origin.Add(30 * time.Minute)
 	// An optimistic-lock rejection must not deliver a stop.
-	err = command.NewRecoverWorkHandler(clock, rejectedTimeoutSave{sessions}, &commandtest.InputBuffer{}, command.NewInputAcceptance(rejectedTimeoutSave{sessions}, &commandtest.InputBuffer{}), &commandtest.InputSettlements{}, nil).Handle(ctx, id)
+	err = command.NewRecoverWorkHandler(clock, rejectedTimeoutSave{sessions}, &commandtest.InputBuffer{}, command.NewInputAcceptance(rejectedTimeoutSave{sessions}, &commandtest.InputBuffer{}, commandtest.NewTransactions()), commandtest.NewTransactions(), nil).Handle(ctx, id)
 	require.ErrorIs(t, err, domain.ErrConcurrentModification)
 	begun := run.latest(ctx, id)
 	require.False(t, begun.ExitRequest.Requested())
@@ -111,7 +111,7 @@ func TestUserWaitTimeoutRecoversFromStoredOriginAndRetainsStopReason(t *testing.
 	require.NoError(t, err)
 	require.Equal(t, domain.WorkStopped, durable.State)
 	originalContext := durable.HarnessSessionReference
-	_, err = continuedRef(id, command.NewResumeWorkHandler(time.Now, sessions, agents, access.NewWorkAuthorizer(infrastructure.NewWorkQueryRepository(jdb).WorkOwners), computertest.Checked(startupAuthority{}), querytest.ProvidedModels(), commandtest.UnchangedPlugins{}).Handle(ctx, command.StartWork{RequestID: uuid.NewString(), SubjectID: "owner", WorkID: id}))
+	_, err = continuedRef(id, command.NewResumeWorkHandler(time.Now, sessions, agents, access.NewWorkAuthorizer(infrastructure.NewWorkQueryRepository(jdb).WorkOwners), computertest.Checked(startupAuthority{}), querytest.ProvidedModels(), commandtest.UnchangedPlugins{}, commandtest.NewTransactions()).Handle(ctx, command.StartWork{RequestID: uuid.NewString(), SubjectID: "owner", WorkID: id}))
 	require.NoError(t, err)
 	durable, err = sessions.Get(ctx, id)
 	require.NoError(t, err)

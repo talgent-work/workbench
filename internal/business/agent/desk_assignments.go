@@ -43,8 +43,8 @@ func newDeskAssignmentConsumer(cfg DeskAssignmentConfig, bus messagebus.Option, 
 
 // newSeatExecutionHandler seats executions in Agent's Inbox, so each Desk
 // Assigned applies once.
-func newSeatExecutionHandler(now func() time.Time, executions domain.AgentExecutionRepository, ib inboxIn) *command.SeatExecutionHandler {
-	return command.NewSeatExecutionHandler(now, executions, ib.Inbox, deskNotHeldWait)
+func newSeatExecutionHandler(now func() time.Time, executions domain.AgentExecutionRepository, tx command.Transactions, ib inboxIn) *command.SeatExecutionHandler {
+	return command.NewSeatExecutionHandler(now, executions, ib.Inbox, tx, deskNotHeldWait)
 }
 
 // deskNotHeldWait is how long a Desk Assigned that overtook the commit of the

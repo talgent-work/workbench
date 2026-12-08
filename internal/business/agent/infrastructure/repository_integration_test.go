@@ -56,7 +56,7 @@ func TestAggregatePersistencePreservesAdmissionAndConversationAcrossReconnect(t 
 	require.NoError(t, agents.Save(ctx, first))
 	require.Equal(t, 1, first.Version)
 	require.ErrorIs(t, agents.Save(ctx, second), domain.ErrConcurrentModification)
-	require.NoError(t, (&application.Application{Definitions: agents}).ChangeAgentDefinitionCapabilities(ctx, application.ChangeAgentDefinitionCapabilities{AgentID: agent.ID, Capabilities: agent.Capabilities, StartupAgent: agent.WorkDefaults.StartupAgent}))
+	require.NoError(t, (&application.Application{Transactions: commandtest.NewTransactions(), Definitions: agents}).ChangeAgentDefinitionCapabilities(ctx, application.ChangeAgentDefinitionCapabilities{AgentID: agent.ID, Capabilities: agent.Capabilities, StartupAgent: agent.WorkDefaults.StartupAgent}))
 	agent, err = agents.Get(ctx, agent.ID)
 	require.NoError(t, err)
 	require.Equal(t, "Original instructions", agent.Capabilities.Prompt)
@@ -73,7 +73,7 @@ func TestAggregatePersistencePreservesAdmissionAndConversationAcrossReconnect(t 
 	require.Equal(t, "# Repositories\nRun make check.", agent.WorkspaceInstructions)
 
 	traceAttributes := map[string]string{"talgent.project_id": "project-1", "talgent.owner_id": "case"}
-	id, err := command.NewCreateWorkHandler(time.Now, domain.BuiltInPlugins{}, &commandtest.PersonalVariables{}, agents, sessions, access.NewWorkAuthorizer(infrastructure.NewWorkQueryRepository(jdb).WorkOwners), creationModels(), commandtest.StartCatalog(&repositoryCatalog{}, creationConnections{}), computertest.Checked(startupAuthority{}), creationPreparation(jdb, creationModels())).Handle(ctx, command.CreateWork{WorkCaller: domain.WorkCaller{Kind: "project", ID: "project"}, WorkKey: domain.WorkKey{Kind: "case", ID: "case"}, RequestID: uuid.NewString(), SubjectID: "owner", AgentID: agent.ID, TraceAttributes: traceAttributes})
+	id, err := command.NewCreateWorkHandler(time.Now, domain.BuiltInPlugins{}, &commandtest.PersonalVariables{}, agents, sessions, access.NewWorkAuthorizer(infrastructure.NewWorkQueryRepository(jdb).WorkOwners), creationModels(), commandtest.StartCatalog(&repositoryCatalog{}, creationConnections{}), computertest.Checked(startupAuthority{}), creationPreparation(jdb, creationModels()), commandtest.NewTransactions()).Handle(ctx, command.CreateWork{WorkCaller: domain.WorkCaller{Kind: "project", ID: "project"}, WorkKey: domain.WorkKey{Kind: "case", ID: "case"}, RequestID: uuid.NewString(), SubjectID: "owner", AgentID: agent.ID, TraceAttributes: traceAttributes})
 	require.NoError(t, err)
 	session, err := sessions.Get(ctx, id)
 	require.NoError(t, err)
@@ -92,7 +92,7 @@ func TestAggregatePersistencePreservesAdmissionAndConversationAcrossReconnect(t 
 	require.ErrorIs(t, authorizer.AuthorizeWork(ctx, "owner", "missing"), access.ErrAccessDenied)
 	require.NoError(t, authorizer.AuthorizeWork(ctx, "owner", session.ID))
 	contextRef := session.HarnessSessionReference
-	require.NoError(t, (&application.Application{Definitions: agents}).ChangeAgentDefinitionCapabilities(ctx, application.ChangeAgentDefinitionCapabilities{AgentID: agent.ID, Capabilities: domain.CapabilityConfiguration{Prompt: "New instructions"}}))
+	require.NoError(t, (&application.Application{Transactions: commandtest.NewTransactions(), Definitions: agents}).ChangeAgentDefinitionCapabilities(ctx, application.ChangeAgentDefinitionCapabilities{AgentID: agent.ID, Capabilities: domain.CapabilityConfiguration{Prompt: "New instructions"}}))
 
 	reload := func() *domain.AgentWork {
 		value, err := sessions.Get(ctx, id)
@@ -196,7 +196,7 @@ func TestConcurrentSubjectCreationReturnsOneRetainedWork(t *testing.T) {
 	require.NoError(t, agents.Save(ctx, agent))
 	const workers = 8
 	lookup := &creationRaceLookup{AgentWorkRepository: sessions, workers: workers, arrived: make(chan struct{}, workers), release: make(chan struct{})}
-	handler := command.NewCreateWorkHandler(time.Now, domain.BuiltInPlugins{}, &commandtest.PersonalVariables{}, agents, lookup, access.NewWorkAuthorizer(infrastructure.NewWorkQueryRepository(jdb).WorkOwners), creationModels(), commandtest.StartCatalog(&repositoryCatalog{}, creationConnections{}), computertest.Checked(startupAuthority{}), creationPreparation(jdb, creationModels()))
+	handler := command.NewCreateWorkHandler(time.Now, domain.BuiltInPlugins{}, &commandtest.PersonalVariables{}, agents, lookup, access.NewWorkAuthorizer(infrastructure.NewWorkQueryRepository(jdb).WorkOwners), creationModels(), commandtest.StartCatalog(&repositoryCatalog{}, creationConnections{}), computertest.Checked(startupAuthority{}), creationPreparation(jdb, creationModels()), commandtest.NewTransactions())
 	request := command.CreateWork{RequestID: uuid.NewString(), SubjectID: "owner", AgentID: agent.ID, WorkCaller: domain.WorkCaller{Kind: "project", ID: "project-a"}, WorkKey: domain.WorkKey{Kind: "case", ID: "Work-A"}, TraceAttributes: map[string]string{"talgent.project_id": "project-a"}}
 	type result struct {
 		id  string
@@ -246,14 +246,14 @@ func TestConcurrentSubjectCreationReturnsOneRetainedWork(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, fmt.Sprintf("review:role-%d", winning), original.CapabilitySnapshot.StartupAgent)
 	require.Equal(t, pluginconfig.Configuration{"mode": fmt.Sprint(winning)}, original.CapabilitySnapshot.Plugins[1].Configuration)
-	require.NoError(t, (&application.Application{Definitions: agents}).ChangeAgentDefinitionCapabilities(ctx, application.ChangeAgentDefinitionCapabilities{AgentID: agent.ID, Capabilities: domain.CapabilityConfiguration{Prompt: "Changed", RequiredPlugins: []string{"base"}}, StartupAgent: "base:member"}))
+	require.NoError(t, (&application.Application{Transactions: commandtest.NewTransactions(), Definitions: agents}).ChangeAgentDefinitionCapabilities(ctx, application.ChangeAgentDefinitionCapabilities{AgentID: agent.ID, Capabilities: domain.CapabilityConfiguration{Prompt: "Changed", RequiredPlugins: []string{"base"}}, StartupAgent: "base:member"}))
 	require.NoError(t, db.Close())
 	db, err = xorm.NewEngine("mysql", dsn)
 	require.NoError(t, err)
 	jdb, err = jimuxorm.New(db)
 	require.NoError(t, err)
 	sessions = infrastructure.NewAgentWorkRepository(jdb, time.Now)
-	handler = command.NewCreateWorkHandler(time.Now, domain.BuiltInPlugins{}, &commandtest.PersonalVariables{}, infrastructure.NewAgentDefinitionRepository(jdb, time.Now), sessions, access.NewWorkAuthorizer(infrastructure.NewWorkQueryRepository(jdb).WorkOwners), creationModels(), commandtest.StartCatalog(&repositoryCatalog{}, creationConnections{}), computertest.Checked(startupAuthority{}), creationPreparation(jdb, creationModels()))
+	handler = command.NewCreateWorkHandler(time.Now, domain.BuiltInPlugins{}, &commandtest.PersonalVariables{}, infrastructure.NewAgentDefinitionRepository(jdb, time.Now), sessions, access.NewWorkAuthorizer(infrastructure.NewWorkQueryRepository(jdb).WorkOwners), creationModels(), commandtest.StartCatalog(&repositoryCatalog{}, creationConnections{}), computertest.Checked(startupAuthority{}), creationPreparation(jdb, creationModels()), commandtest.NewTransactions())
 	request.AgentHarness = "claude-code"
 	request.CapabilityDifferences = domain.CapabilityDifferences{Plugins: []domain.PluginChoice{{Slug: "duplicate", Include: true}, {Slug: "duplicate", Include: true}}}
 	id, err := handler.Handle(ctx, request)
@@ -301,7 +301,7 @@ func verifyConcurrentAdmission(t *testing.T, db *jimuxorm.DB, sessionID string) 
 	agents := infrastructure.NewAgentDefinitionRepository(db, time.Now)
 	var starts atomic.Int32
 	started := startedWorks{AgentWorkRepository: sessions, onStart: func(domain.LaunchSpecification) { starts.Add(1) }}
-	handler := command.NewResumeWorkHandler(time.Now, started, agents, access.NewWorkAuthorizer(infrastructure.NewWorkQueryRepository(db).WorkOwners), computertest.Checked(startupAuthority{}), querytest.ProvidedModels(), commandtest.UnchangedPlugins{})
+	handler := command.NewResumeWorkHandler(time.Now, started, agents, access.NewWorkAuthorizer(infrastructure.NewWorkQueryRepository(db).WorkOwners), computertest.Checked(startupAuthority{}), querytest.ProvidedModels(), commandtest.UnchangedPlugins{}, commandtest.NewTransactions())
 	request := command.StartWork{WorkID: sessionID, SubjectID: "owner", RequestID: uuid.Must(uuid.NewV7()).String()}
 	start := make(chan struct{})
 	failures := make(chan error, 8)
@@ -326,7 +326,7 @@ func verifyConcurrentAdmission(t *testing.T, db *jimuxorm.DB, sessionID string) 
 		require.NoError(t, err)
 	}
 	require.Equal(t, int32(1), starts.Load(), "competing retries authorize only one outbound execution")
-	admitted, err := command.NewRestartWorkHandler(time.Now, started, agents, access.NewWorkAuthorizer(infrastructure.NewWorkQueryRepository(db).WorkOwners), computertest.Checked(startupAuthority{}), querytest.ProvidedModels(), commandtest.UnchangedPlugins{}).Handle(ctx, request)
+	admitted, err := command.NewRestartWorkHandler(time.Now, started, agents, access.NewWorkAuthorizer(infrastructure.NewWorkQueryRepository(db).WorkOwners), computertest.Checked(startupAuthority{}), querytest.ProvidedModels(), commandtest.UnchangedPlugins{}, commandtest.NewTransactions()).Handle(ctx, request)
 	require.NoError(t, err)
 	require.True(t, admitted, "the identity's Desk is held by the start it admitted")
 	require.Equal(t, int32(1), starts.Load(), "reusing the identity for another operation starts nothing more")

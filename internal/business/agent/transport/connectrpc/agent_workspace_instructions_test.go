@@ -15,6 +15,7 @@ import (
 	agentmodule "github.com/talgent-work/workbench/internal/business/agent"
 	"github.com/talgent-work/workbench/internal/business/agent/application"
 	"github.com/talgent-work/workbench/internal/business/agent/application/command"
+	"github.com/talgent-work/workbench/internal/business/agent/application/command/commandtest"
 	"github.com/talgent-work/workbench/internal/business/agent/application/query"
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
 	"github.com/talgent-work/workbench/internal/testsupport/connecttest"
@@ -29,7 +30,7 @@ func TestWorkspaceInstructionsAreReadAndWrittenOnlyByAnOwner(t *testing.T) {
 		UsageScope: domain.UsageScope{Kind: "employee", Reference: "alice"}})
 	require.NoError(t, err)
 	require.NoError(t, agents.Save(context.Background(), definition))
-	app := &application.Application{Definitions: agents, Logger: slog.Default(),
+	app := &application.Application{Transactions: commandtest.NewTransactions(), Definitions: agents, Logger: slog.Default(),
 		Commands: application.Commands{ChangeAgentWorkspaceInstructions: command.NewChangeAgentWorkspaceInstructionsHandler(agents)},
 		Queries:  application.Queries{GetAgentWorkspaceInstructions: query.NewGetAgentWorkspaceInstructionsHandler(agents)},
 	}

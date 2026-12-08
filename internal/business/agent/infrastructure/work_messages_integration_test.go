@@ -86,7 +86,7 @@ func (m *workMessaging) DropBuffer(context.Context, string) error { return nil }
 func TestWorkMessagesUseAuthorizedConversationAndRetainRetryIdentity(t *testing.T) {
 	f, id := stoppedContinuationSession(t)
 	ctx := context.Background()
-	ref, err := continuedRef(id, command.NewResumeWorkHandler(time.Now, f.sessions, f.agents, access.NewWorkAuthorizer(infrastructure.NewWorkQueryRepository(f.jdb).WorkOwners), computertest.Checked(startupAuthority{}), querytest.ProvidedModels(), commandtest.UnchangedPlugins{}).Handle(ctx, command.StartWork{SubjectID: "owner", WorkID: id, RequestID: uuid.NewString()}))
+	ref, err := continuedRef(id, command.NewResumeWorkHandler(time.Now, f.sessions, f.agents, access.NewWorkAuthorizer(infrastructure.NewWorkQueryRepository(f.jdb).WorkOwners), computertest.Checked(startupAuthority{}), querytest.ProvidedModels(), commandtest.UnchangedPlugins{}, commandtest.NewTransactions()).Handle(ctx, command.StartWork{SubjectID: "owner", WorkID: id, RequestID: uuid.NewString()}))
 	require.NoError(t, err)
 	feedback := newRuns(t, f.jdb, f.sessions)
 	for _, kind := range []command.ExecutionFeedbackKind{command.ExecutorPrepared, command.AgentStarted} {
@@ -96,10 +96,10 @@ func TestWorkMessagesUseAuthorizedConversationAndRetainRetryIdentity(t *testing.
 	clientFor := func(db *jimuxorm.DB) agentpublicv1connect.AgentWorkServiceClient {
 		principals := access.NewWorkAuthorizer(infrastructure.NewWorkQueryRepository(db).WorkOwners)
 		sessions := infrastructure.NewAgentWorkRepository(db, time.Now)
-		admitted := command.NewInputAcceptance(sessions, messaging)
+		admitted := command.NewInputAcceptance(sessions, messaging, commandtest.NewTransactions())
 		input := command.NewDeliverWorkInputHandler(sessions, principals, admitted)
 		reply := command.NewRespondWorkInteractionHandler(sessions, principals, admitted)
-		app := &application.Application{Commands: application.Commands{SendMessage: command.NewSendWorkMessageHandler(principals, input), ReplyToInteraction: command.NewReplyToWorkInteractionHandler(principals, reply)}}
+		app := &application.Application{Transactions: commandtest.NewTransactions(), Commands: application.Commands{SendMessage: command.NewSendWorkMessageHandler(principals, input), ReplyToInteraction: command.NewReplyToWorkInteractionHandler(principals, reply)}}
 		handler := connecttest.Handler(func(s *connect.Server) {
 			agentpublicv1connect.RegisterAgentWorkServiceHandler(s, transport.NewWorkHandler(app))
 		}, authn.NewPrincipalInterceptor())

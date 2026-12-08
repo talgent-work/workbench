@@ -18,6 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"xorm.io/xorm"
 
+	"github.com/talgent-work/workbench/internal/business/agent/application/command"
 	"github.com/talgent-work/workbench/internal/business/agent/application/command/commandtest"
 	"github.com/talgent-work/workbench/internal/business/agent/application/query"
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
@@ -41,15 +42,17 @@ func TestCommittedExecutionWakesAndDispatchesOnlyAfterItsCommit(t *testing.T) {
 	jdb, err := jimuxorm.New(db)
 	require.NoError(t, err)
 	events := &recordedEvents{}
+	tx := newTransactions(jdb, events)
 	var woken []string
-	executions := newCommittedExecutions(jdb, sealingtest.Sealer(), time.Now, &workStateUpdates{reader: unavailableViews{}, logger: slog.New(slog.DiscardHandler)}, events)
+	executions := newCommittedExecutions(jdb, sealingtest.Sealer(), time.Now, &workStateUpdates{reader: unavailableViews{}, logger: slog.New(slog.DiscardHandler)})
 	executions.wake = func(_ context.Context, id string) { woken = append(woken, id) }
 
 	launch := domain.LaunchSpecification{WorkModel: domain.WorkModelSelection{ConfigurationID: "default"}, WorkID: "committed-work", HarnessSessionReference: "context",
 		ContextMode: domain.ContextContinue, RepresentedPerson: "owner", AgentHarness: "claude-code"}
 	run, err := domain.BeginExecution(domain.ExecutionBeginning{Admitted: domain.WorkStartAdmitted{WorkID: launch.WorkID, StartAdmittedAt: time.UnixMilli(time.Now().UnixMilli()), DeskID: "desk"}, Launch: launch, Realization: domain.RealizationCloud})
 	require.NoError(t, err)
-	require.NoError(t, executions.Save(ctx, run))
+	require.ErrorIs(t, executions.Save(ctx, run), errSavedOutsideTransaction, "an execution is saved only in a use case's transaction")
+	require.NoError(t, command.CommitExecution(ctx, tx, executions, run))
 	require.Equal(t, []string{run.ID}, woken, "a committed execution's reconciliation is woken")
 	events.dispatched = nil
 
@@ -65,7 +68,7 @@ func TestCommittedExecutionWakesAndDispatchesOnlyAfterItsCommit(t *testing.T) {
 	changed, err := current.ConfirmReady(domain.ReadinessReport{Prepared: true, Started: true}, time.Now())
 	require.NoError(t, err)
 	require.True(t, changed)
-	require.NoError(t, executions.Save(ctx, current))
+	require.NoError(t, command.CommitExecution(ctx, tx, executions, current))
 	require.Len(t, events.dispatched, 1)
 	require.Equal(t, domain.EventKindExecutionReady, events.dispatched[0].Kind())
 	require.Equal(t, []string{run.ID, run.ID}, woken)
@@ -75,7 +78,7 @@ func TestCommittedExecutionWakesAndDispatchesOnlyAfterItsCommit(t *testing.T) {
 	commandtest.Submit(stale)
 	_, err = stale.RecordCreationAnswer(domain.CreationAnswer{EnvironmentID: "other"})
 	require.NoError(t, err)
-	require.ErrorIs(t, executions.Save(ctx, stale), domain.ErrConcurrentModification)
+	require.ErrorIs(t, command.CommitExecution(ctx, tx, executions, stale), domain.ErrConcurrentModification)
 	require.Len(t, events.dispatched, 1, "a lost change dispatches nothing")
 	require.Len(t, woken, 2, "a lost change wakes nothing")
 }
@@ -94,7 +97,8 @@ func TestAnExecutionAndTheRecordsOfItsEventsCommitTogether(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, outbox.Bind(ob, "agent.test-ready", func(context.Context, domain.ExecutionReady) error { return nil }))
 	events := &interruptible{Dispatcher: ob}
-	executions := newCommittedExecutions(jdb, sealingtest.Sealer(), time.Now, &workStateUpdates{reader: unavailableViews{}, logger: slog.New(slog.DiscardHandler)}, events)
+	tx := newTransactions(jdb, events)
+	executions := newCommittedExecutions(jdb, sealingtest.Sealer(), time.Now, &workStateUpdates{reader: unavailableViews{}, logger: slog.New(slog.DiscardHandler)})
 	records := func() int64 {
 		count, err := db.Table(eventbus.OutboxTable(Context)).Count()
 		require.NoError(t, err)
@@ -105,7 +109,7 @@ func TestAnExecutionAndTheRecordsOfItsEventsCommitTogether(t *testing.T) {
 		ContextMode: domain.ContextContinue, RepresentedPerson: "owner", AgentHarness: "claude-code"}
 	run, err := domain.BeginExecution(domain.ExecutionBeginning{Admitted: domain.WorkStartAdmitted{WorkID: launch.WorkID, StartAdmittedAt: time.UnixMilli(time.Now().UnixMilli()), DeskID: "desk"}, Launch: launch, Realization: domain.RealizationCloud})
 	require.NoError(t, err)
-	require.NoError(t, executions.Save(ctx, run))
+	require.NoError(t, command.CommitExecution(ctx, tx, executions, run))
 	ready := func() *domain.AgentExecution {
 		current, err := executions.Get(ctx, run.ID)
 		require.NoError(t, err)
@@ -121,14 +125,14 @@ func TestAnExecutionAndTheRecordsOfItsEventsCommitTogether(t *testing.T) {
 	}
 
 	events.failing = true
-	require.Error(t, executions.Save(ctx, ready()))
+	require.Error(t, command.CommitExecution(ctx, tx, executions, ready()))
 	stored, err := executions.Get(ctx, run.ID)
 	require.NoError(t, err)
 	require.False(t, stored.Ready(), "the change rolled back with its events")
 	require.Zero(t, records())
 
 	events.failing = false
-	require.NoError(t, executions.Save(ctx, ready()))
+	require.NoError(t, command.CommitExecution(ctx, tx, executions, ready()))
 	require.EqualValues(t, 1, records(), "the ready report is recorded for its handler")
 }
 
@@ -146,5 +150,16 @@ func (i *interruptible) DispatchAll(ctx context.Context, events []domainevent.Ev
 	if i.failing {
 		return errors.New("records not written")
 	}
+	return nil
+}
+
+type recordedEvents struct{ dispatched []domainevent.Event }
+
+func (r *recordedEvents) Dispatch(ctx context.Context, e domainevent.Event) error {
+	return r.DispatchAll(ctx, []domainevent.Event{e})
+}
+
+func (r *recordedEvents) DispatchAll(_ context.Context, events []domainevent.Event) error {
+	r.dispatched = append(r.dispatched, events...)
 	return nil
 }

@@ -23,13 +23,13 @@ func continueWork(t *testing.T, agents *startupAgentStore, sessions *feedbackSes
 	if sessions.session.State == domain.WorkStarting {
 		return requestID
 	}
-	require.NoError(t, command.NewResumeWorkHandler(time.Now, sessions, agents, sessionAccess{}, capacityCheck{}, querytest.ProvidedModels(), commandtest.UnchangedPlugins{}).Handle(context.Background(), command.StartWork{SubjectID: "owner", WorkID: sessions.session.ID, RequestID: requestID}))
+	require.NoError(t, command.NewResumeWorkHandler(time.Now, sessions, agents, sessionAccess{}, capacityCheck{}, querytest.ProvidedModels(), commandtest.UnchangedPlugins{}, commandtest.NewTransactions()).Handle(context.Background(), command.StartWork{SubjectID: "owner", WorkID: sessions.session.ID, RequestID: requestID}))
 	return requestID
 }
 
 // recoverWork is the Work recovery sweep over the world's ports.
 func recoverWork(w *world) *command.RecoverWorkHandler {
-	return command.NewRecoverWorkHandler(w.now, w.works, w.harness, command.NewInputAcceptance(w.works, w.harness), w.settlements, nil)
+	return command.NewRecoverWorkHandler(w.now, w.works, w.harness, command.NewInputAcceptance(w.works, w.harness, commandtest.NewTransactions()), commandtest.NewTransactions(), nil)
 }
 
 func TestEndStartingExecutionRetainsStopUntilReadyAndPreservesConversation(t *testing.T) {
@@ -38,7 +38,7 @@ func TestEndStartingExecutionRetainsStopUntilReadyAndPreservesConversation(t *te
 	startRequest := continueWork(t, agents, sessions)
 	harnessSession := sessions.session.HarnessSessionReference
 	w := worldOver(t, sessions)
-	end := command.NewEndWorkExecutionHandler(sessions, sessionAccess{})
+	end := command.NewEndWorkExecutionHandler(sessions, sessionAccess{}, commandtest.NewTransactions())
 	request := command.EndWorkExecution{SubjectID: "owner", WorkID: sessions.session.ID, StartRequestID: startRequest, RequestID: "first-end"}
 	require.NoError(t, end.Handle(ctx, request))
 	request.RequestID = "repeated-end"
@@ -68,9 +68,9 @@ func TestEndStartingExecutionRetainsStopUntilReadyAndPreservesConversation(t *te
 
 func TestEndExecutionRequiresAuthorizationAndAStartRequest(t *testing.T) {
 	denied := errors.New("denied")
-	require.ErrorIs(t, command.NewEndWorkExecutionHandler(nil, sessionAccess{err: denied}).Handle(context.Background(), command.EndWorkExecution{}), denied)
+	require.ErrorIs(t, command.NewEndWorkExecutionHandler(nil, sessionAccess{err: denied}, commandtest.NewTransactions()).Handle(context.Background(), command.EndWorkExecution{}), denied)
 	sessions := &feedbackSessionStore{session: stoppingSession(t)}
-	err := command.NewEndWorkExecutionHandler(sessions, sessionAccess{}).Handle(context.Background(), command.EndWorkExecution{WorkID: sessions.session.ID, StartRequestID: "not-a-uuid", RequestID: "end"})
+	err := command.NewEndWorkExecutionHandler(sessions, sessionAccess{}, commandtest.NewTransactions()).Handle(context.Background(), command.EndWorkExecution{WorkID: sessions.session.ID, StartRequestID: "not-a-uuid", RequestID: "end"})
 	require.ErrorIs(t, err, command.ErrInvalidStartRequest)
 	require.Zero(t, sessions.saves)
 }
@@ -98,7 +98,7 @@ func TestExitBeforeReadinessWithPendingEndIsAFailure(t *testing.T) {
 	startRequest := continueWork(t, agents, sessions)
 	w := worldOver(t, sessions)
 	w.launch(t, "process")
-	require.NoError(t, command.NewEndWorkExecutionHandler(sessions, sessionAccess{}).Handle(ctx, command.EndWorkExecution{SubjectID: "owner", WorkID: sessions.session.ID, StartRequestID: startRequest, RequestID: "pending-end"}))
+	require.NoError(t, command.NewEndWorkExecutionHandler(sessions, sessionAccess{}, commandtest.NewTransactions()).Handle(ctx, command.EndWorkExecution{SubjectID: "owner", WorkID: sessions.session.ID, StartRequestID: startRequest, RequestID: "pending-end"}))
 	w.exit(t, 0)
 	w.release(t)
 	require.Equal(t, domain.WorkFailed, sessions.session.State)

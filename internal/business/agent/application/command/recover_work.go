@@ -12,16 +12,16 @@ import (
 // pending initial task input. It never admits a new start or chooses a fresh
 // execution context.
 type RecoverWorkHandler struct {
-	reach       *ComputerReachHandler
-	now         func() time.Time
-	sessions    domain.AgentWorkRepository
-	buffer      DispatcherPort
-	inputs      WorkInputs
-	settlements SettledInputs
+	reach    *ComputerReachHandler
+	now      func() time.Time
+	sessions domain.AgentWorkRepository
+	buffer   DispatcherPort
+	inputs   WorkInputs
+	tx       Transactions
 }
 
-func NewRecoverWorkHandler(now func() time.Time, sessions domain.AgentWorkRepository, buffer DispatcherPort, inputs WorkInputs, settlements SettledInputs, reach *ComputerReachHandler) *RecoverWorkHandler {
-	return &RecoverWorkHandler{reach: reach, now: now, sessions: sessions, buffer: buffer, inputs: inputs, settlements: settlements}
+func NewRecoverWorkHandler(now func() time.Time, sessions domain.AgentWorkRepository, buffer DispatcherPort, inputs WorkInputs, tx Transactions, reach *ComputerReachHandler) *RecoverWorkHandler {
+	return &RecoverWorkHandler{reach: reach, now: now, sessions: sessions, buffer: buffer, inputs: inputs, tx: tx}
 }
 
 // Handle hands off the Work's pending initial task input, whose commit may
@@ -68,7 +68,7 @@ func (h *RecoverWorkHandler) recover(ctx context.Context, sessionID string) erro
 			return errors.Join(err, unreadRemoval)
 		}
 		if !session.ObservesEnvironment(queued) {
-			return errors.Join(h.sessions.Save(ctx, session), unreadRemoval)
+			return errors.Join(CommitWork(ctx, h.tx, h.sessions, session), unreadRemoval)
 		}
 	}
 	// Advance a retained end before considering a new policy stop.
@@ -85,7 +85,7 @@ func (h *RecoverWorkHandler) recover(ctx context.Context, sessionID string) erro
 		return err
 	}
 	if reached || changed || expired || idle {
-		if err := h.sessions.Save(ctx, session); err != nil {
+		if err := CommitWork(ctx, h.tx, h.sessions, session); err != nil {
 			return err
 		}
 	}
@@ -141,7 +141,7 @@ func (h *RecoverWorkHandler) dropBuffer(ctx context.Context, workID string) erro
 		dropped = append(dropped, settled)
 	}
 	if len(dropped) > 0 {
-		if err := h.settlements.Commit(ctx, dropped...); err != nil {
+		if err := commitSettlements(ctx, h.tx, dropped...); err != nil {
 			return err
 		}
 	}

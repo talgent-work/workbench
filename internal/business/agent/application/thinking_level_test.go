@@ -9,6 +9,7 @@ import (
 	"github.com/talgent-work/workbench/internal/business/agent/application"
 	"github.com/talgent-work/workbench/internal/business/agent/application/access"
 	"github.com/talgent-work/workbench/internal/business/agent/application/command"
+	"github.com/talgent-work/workbench/internal/business/agent/application/command/commandtest"
 	"github.com/talgent-work/workbench/internal/business/agent/application/query"
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
 )
@@ -65,7 +66,7 @@ func thinkingApplication() (*application.Application, *thinkingStore, *thinkingA
 	store := &thinkingStore{work: domain.AgentWork{ID: "work", State: domain.WorkWorking, ThinkingLevel: "low", WorkModel: model, HarnessProcess: &domain.HarnessProcess{}}}
 	auth := &thinkingAccess{}
 	harness := &thinkingHarness{}
-	return &application.Application{Works: store, WorkPrincipals: auth, Harness: harness, Models: query.NewModelConfigurations(query.WorkModelOption{Selection: model, ThinkingLevels: []string{"low", "high"}, DefaultThinkingLevel: "high"})}, store, auth, harness
+	return &application.Application{Transactions: commandtest.NewTransactions(), Works: store, WorkPrincipals: auth, Harness: harness, Models: query.NewModelConfigurations(query.WorkModelOption{Selection: model, ThinkingLevels: []string{"low", "high"}, DefaultThinkingLevel: "high"})}, store, auth, harness
 }
 
 func TestThinkingLevelReadSurvivesWorkLifecycle(t *testing.T) {

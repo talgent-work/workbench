@@ -2,12 +2,14 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"time"
 
 	domainevent "github.com/go-jimu/components/event"
 	"github.com/go-jimu/components/transaction"
 	jimuxorm "github.com/go-jimu/contrib/transaction/xorm"
+	"github.com/talgent-work/workbench/internal/business/agent/application/command"
 	"github.com/talgent-work/workbench/internal/business/agent/application/eventhandler"
 	"github.com/talgent-work/workbench/internal/business/agent/application/query"
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
@@ -16,19 +18,20 @@ import (
 	pkgnats "github.com/talgent-work/workbench/internal/pkg/nats"
 )
 
-// committedWorks decorates Work persistence at composition: a save and the
-// dispatch of the events the Work recorded run in one transaction of Agent's
-// database, which a caller's transaction joins, so the change and the Outbox
-// records of its events commit or roll back together, and a dispatch error
-// fails the save. After the commit, the Work's live frame is published and
-// its recovery woken, each best effort: a frame lost is made up when a
-// reader reconnects, and a wake lost by the recovery sweep.
+// committedWorks is Work persistence as Agent's use cases save to it, in
+// the transaction each use case opens with its events (command.Transactions).
+// It saves only in a transaction, and registers what follows a committed
+// change on it: the Work's live frame is published and its recovery woken,
+// each best effort, since a frame lost is made up when a reader reconnects,
+// and a wake lost by the recovery sweep.
 type committedWorks struct {
 	*infrastructure.AgentWorkRepository
 	*workStateUpdates
-	db     *jimuxorm.DB
-	events domainevent.Dispatcher
 }
+
+// errSavedOutsideTransaction reports a Root saved outside a use case's
+// transaction, where the events it recorded would never be dispatched.
+var errSavedOutsideTransaction = errors.New("agent: a Root is saved only in a use case's transaction")
 
 type workStateUpdates struct {
 	reader query.WorkQueryRepository
@@ -48,29 +51,42 @@ func newLiveStreamPublisher(conn *pkgnats.LazyConn) (*infrastructure.LiveStreamP
 	return infrastructure.NewLiveStreamPublisher(conn, connectrpc.WorkStateFrame)
 }
 
-func newCommittedWorks(db *jimuxorm.DB, now func() time.Time, updates *workStateUpdates, events domainevent.Dispatcher) *committedWorks {
-	return &committedWorks{AgentWorkRepository: infrastructure.NewAgentWorkRepository(db, now), workStateUpdates: updates, db: db, events: events}
+func newCommittedWorks(db *jimuxorm.DB, now func() time.Time, updates *workStateUpdates) *committedWorks {
+	return &committedWorks{AgentWorkRepository: infrastructure.NewAgentWorkRepository(db, now), workStateUpdates: updates}
 }
 
 func (r *committedWorks) Save(ctx context.Context, work *domain.AgentWork) error {
-	return r.db.Manager().WithinOrJoin(ctx, func(ctx context.Context) error {
-		if err := r.AgentWorkRepository.Save(ctx, work); err != nil {
-			return err
-		}
-		if err := dispatchRecorded(ctx, r.events, work.Events); err != nil {
-			return err
-		}
-		return transaction.AfterCommit(ctx, func(ctx context.Context) { r.workCommitted(ctx, work.ID) })
-	})
+	if !transaction.InTransaction(ctx) {
+		return errSavedOutsideTransaction
+	}
+	if err := r.AgentWorkRepository.Save(ctx, work); err != nil {
+		return err
+	}
+	return transaction.AfterCommit(ctx, func(ctx context.Context) { r.workCommitted(ctx, work.ID) })
 }
 
-// dispatchRecorded dispatches the events a Root recorded, in the transaction
-// ctx is in.
-func dispatchRecorded(ctx context.Context, events domainevent.Dispatcher, recorded domain.EventCollection) error {
-	if recorded == nil || recorded.Len() == 0 {
-		return nil
+// transactions is Agent's database as its use cases commit to it: a use
+// case's transaction, which an Inbox's joins, and the Outbox its events are
+// dispatched to in that transaction.
+type transactions struct {
+	db     *jimuxorm.DB
+	events domainevent.Dispatcher
+}
+
+func newTransactions(db *jimuxorm.DB, events domainevent.Dispatcher) command.Transactions {
+	return transactions{db: db, events: events}
+}
+
+func (t transactions) Within(ctx context.Context, fn func(context.Context) error) error {
+	return t.db.Manager().WithinOrJoin(ctx, fn)
+}
+
+func (t transactions) Dispatch(ctx context.Context, events ...domain.Event) error {
+	dispatched := make([]domainevent.Event, len(events))
+	for i, e := range events {
+		dispatched[i] = e
 	}
-	return events.DispatchAll(ctx, recorded.Drain())
+	return t.events.DispatchAll(ctx, dispatched)
 }
 
 // workCommitted follows a committed Work change: its live frame, and the

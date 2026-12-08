@@ -31,13 +31,14 @@ type ComputerReachHandler struct {
 	buffer       DispatcherPort
 	places       presenceReads
 	logger       *slog.Logger
+	tx           Transactions
 }
 
-func NewComputerReachHandler(now func() time.Time, sessions domain.AgentWorkRepository, computers ComputerPort, works query.ExecutionQueryRepository, executions domain.AgentExecutionRepository, coordination *ExecutionCoordination, buffer DispatcherPort, logger *slog.Logger) *ComputerReachHandler {
+func NewComputerReachHandler(now func() time.Time, sessions domain.AgentWorkRepository, computers ComputerPort, works query.ExecutionQueryRepository, executions domain.AgentExecutionRepository, coordination *ExecutionCoordination, buffer DispatcherPort, logger *slog.Logger, tx Transactions) *ComputerReachHandler {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return &ComputerReachHandler{now: now, sessions: sessions, computers: computers, works: works, executions: executions, coordination: coordination, buffer: buffer, places: presenceReads{read: map[string]presenceRead{}}, logger: logger}
+	return &ComputerReachHandler{now: now, sessions: sessions, computers: computers, works: works, executions: executions, coordination: coordination, buffer: buffer, places: presenceReads{read: map[string]presenceRead{}}, logger: logger, tx: tx}
 }
 
 // presenceShared is how long one read of a Computer's Presence serves the
@@ -147,7 +148,7 @@ func (h *ComputerReachHandler) applyTo(ctx context.Context, workID string, place
 		if changed, err = h.apply(ctx, work, place); err != nil || !changed {
 			return err
 		}
-		if err = h.sessions.Save(ctx, work); !errors.Is(err, domain.ErrConcurrentModification) {
+		if err = CommitWork(ctx, h.tx, h.sessions, work); !errors.Is(err, domain.ErrConcurrentModification) {
 			return err
 		}
 	}

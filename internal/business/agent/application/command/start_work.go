@@ -38,6 +38,7 @@ type workStartup struct {
 	computers     ComputerPort
 	models        query.ModelConfigurations
 	plugins       PluginUpgrades
+	tx            Transactions
 }
 
 // startOperation is a Resume or a Restart: whether the Work may begin it now,
@@ -132,7 +133,7 @@ func (h workStartup) admit(ctx context.Context, request StartWork, operation sta
 	// did not land leaves its Desk for the repeat, which asks for the same
 	// one; the open-Desk reconciliation vacates it if none follows. After a
 	// concurrent change the next attempt recognizes a repeat that won.
-	if err := h.sessions.Save(ctx, session); err != nil {
+	if err := CommitWork(ctx, h.tx, h.sessions, session); err != nil {
 		return false, err
 	}
 	if session.CapabilitySnapshot.StartupAgentDropped() {
@@ -149,7 +150,7 @@ func (h workStartup) refused(ctx context.Context, session *domain.AgentWork, ope
 	if !operation.resume || !refusedStart(refusal) || !session.RefuseResume(refusal) {
 		return refusal
 	}
-	if err := h.sessions.Save(ctx, session); err != nil {
+	if err := CommitWork(ctx, h.tx, h.sessions, session); err != nil {
 		return err
 	}
 	return refusal
@@ -178,11 +179,11 @@ var startRefusals = []error{
 type ResumeWorkHandler struct{ startup workStartup }
 type RestartWorkHandler struct{ startup workStartup }
 
-func NewResumeWorkHandler(now func() time.Time, sessions domain.AgentWorkRepository, agents domain.AgentDefinitionRepository, authorization access.WorkAuthorizer, computers ComputerPort, models query.ModelConfigurations, plugins PluginUpgrades) *ResumeWorkHandler {
-	return &ResumeWorkHandler{startup: workStartup{now: now, sessions: sessions, agents: agents, authorization: authorization, computers: computers, models: models, plugins: plugins}}
+func NewResumeWorkHandler(now func() time.Time, sessions domain.AgentWorkRepository, agents domain.AgentDefinitionRepository, authorization access.WorkAuthorizer, computers ComputerPort, models query.ModelConfigurations, plugins PluginUpgrades, tx Transactions) *ResumeWorkHandler {
+	return &ResumeWorkHandler{startup: workStartup{now: now, sessions: sessions, agents: agents, authorization: authorization, computers: computers, models: models, plugins: plugins, tx: tx}}
 }
-func NewRestartWorkHandler(now func() time.Time, sessions domain.AgentWorkRepository, agents domain.AgentDefinitionRepository, authorization access.WorkAuthorizer, computers ComputerPort, models query.ModelConfigurations, plugins PluginUpgrades) *RestartWorkHandler {
-	return &RestartWorkHandler{startup: workStartup{now: now, sessions: sessions, agents: agents, authorization: authorization, computers: computers, models: models, plugins: plugins}}
+func NewRestartWorkHandler(now func() time.Time, sessions domain.AgentWorkRepository, agents domain.AgentDefinitionRepository, authorization access.WorkAuthorizer, computers ComputerPort, models query.ModelConfigurations, plugins PluginUpgrades, tx Transactions) *RestartWorkHandler {
+	return &RestartWorkHandler{startup: workStartup{now: now, sessions: sessions, agents: agents, authorization: authorization, computers: computers, models: models, plugins: plugins, tx: tx}}
 }
 func (h *ResumeWorkHandler) Handle(ctx context.Context, request StartWork) error {
 	_, err := h.startup.apply(ctx, request, resumeOperation)

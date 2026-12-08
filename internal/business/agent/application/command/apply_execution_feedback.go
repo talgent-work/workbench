@@ -68,16 +68,16 @@ type ExecutionFeedback struct {
 }
 
 type ApplyExecutionFeedbackHandler struct {
-	buffer      DispatcherPort
-	settlements SettledInputs
-	sessions    domain.AgentWorkRepository
-	executions  domain.AgentExecutionRepository
-	reports     *ExecutionCoordination
-	now         func() time.Time
+	buffer     DispatcherPort
+	sessions   domain.AgentWorkRepository
+	executions domain.AgentExecutionRepository
+	reports    *ExecutionCoordination
+	now        func() time.Time
+	tx         Transactions
 }
 
-func NewApplyExecutionFeedbackHandler(now func() time.Time, sessions domain.AgentWorkRepository, executions domain.AgentExecutionRepository, reports *ExecutionCoordination, buffer DispatcherPort, settlements SettledInputs) *ApplyExecutionFeedbackHandler {
-	return &ApplyExecutionFeedbackHandler{now: now, sessions: sessions, executions: executions, reports: reports, buffer: buffer, settlements: settlements}
+func NewApplyExecutionFeedbackHandler(now func() time.Time, sessions domain.AgentWorkRepository, executions domain.AgentExecutionRepository, reports *ExecutionCoordination, buffer DispatcherPort, tx Transactions) *ApplyExecutionFeedbackHandler {
+	return &ApplyExecutionFeedbackHandler{now: now, sessions: sessions, executions: executions, reports: reports, buffer: buffer, tx: tx}
 }
 
 func (h *ApplyExecutionFeedbackHandler) Handle(ctx context.Context, feedback ExecutionFeedback) error {
@@ -171,7 +171,7 @@ func (h *ApplyExecutionFeedbackHandler) Handle(ctx context.Context, feedback Exe
 	if err != nil {
 		return err
 	}
-	return h.sessions.Save(ctx, session)
+	return CommitWork(ctx, h.tx, h.sessions, session)
 }
 
 // launched reports whether the feedback names the execution's launched
@@ -202,7 +202,7 @@ func (h *ApplyExecutionFeedbackHandler) recordExit(ctx context.Context, executio
 		if _, changed := execution.RecordExit(feedback.ProcessID, exit); !changed {
 			return nil
 		}
-		if err = h.executions.Save(ctx, execution); !errors.Is(err, domain.ErrConcurrentModification) {
+		if err = CommitExecution(ctx, h.tx, h.executions, execution); !errors.Is(err, domain.ErrConcurrentModification) {
 			break
 		}
 	}
@@ -223,7 +223,7 @@ func (h *ApplyExecutionFeedbackHandler) confirmReady(ctx context.Context, execut
 	if err != nil || !changed {
 		return err
 	}
-	if err := h.executions.Save(ctx, execution); err != nil {
+	if err := CommitExecution(ctx, h.tx, h.executions, execution); err != nil {
 		return err
 	}
 	return h.reports.ApplyExecutionReports(ctx, execution.WorkID)
@@ -257,7 +257,7 @@ func (h *ApplyExecutionFeedbackHandler) observeProcess(ctx context.Context, exec
 	if session.State == previousState && session.HarnessProcess.Equal(previousProcess) {
 		return nil
 	}
-	return h.sessions.Save(ctx, session)
+	return CommitWork(ctx, h.tx, h.sessions, session)
 }
 
 // applyAttachment records or ends a Cloud Work's Disconnection from
@@ -304,7 +304,7 @@ func (h *ApplyExecutionFeedbackHandler) reportSettlement(ctx context.Context, fe
 	if err != nil {
 		return err
 	}
-	return h.settlements.Commit(ctx, settled)
+	return commitSettlements(ctx, h.tx, settled)
 }
 
 // recordIdleness supplies the current accepted-input fact after readiness or

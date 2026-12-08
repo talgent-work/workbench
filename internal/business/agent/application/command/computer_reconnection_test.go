@@ -82,10 +82,10 @@ func newReconnectionFixture(t *testing.T, buffered bool) *reconnectionFixture {
 		_, err := f.buffer.BufferInput(context.Background(), sessions.session.ID, command.ExecutionInput{ID: "message-1", Text: "a message arrived while the machine was away"})
 		require.NoError(t, err)
 	}
-	f.resume = command.NewResumeWorkHandler(time.Now, sessions, agents, sessionAccess{}, f.computer, querytest.ProvidedModels(), commandtest.UnchangedPlugins{})
+	f.resume = command.NewResumeWorkHandler(time.Now, sessions, agents, sessionAccess{}, f.computer, querytest.ProvidedModels(), commandtest.UnchangedPlugins{}, commandtest.NewTransactions())
 	place := &presencePlace{description: command.ComputerDescription{Managed: true, Reachable: true}}
 	var err error
-	f.reconnection, err = command.NewComputerReconnectionHandler(place, sessions, agents, markedWorks{sessions: sessions}, f.buffer, f.resume, f.reconciliation, slog.New(slog.NewJSONHandler(&f.logs, nil)))
+	f.reconnection, err = command.NewComputerReconnectionHandler(place, sessions, agents, markedWorks{sessions: sessions}, f.buffer, f.resume, f.reconciliation, slog.New(slog.NewJSONHandler(&f.logs, nil)), commandtest.NewTransactions())
 	require.NoError(t, err)
 	// The person's message resumes the Work while its machine is away.
 	err = f.resume.Handle(context.Background(), command.StartWork{SubjectID: "owner", WorkID: sessions.session.ID, RequestID: uuid.NewString()})
@@ -167,7 +167,7 @@ func TestOnlyAReachableManagedComputerIsReconnected(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newReconnectionFixture(t, true)
-			reconnection, err := command.NewComputerReconnectionHandler(&presencePlace{description: description}, f.sessions, f.agents, markedWorks{sessions: f.sessions}, f.buffer, f.resume, f.reconciliation, nil)
+			reconnection, err := command.NewComputerReconnectionHandler(&presencePlace{description: description}, f.sessions, f.agents, markedWorks{sessions: f.sessions}, f.buffer, f.resume, f.reconciliation, nil, commandtest.NewTransactions())
 			require.NoError(t, err)
 			require.NoError(t, reconnection.Reconnected(ctx, f.sessions.session.ComputerID))
 			require.Empty(t, f.reconciliation.computers)
@@ -200,7 +200,7 @@ func TestTheWorksRecoveryRetriesAnOwedResumeTheReconnectionMissed(t *testing.T) 
 	require.Len(t, f.sessions.admittedStarts(), 1, "an unmarked Work is not retried")
 
 	away := newReconnectionFixture(t, true)
-	reconnection, err := command.NewComputerReconnectionHandler(&presencePlace{description: command.ComputerDescription{Managed: true}}, away.sessions, away.agents, markedWorks{sessions: away.sessions}, away.buffer, away.resume, away.reconciliation, nil)
+	reconnection, err := command.NewComputerReconnectionHandler(&presencePlace{description: command.ComputerDescription{Managed: true}}, away.sessions, away.agents, markedWorks{sessions: away.sessions}, away.buffer, away.resume, away.reconciliation, nil, commandtest.NewTransactions())
 	require.NoError(t, err)
 	require.NoError(t, reconnection.RetryOwedResume(ctx, away.sessions.session.ID))
 	require.True(t, away.sessions.session.ReachResumeDue, "a machine still away keeps the mark")
@@ -246,7 +246,7 @@ func TestAMailBufferedDuringTheGraceIsReadOnceAfterReconnection(t *testing.T) {
 	lost := time.Now()
 	place := &presencePlace{description: command.ComputerDescription{Managed: true, UnreachableSince: lost}}
 	clock := &testClock{at: lost}
-	reach := command.NewComputerReachHandler(clock.now, sessions, place, computerWorks{id: sessions.session.ID}, w.executions, w.coordination, w.harness, nil)
+	reach := command.NewComputerReachHandler(clock.now, sessions, place, computerWorks{id: sessions.session.ID}, w.executions, w.coordination, w.harness, nil, commandtest.NewTransactions())
 	require.NoError(t, reach.PresenceChanged(ctx, sessions.session.ComputerID))
 	require.True(t, sessions.session.Disconnected())
 	_, err := buffer.BufferInput(ctx, sessions.session.ID, command.ExecutionInput{ID: "message-1", Text: "a message during the grace"})
@@ -259,9 +259,9 @@ func TestAMailBufferedDuringTheGraceIsReadOnceAfterReconnection(t *testing.T) {
 
 	starts := len(sessions.admittedStarts())
 	computer := &switchableComputer{}
-	resume := command.NewResumeWorkHandler(time.Now, sessions, agents, sessionAccess{}, computer, querytest.ProvidedModels(), commandtest.UnchangedPlugins{})
+	resume := command.NewResumeWorkHandler(time.Now, sessions, agents, sessionAccess{}, computer, querytest.ProvidedModels(), commandtest.UnchangedPlugins{}, commandtest.NewTransactions())
 	place.description = command.ComputerDescription{Managed: true, Reachable: true}
-	reconnection, err := command.NewComputerReconnectionHandler(place, sessions, agents, markedWorks{sessions: sessions}, buffer, resume, &reconciliations{}, nil)
+	reconnection, err := command.NewComputerReconnectionHandler(place, sessions, agents, markedWorks{sessions: sessions}, buffer, resume, &reconciliations{}, nil, commandtest.NewTransactions())
 	require.NoError(t, err)
 	require.NoError(t, reconnection.Reconnected(ctx, sessions.session.ComputerID))
 	require.NoError(t, reconnection.Reconnected(ctx, sessions.session.ComputerID))

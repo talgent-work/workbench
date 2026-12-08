@@ -73,8 +73,8 @@ func newAccessFixtureWith(t *testing.T, views application.WorkspaceReadingPort) 
 	f.humanWork = accessWork(t, sessions, employee, "owner")
 	f.digitalWork = accessWork(t, sessions, coordinator, "owner")
 
-	app := &application.Application{Definitions: agents, Works: sessions, WorkPrincipals: ownerAuthorization{sessions}, WorkQueries: sessionViews{sessions: sessions}, Logger: slog.Default(),
-		Commands:   application.Commands{CreateWork: command.NewCreateWorkHandler(time.Now, domain.BuiltInPlugins{}, &commandtest.PersonalVariables{}, agents, sessions, ownerAuthorization{sessions}, query.NewModelConfigurations(), nil, nil, nil)},
+	app := &application.Application{Transactions: commandtest.NewTransactions(), Definitions: agents, Works: sessions, WorkPrincipals: ownerAuthorization{sessions}, WorkQueries: sessionViews{sessions: sessions}, Logger: slog.Default(),
+		Commands:   application.Commands{CreateWork: command.NewCreateWorkHandler(time.Now, domain.BuiltInPlugins{}, &commandtest.PersonalVariables{}, agents, sessions, ownerAuthorization{sessions}, query.NewModelConfigurations(), nil, nil, nil, commandtest.NewTransactions())},
 		Queries:    application.Queries{GetWorkView: query.NewGetWorkViewHandler(ownerAuthorization{sessions}, sessionViews{sessions: sessions}, nil)},
 		Workspaces: views,
 	}

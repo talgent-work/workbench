@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/talgent-work/workbench/internal/business/agent/application/command"
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
 )
 
@@ -58,7 +59,7 @@ func (a *Application) retainThinkingLevel(ctx context.Context, work *domain.Agen
 			return err
 		}
 		work.ThinkingLevel = level
-		err := a.Works.Save(ctx, work)
+		err := command.CommitWork(ctx, a.Transactions, a.Works, work)
 		if !errors.Is(err, domain.ErrConcurrentModification) {
 			return err
 		}

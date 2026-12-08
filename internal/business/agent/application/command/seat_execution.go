@@ -32,13 +32,14 @@ type SeatExecutionHandler struct {
 	now         func() time.Time
 	executions  domain.AgentExecutionRepository
 	inbox       MessageInbox
+	tx          Transactions
 	notHeldWait time.Duration
 }
 
 // NewSeatExecutionHandler waits notHeldWait before seating again a Desk no
 // execution holds yet, which gives the start that took it time to commit.
-func NewSeatExecutionHandler(now func() time.Time, executions domain.AgentExecutionRepository, inbox MessageInbox, notHeldWait time.Duration) *SeatExecutionHandler {
-	return &SeatExecutionHandler{now: now, executions: executions, inbox: inbox, notHeldWait: notHeldWait}
+func NewSeatExecutionHandler(now func() time.Time, executions domain.AgentExecutionRepository, inbox MessageInbox, tx Transactions, notHeldWait time.Duration) *SeatExecutionHandler {
+	return &SeatExecutionHandler{now: now, executions: executions, inbox: inbox, tx: tx, notHeldWait: notHeldWait}
 }
 
 // ErrDeskNotHeld reports a seated Desk no execution of the Work holds as it
@@ -111,5 +112,5 @@ func (h *SeatExecutionHandler) seat(ctx context.Context, seated DeskSeated) erro
 	if err != nil || !changed {
 		return err
 	}
-	return h.executions.Save(ctx, execution)
+	return SaveExecution(ctx, h.tx, h.executions, execution)
 }

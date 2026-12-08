@@ -20,7 +20,7 @@ func TestCloseStopsARunningWorkAndClosesItOnceStopped(t *testing.T) {
 	_, sessions := runningMessagingSession(t)
 	require.NoError(t, sessions.session.ObserveTurn(domain.TurnObservation{Sequence: 1, Completed: true}, false, false, time.Now()))
 	buffer := &commandtest.InputBuffer{Inputs: []command.ExecutionInput{{ID: uuid.NewString(), Text: "still buffered"}}}
-	handler := command.NewCloseWorkHandler(sessions, sessionAccess{}, &commandtest.Executions{}, buffer)
+	handler := command.NewCloseWorkHandler(sessions, sessionAccess{}, &commandtest.Executions{}, buffer, commandtest.NewTransactions())
 	request := command.WorkControl{SubjectID: "owner", WorkID: sessions.session.ID, RequestID: uuid.NewString()}
 	require.ErrorIs(t, handler.Handle(ctx, request), domain.ErrWorkTransition, "buffered input is not discarded")
 	require.Equal(t, domain.WorkWorking, sessions.session.State)
@@ -68,7 +68,7 @@ func TestCloseRefusesOutstandingWorkButNotUnknownFacts(t *testing.T) {
 			case "unknown":
 				buffer.Err = failure
 			}
-			handler := command.NewCloseWorkHandler(sessions, sessionAccess{}, &commandtest.Executions{}, buffer)
+			handler := command.NewCloseWorkHandler(sessions, sessionAccess{}, &commandtest.Executions{}, buffer, commandtest.NewTransactions())
 			err := handler.Handle(context.Background(), command.WorkControl{SubjectID: "owner", WorkID: sessions.session.ID, RequestID: uuid.NewString()})
 			if stage == "unknown" {
 				require.ErrorIs(t, err, failure)
@@ -89,17 +89,17 @@ func TestCloseDropsTheBufferedInputOfAFailedWork(t *testing.T) {
 	require.False(t, sessions.session.HarnessProcess.ComputeReclaimed)
 	input := command.ExecutionInput{ID: uuid.NewString(), Text: "still buffered"}
 	buffer := &commandtest.InputBuffer{Inputs: []command.ExecutionInput{input}}
-	handler := command.NewCloseWorkHandler(sessions, sessionAccess{}, &commandtest.Executions{}, buffer)
+	handler := command.NewCloseWorkHandler(sessions, sessionAccess{}, &commandtest.Executions{}, buffer, commandtest.NewTransactions())
 	require.NoError(t, handler.Handle(ctx, command.WorkControl{SubjectID: "owner", WorkID: sessions.session.ID, RequestID: uuid.NewString()}))
 	require.Equal(t, domain.WorkClosing, sessions.session.State)
 
-	settlements := &commandtest.InputSettlements{}
-	recover := command.NewRecoverWorkHandler(time.Now, sessions, buffer, command.NewInputAcceptance(sessions, buffer), settlements, nil)
+	settlements := commandtest.NewTransactions()
+	recover := command.NewRecoverWorkHandler(time.Now, sessions, buffer, command.NewInputAcceptance(sessions, buffer, commandtest.NewTransactions()), settlements, nil)
 	require.NoError(t, recover.Handle(ctx, sessions.session.ID))
 	require.Empty(t, buffer.Inputs, "the buffered input is dropped")
-	require.Len(t, settlements.Reported, 1)
-	require.Equal(t, input.ID, settlements.Reported[0].InputID)
-	require.Equal(t, domain.InputDropped, settlements.Reported[0].Outcome)
+	require.Len(t, settlements.Settled(), 1)
+	require.Equal(t, input.ID, settlements.Settled()[0].InputID)
+	require.Equal(t, domain.InputDropped, settlements.Settled()[0].Outcome)
 }
 
 // Input is accepted once Dispatcher has buffered it: a failed hand-off changes
@@ -112,7 +112,7 @@ func TestInputIsAcceptedOnceBufferedAndItsIdentityIsOneInput(t *testing.T) {
 	require.NoError(t, sessions.session.ObserveTurn(domain.TurnObservation{Sequence: 1, Completed: true}, false, false, waitAt))
 	require.True(t, sessions.session.Idle())
 	buffer := &commandtest.InputBuffer{Err: errors.New("Dispatcher unavailable")}
-	inputs := command.NewInputAcceptance(sessions, buffer)
+	inputs := command.NewInputAcceptance(sessions, buffer, commandtest.NewTransactions())
 	input := command.ExecutionInput{ID: uuid.NewString(), Text: "  next task\n继续 "}
 	require.ErrorIs(t, acceptance(inputs.AcceptInput(ctx, sessions.session.ID, input)), buffer.Err)
 	require.True(t, sessions.session.Idle(), "a failed hand-off changes nothing")
@@ -145,7 +145,7 @@ func TestResponseIsAcceptedWithoutConsultingTheInteraction(t *testing.T) {
 	_, sessions := runningMessagingSession(t)
 	require.NoError(t, sessions.session.ApplyResponseRequirement(1000, true, time.Now()))
 	buffer := &commandtest.InputBuffer{}
-	inputs := command.NewInputAcceptance(sessions, buffer)
+	inputs := command.NewInputAcceptance(sessions, buffer, commandtest.NewTransactions())
 	reply := command.InteractionResponse{InteractionID: "question", Allow: true, UpdatedInputJSON: `{"answers":{"Proceed?":"Yes"}}`}
 	require.NoError(t, inputs.AcceptResponse(ctx, sessions.session.ID, reply))
 	require.False(t, sessions.session.Waiting())
@@ -163,7 +163,7 @@ func TestInputBehindAnUnansweredRequestKeepsTheTurnWaiting(t *testing.T) {
 	require.NoError(t, sessions.session.ObserveTurn(domain.TurnObservation{Sequence: 1, Active: true}, false, false, waitAt))
 	require.NoError(t, sessions.session.ApplyResponseRequirement(1000, true, waitAt))
 	buffer := &commandtest.InputBuffer{}
-	inputs := command.NewInputAcceptance(sessions, buffer)
+	inputs := command.NewInputAcceptance(sessions, buffer, commandtest.NewTransactions())
 	input := command.ExecutionInput{ID: uuid.NewString(), Text: "also check the logs"}
 	require.NoError(t, acceptance(inputs.AcceptInput(ctx, sessions.session.ID, input)))
 	require.True(t, sessions.session.Waiting())
@@ -180,7 +180,7 @@ func TestClosingFencesAcceptanceAndEmptiesTheBuffer(t *testing.T) {
 	require.NoError(t, sessions.session.ObserveTurn(domain.TurnObservation{Sequence: 1, Completed: true}, false, false, time.Now()))
 	buffer := &commandtest.InputBuffer{}
 	racing := &closingRace{feedbackSessionStore: sessions}
-	inputs := command.NewInputAcceptance(racing, buffer)
+	inputs := command.NewInputAcceptance(racing, buffer, commandtest.NewTransactions())
 	input := command.ExecutionInput{ID: uuid.NewString(), Text: "late"}
 	require.ErrorIs(t, acceptance(inputs.AcceptInput(ctx, sessions.session.ID, input)), domain.ErrWorkTransition)
 	require.Equal(t, domain.WorkClosing, sessions.session.State)
@@ -219,7 +219,7 @@ func TestBufferedInputIsAcceptedWhenItsCommitLosesToAStop(t *testing.T) {
 	require.NoError(t, sessions.session.ObserveTurn(domain.TurnObservation{Sequence: 1, Completed: true}, false, false, time.Now()))
 	buffer := &commandtest.InputBuffer{}
 	racing := &stopRace{feedbackSessionStore: sessions}
-	inputs := command.NewInputAcceptance(racing, buffer)
+	inputs := command.NewInputAcceptance(racing, buffer, commandtest.NewTransactions())
 	input := command.ExecutionInput{ID: uuid.NewString(), Text: "while stopping"}
 	require.NoError(t, acceptance(inputs.AcceptInput(ctx, sessions.session.ID, input)))
 	require.Equal(t, domain.WorkStopping, sessions.session.State)

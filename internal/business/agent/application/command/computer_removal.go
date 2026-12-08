@@ -66,7 +66,7 @@ func (h *ComputerReachHandler) loseEnvironment(ctx context.Context, workID strin
 		if !decision.Changed {
 			break
 		}
-		if err = h.executions.Save(ctx, execution); !errors.Is(err, domain.ErrConcurrentModification) {
+		if err = CommitExecution(ctx, h.tx, h.executions, execution); !errors.Is(err, domain.ErrConcurrentModification) {
 			if err != nil {
 				return err
 			}

@@ -29,7 +29,7 @@ func TestARemovedApplicationsWorkCloseEndsAtItsCeilingAsAnObservableFailure(t *t
 	app := &application.Application{
 		Works:       oneWork{},
 		Definitions: oneDefinition{},
-		Commands:    application.Commands{CloseWork: command.NewCloseWorkHandler(nil, nil, nil, nil)},
+		Commands:    application.Commands{CloseWork: command.NewCloseWorkHandler(nil, nil, nil, nil, commandtest.NewTransactions())},
 	}
 	recovery := application.NewRecovery(app, nil, &commandtest.ObjectTasks{}, nil, nil, nil, nil, nil)
 	recoveryLane, _ := lanes(t, recovery)

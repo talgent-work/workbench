@@ -79,7 +79,7 @@ func startManagedQueue(t *testing.T, ctx context.Context) *managedQueue {
 		fx.Provide(func() kubernetes.Interface { return kube }),
 		fx.Provide(func() command.DispatcherPort { return port }),
 		fx.Invoke(fx.Annotate(func(handler *command.ReconcileExecutionHandler, executions domain.AgentExecutionRepository, ib *inbox.Inbox) {
-			reconciliation, seating = handler, command.NewSeatExecutionHandler(time.Now, executions, ib, 0)
+			reconciliation, seating = handler, command.NewSeatExecutionHandler(time.Now, executions, ib, commandtest.NewTransactions(), 0)
 		}, fx.ParamTags(``, ``, agent.InboxTag))),
 		fx.Populate(&reconnection),
 		runtimetest.Option(),

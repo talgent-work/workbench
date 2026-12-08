@@ -34,11 +34,11 @@ func workingSession(t *testing.T) (workCreationFixture, string) {
 	t.Helper()
 	f := newWorkCreationFixture(t)
 	ctx := context.Background()
-	create := command.NewCreateWorkHandler(time.Now, domain.BuiltInPlugins{}, &commandtest.PersonalVariables{}, f.agents, f.sessions, access.NewWorkAuthorizer(infrastructure.NewWorkQueryRepository(f.jdb).WorkOwners), agentquery.NewModelConfigurations(agentquery.WorkModelOption{Selection: domain.WorkModelSelection{ConfigurationID: "deployment-default"}}), commandtest.StartCatalog(&creationCatalog{}, creationConnections{}), computertest.Checked(startupAuthority{}), creationPreparation(f.jdb, agentquery.NewModelConfigurations(agentquery.WorkModelOption{Selection: domain.WorkModelSelection{ConfigurationID: "deployment-default"}})))
+	create := command.NewCreateWorkHandler(time.Now, domain.BuiltInPlugins{}, &commandtest.PersonalVariables{}, f.agents, f.sessions, access.NewWorkAuthorizer(infrastructure.NewWorkQueryRepository(f.jdb).WorkOwners), agentquery.NewModelConfigurations(agentquery.WorkModelOption{Selection: domain.WorkModelSelection{ConfigurationID: "deployment-default"}}), commandtest.StartCatalog(&creationCatalog{}, creationConnections{}), computertest.Checked(startupAuthority{}), creationPreparation(f.jdb, agentquery.NewModelConfigurations(agentquery.WorkModelOption{Selection: domain.WorkModelSelection{ConfigurationID: "deployment-default"}})), commandtest.NewTransactions())
 	id, err := create.Handle(ctx, f.request)
 	require.NoError(t, err)
 	// The Work recovery its creation wakes hands off its initial task input.
-	require.NoError(t, command.NewInputAcceptance(f.sessions, &commandtest.InputBuffer{}).HandOffInitialTaskInput(ctx, id))
+	require.NoError(t, command.NewInputAcceptance(f.sessions, &commandtest.InputBuffer{}, commandtest.NewTransactions()).HandOffInitialTaskInput(ctx, id))
 	newRuns(t, f.jdb, f.sessions).ready(ctx, id)
 	return f, id
 }
@@ -49,7 +49,7 @@ func stoppedContinuationSession(t *testing.T) (workCreationFixture, string) {
 	ctx := context.Background()
 	run := newRuns(t, f.jdb, f.sessions)
 	// A normal exit follows an admitted stop (Lifecycle observation).
-	require.NoError(t, command.NewStopWorkHandler(f.sessions, access.NewWorkAuthorizer(infrastructure.NewWorkQueryRepository(f.jdb).WorkOwners), executionsOf(f.jdb)).Handle(ctx, command.WorkControl{SubjectID: f.request.SubjectID, WorkID: id, RequestID: uuid.NewString()}))
+	require.NoError(t, command.NewStopWorkHandler(f.sessions, access.NewWorkAuthorizer(infrastructure.NewWorkQueryRepository(f.jdb).WorkOwners), executionsOf(f.jdb), commandtest.NewTransactions()).Handle(ctx, command.WorkControl{SubjectID: f.request.SubjectID, WorkID: id, RequestID: uuid.NewString()}))
 	run.exit(ctx, id)
 	run.release(ctx, id)
 	s, err := f.sessions.Get(ctx, id)
@@ -69,7 +69,7 @@ func TestRefusedResumeRetainsNothingAndARepeatAsksAgain(t *testing.T) {
 	capacity := &continuationCapacity{err: domain.ErrCapacityUnavailable}
 	starts := []domain.LaunchSpecification{}
 	started := startedWorks{AgentWorkRepository: f.sessions, onStart: func(r domain.LaunchSpecification) { starts = append(starts, r) }}
-	handler := command.NewResumeWorkHandler(time.Now, started, f.agents, access.NewWorkAuthorizer(infrastructure.NewWorkQueryRepository(f.jdb).WorkOwners), computertest.Checked(capacity), querytest.ProvidedModels(), commandtest.UnchangedPlugins{})
+	handler := command.NewResumeWorkHandler(time.Now, started, f.agents, access.NewWorkAuthorizer(infrastructure.NewWorkQueryRepository(f.jdb).WorkOwners), computertest.Checked(capacity), querytest.ProvidedModels(), commandtest.UnchangedPlugins{}, commandtest.NewTransactions())
 	request := command.StartWork{SubjectID: "owner", WorkID: id, RequestID: uuid.NewString()}
 	foreign := request
 	foreign.SubjectID = "another-owner"
@@ -125,7 +125,7 @@ func TestResumeRepeatAfterALostCommitAnswersTheAdmittedStart(t *testing.T) {
 	capacity := &continuationCapacity{}
 	starts := []domain.LaunchSpecification{}
 	started := startedWorks{AgentWorkRepository: &lostContinuationAdmission{AgentWorkRepository: f.sessions, lost: true}, onStart: func(r domain.LaunchSpecification) { starts = append(starts, r) }}
-	h := command.NewResumeWorkHandler(time.Now, started, f.agents, access.NewWorkAuthorizer(infrastructure.NewWorkQueryRepository(f.jdb).WorkOwners), computertest.Checked(capacity), querytest.ProvidedModels(), commandtest.UnchangedPlugins{})
+	h := command.NewResumeWorkHandler(time.Now, started, f.agents, access.NewWorkAuthorizer(infrastructure.NewWorkQueryRepository(f.jdb).WorkOwners), computertest.Checked(capacity), querytest.ProvidedModels(), commandtest.UnchangedPlugins{}, commandtest.NewTransactions())
 	request := command.StartWork{SubjectID: "owner", WorkID: id, RequestID: uuid.NewString()}
 	require.ErrorIs(t, h.Handle(ctx, request), errContinuationAckLost)
 	require.Empty(t, starts, "response loss preceded outbound delivery")
@@ -136,7 +136,7 @@ func TestResumeRepeatAfterALostCommitAnswersTheAdmittedStart(t *testing.T) {
 	require.NoError(t, h.Handle(ctx, request))
 	require.Equal(t, 1, capacity.calls, "the repeat asks no room")
 	require.Empty(t, starts, "the start was admitted by the lost commit, not again")
-	recovery := command.NewRecoverWorkHandler(time.Now, f.sessions, &commandtest.InputBuffer{}, command.NewInputAcceptance(f.sessions, &commandtest.InputBuffer{}), &commandtest.InputSettlements{}, nil)
+	recovery := command.NewRecoverWorkHandler(time.Now, f.sessions, &commandtest.InputBuffer{}, command.NewInputAcceptance(f.sessions, &commandtest.InputBuffer{}, commandtest.NewTransactions()), commandtest.NewTransactions(), nil)
 	require.NoError(t, recovery.Handle(ctx, id))
 	intended := requireStartRequested(t, f.sessions, id)
 	require.Equal(t, id, intended.WorkID)
@@ -155,7 +155,7 @@ func TestContinuationRefusesAWithdrawnModelConfigurationUntilItIsProvidedAgain(t
 	require.NoError(t, err)
 	starts := []domain.LaunchSpecification{}
 	started := startedWorks{AgentWorkRepository: f.sessions, onStart: func(r domain.LaunchSpecification) { starts = append(starts, r) }}
-	withdrawn := command.NewResumeWorkHandler(time.Now, started, f.agents, access.NewWorkAuthorizer(infrastructure.NewWorkQueryRepository(f.jdb).WorkOwners), computertest.Checked(&continuationCapacity{}), agentquery.NewModelConfigurations(), commandtest.UnchangedPlugins{})
+	withdrawn := command.NewResumeWorkHandler(time.Now, started, f.agents, access.NewWorkAuthorizer(infrastructure.NewWorkQueryRepository(f.jdb).WorkOwners), computertest.Checked(&continuationCapacity{}), agentquery.NewModelConfigurations(), commandtest.UnchangedPlugins{}, commandtest.NewTransactions())
 	request := command.StartWork{SubjectID: "owner", WorkID: id, RequestID: uuid.NewString()}
 	require.ErrorIs(t, withdrawn.Handle(ctx, request), domain.ErrModelConfigurationWithdrawn)
 	require.ErrorIs(t, withdrawn.Handle(ctx, request), domain.ErrModelConfigurationWithdrawn, "a repeat is refused for the same reason")
@@ -165,7 +165,7 @@ func TestContinuationRefusesAWithdrawnModelConfigurationUntilItIsProvidedAgain(t
 	require.Equal(t, domain.WorkStopped, retained.State)
 	require.Equal(t, before.HarnessProcess, retained.HarnessProcess)
 
-	provided := command.NewResumeWorkHandler(time.Now, started, f.agents, access.NewWorkAuthorizer(infrastructure.NewWorkQueryRepository(f.jdb).WorkOwners), computertest.Checked(&continuationCapacity{}), querytest.ProvidedModels(), commandtest.UnchangedPlugins{})
+	provided := command.NewResumeWorkHandler(time.Now, started, f.agents, access.NewWorkAuthorizer(infrastructure.NewWorkQueryRepository(f.jdb).WorkOwners), computertest.Checked(&continuationCapacity{}), querytest.ProvidedModels(), commandtest.UnchangedPlugins{}, commandtest.NewTransactions())
 	require.NoError(t, provided.Handle(ctx, command.StartWork{SubjectID: "owner", WorkID: id, RequestID: uuid.NewString()}))
 	require.Len(t, starts, 1)
 	require.Equal(t, before.WorkModel, starts[0].WorkModel)
@@ -185,7 +185,7 @@ func (unreachableComputer) AdmitRun(context.Context, command.RunAdmission) (comm
 func TestContinuationRefusedAsUnreachableLeavesNoFailedStartup(t *testing.T) {
 	f, id := stoppedContinuationSession(t)
 	ctx := context.Background()
-	handler := command.NewResumeWorkHandler(time.Now, f.sessions, f.agents, access.NewWorkAuthorizer(infrastructure.NewWorkQueryRepository(f.jdb).WorkOwners), unreachableComputer{computertest.Checked(&continuationCapacity{})}, querytest.ProvidedModels(), commandtest.UnchangedPlugins{})
+	handler := command.NewResumeWorkHandler(time.Now, f.sessions, f.agents, access.NewWorkAuthorizer(infrastructure.NewWorkQueryRepository(f.jdb).WorkOwners), unreachableComputer{computertest.Checked(&continuationCapacity{})}, querytest.ProvidedModels(), commandtest.UnchangedPlugins{}, commandtest.NewTransactions())
 	views := infrastructure.NewWorkQueryRepository(f.jdb)
 	before, err := views.GetWorkView(ctx, id)
 	require.NoError(t, err)

@@ -37,7 +37,7 @@ func TestFeedbackRPCAuthenticatesBeforeAdvancingWork(t *testing.T) {
 	_, executions, coordination := executionWorld(time.Now, store, &computertest.Admission{}, buffer)
 	require.NoError(t, coordination.BeginExecution(ctx, session.ID), "the admitted start's execution launches its process")
 	store.reads = 0
-	app := &application.Application{Commands: application.Commands{ApplyExecutionFeedback: command.NewApplyExecutionFeedbackHandler(time.Now, store, executions, coordination, buffer, &commandtest.InputSettlements{})}}
+	app := &application.Application{Transactions: commandtest.NewTransactions(), Commands: application.Commands{ApplyExecutionFeedback: command.NewApplyExecutionFeedbackHandler(time.Now, store, executions, coordination, buffer, commandtest.NewTransactions())}}
 	handler := connecttest.Handler(func(s *connect.Server) {
 		agentprivatev1connect.RegisterExecutionFeedbackServiceHandler(s, transport.NewFeedbackHandler(app, nil, "integration-secret"))
 	})

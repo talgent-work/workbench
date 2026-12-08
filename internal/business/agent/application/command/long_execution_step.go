@@ -73,7 +73,7 @@ func (h *ReconcileExecutionHandler) submit(ctx context.Context, execution *domai
 	if err != nil || !submitting {
 		return err
 	}
-	if err := h.executions.Save(ctx, execution); err != nil {
+	if err := CommitExecution(ctx, h.tx, h.executions, execution); err != nil {
 		return err
 	}
 	submitted, err := h.executions.Get(ctx, execution.ID)

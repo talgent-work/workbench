@@ -101,7 +101,7 @@ type recoveryFixture struct {
 
 func newRecoveryFixture(app *application.Application, lookups executionLookups, storage command.StoragePort) *recoveryFixture {
 	f := &recoveryFixture{executions: &commandtest.Executions{}, environment: &commandtest.Environment{}, enqueuer: &recordingEnqueuer{}}
-	reconciliation := command.NewReconcileExecutionHandler(time.Now, domain.LeaseTerms{}, commandtest.CreationWaits, f.executions, f.environment, commandtest.NewHarness(), &commandtest.Computers{}, commandtest.Supplies(&commandtest.Storage{}, &commandtest.Accounts{}))
+	reconciliation := command.NewReconcileExecutionHandler(time.Now, domain.LeaseTerms{}, commandtest.CreationWaits, f.executions, f.environment, commandtest.NewHarness(), &commandtest.Computers{}, commandtest.Supplies(&commandtest.Storage{}, &commandtest.Accounts{}), commandtest.NewTransactions())
 	f.recovery = application.NewRecovery(app, f.enqueuer, f.enqueuer, f.executions, lookups, reconciliation, storage, nil)
 	return f
 }
@@ -307,7 +307,7 @@ func TestSweepWakesEveryUnfinishedObligationAcrossPages(t *testing.T) {
 		executions = append(executions, fmt.Sprintf("execution-%03d", n))
 	}
 	works := recoveryWorks{ids: []string{"work-1", "work-2"}}
-	app := &application.Application{Queries: application.Queries{
+	app := &application.Application{Transactions: commandtest.NewTransactions(), Queries: application.Queries{
 		ListRecoveryWorks: query.NewListRecoveryWorksHandler(works),
 	}}
 	f := newRecoveryFixture(app, executionLookups{outstanding: executions}, nil)
@@ -374,7 +374,7 @@ func TestCredentialChangeReachesTheReconciliationOfItsWorks(t *testing.T) {
 // Managed Work's Agent downloads the inputs it needs, and the change only
 // reaches the Works reading it as notices.
 func TestInputChangeWakesNoReconciliation(t *testing.T) {
-	f := newRecoveryFixture(&application.Application{WorkQueries: noInputReaders{}}, executionLookups{}, &commandtest.Storage{})
+	f := newRecoveryFixture(&application.Application{Transactions: commandtest.NewTransactions(), WorkQueries: noInputReaders{}}, executionLookups{}, &commandtest.Storage{})
 	f.execution(t, "work-1", domain.RealizationManaged, bound(t))
 	require.NoError(t, f.recovery.InputsChanged(context.Background(), changeIn("owner-1")))
 	require.Empty(t, f.enqueuer.keys)

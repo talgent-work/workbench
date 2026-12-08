@@ -16,8 +16,8 @@ func TestControlDeniesUnauthorizedCallerBeforeAccessingSession(t *testing.T) {
 	denied := errors.New("session access denied")
 	access := sessionAccess{err: denied}
 	request := command.WorkControl{SubjectID: "other-user", WorkID: "private-session", RequestID: "stop"}
-	require.ErrorIs(t, command.NewStopWorkHandler(nil, access, nil).Handle(context.Background(), request), denied)
-	require.ErrorIs(t, command.NewCloseWorkHandler(nil, access, nil, &commandtest.InputBuffer{}).Handle(context.Background(), request), denied)
+	require.ErrorIs(t, command.NewStopWorkHandler(nil, access, nil, commandtest.NewTransactions()).Handle(context.Background(), request), denied)
+	require.ErrorIs(t, command.NewCloseWorkHandler(nil, access, nil, &commandtest.InputBuffer{}, commandtest.NewTransactions()).Handle(context.Background(), request), denied)
 	require.ErrorIs(t, deliveryErr(command.NewDeliverWorkInputHandler(nil, access, nil).Deliver(context.Background(), command.DeliverWorkInput{SubjectID: "other-user", WorkID: "private-session", Input: command.ExecutionInput{Text: "message"}})), denied)
 	require.ErrorIs(t, command.NewRespondWorkInteractionHandler(nil, access, nil).Handle(context.Background(), command.RespondWorkInteraction{SubjectID: "other-user", WorkID: "private-session"}), denied)
 }
@@ -27,7 +27,7 @@ func TestControlDeniesUnauthorizedCallerBeforeAccessingSession(t *testing.T) {
 func TestStopKeepsItsExitRequestForRecovery(t *testing.T) {
 	ctx := context.Background()
 	w := runningWorld(t)
-	require.NoError(t, command.NewStopWorkHandler(w.works, sessionAccess{}, w.executions).Handle(ctx, command.WorkControl{SubjectID: "owner", WorkID: w.work().ID, RequestID: "stop"}))
+	require.NoError(t, command.NewStopWorkHandler(w.works, sessionAccess{}, w.executions, commandtest.NewTransactions()).Handle(ctx, command.WorkControl{SubjectID: "owner", WorkID: w.work().ID, RequestID: "stop"}))
 	require.Equal(t, domain.WorkStopping, w.work().State)
 	require.Equal(t, "stop", w.work().StopRequestReference)
 	require.Equal(t, []string{"stop"}, w.works.stopRequests(), "the stop asks the process to exit once committed")
@@ -43,7 +43,7 @@ func TestStopKeepsItsExitRequestForRecovery(t *testing.T) {
 func TestCloseAcceptanceDoesNotWaitForExecutionControl(t *testing.T) {
 	session := stoppingSession(t)
 	store := &feedbackSessionStore{session: session}
-	err := command.NewCloseWorkHandler(store, sessionAccess{}, &commandtest.Executions{}, &commandtest.InputBuffer{}).Handle(context.Background(), command.WorkControl{SubjectID: "owner", WorkID: session.ID, RequestID: "close"})
+	err := command.NewCloseWorkHandler(store, sessionAccess{}, &commandtest.Executions{}, &commandtest.InputBuffer{}, commandtest.NewTransactions()).Handle(context.Background(), command.WorkControl{SubjectID: "owner", WorkID: session.ID, RequestID: "close"})
 	require.NoError(t, err)
 	require.Equal(t, domain.WorkStopping, store.session.State, "a stopping Work closes once it has stopped")
 	require.Equal(t, "close", store.session.CloseRequestReference)
@@ -66,13 +66,13 @@ func TestControlPersistsBeforeRequestingAnExit(t *testing.T) {
 			if closeSession {
 				store := &feedbackSessionStore{session: stoppingSession(t)}
 				request.WorkID = store.session.ID
-				require.NoError(t, command.NewCloseWorkHandler(store, sessionAccess{}, &commandtest.Executions{}, &commandtest.InputBuffer{}).Handle(context.Background(), request))
+				require.NoError(t, command.NewCloseWorkHandler(store, sessionAccess{}, &commandtest.Executions{}, &commandtest.InputBuffer{}, commandtest.NewTransactions()).Handle(context.Background(), request))
 				require.Empty(t, store.stopRequests(), "the kept close is applied by recovery")
 				return
 			}
 			store := &feedbackSessionStore{session: runningSession(t)}
 			request.WorkID = store.session.ID
-			require.NoError(t, command.NewStopWorkHandler(store, sessionAccess{}, &commandtest.Executions{}).Handle(context.Background(), request))
+			require.NoError(t, command.NewStopWorkHandler(store, sessionAccess{}, &commandtest.Executions{}, commandtest.NewTransactions()).Handle(context.Background(), request))
 			require.Equal(t, 1, store.saves)
 			require.Equal(t, []string{"stop"}, store.stopRequests())
 		})
@@ -82,7 +82,7 @@ func TestControlPersistsBeforeRequestingAnExit(t *testing.T) {
 func TestControlSaveFailureDoesNotStopExecutor(t *testing.T) {
 	failure := errors.New("database unavailable")
 	store := &feedbackSessionStore{session: runningSession(t), saveErr: failure}
-	err := command.NewStopWorkHandler(store, sessionAccess{}, &commandtest.Executions{}).Handle(context.Background(), command.WorkControl{SubjectID: "owner", WorkID: store.session.ID, RequestID: "stop"})
+	err := command.NewStopWorkHandler(store, sessionAccess{}, &commandtest.Executions{}, commandtest.NewTransactions()).Handle(context.Background(), command.WorkControl{SubjectID: "owner", WorkID: store.session.ID, RequestID: "stop"})
 	require.ErrorIs(t, err, failure)
 	require.Empty(t, store.stopRequests(), "rejected persistence must not change the external execution")
 	require.Equal(t, domain.WorkWorking, store.session.State)
@@ -93,7 +93,7 @@ func TestControlSaveFailureDoesNotStopExecutor(t *testing.T) {
 func TestExitAfterAStopCompletesTheStop(t *testing.T) {
 	ctx := context.Background()
 	w := runningWorld(t)
-	require.NoError(t, command.NewStopWorkHandler(w.works, sessionAccess{}, w.executions).Handle(ctx, command.WorkControl{SubjectID: "owner", WorkID: w.work().ID, RequestID: "stop"}))
+	require.NoError(t, command.NewStopWorkHandler(w.works, sessionAccess{}, w.executions, commandtest.NewTransactions()).Handle(ctx, command.WorkControl{SubjectID: "owner", WorkID: w.work().ID, RequestID: "stop"}))
 	require.NoError(t, w.coordination.RequestProcessExit(ctx, w.work().ID))
 	w.exit(t, 0)
 	w.release(t)
@@ -109,11 +109,11 @@ func TestStopUnderStaleWorkVersionIsRejected(t *testing.T) {
 	session.Version = 7
 	store := &feedbackSessionStore{session: session}
 	stale := 6
-	err := command.NewStopWorkHandler(store, sessionAccess{}, &commandtest.Executions{}).Handle(context.Background(), command.WorkControl{SubjectID: "owner", WorkID: session.ID, RequestID: "stop", ExpectedVersion: &stale})
+	err := command.NewStopWorkHandler(store, sessionAccess{}, &commandtest.Executions{}, commandtest.NewTransactions()).Handle(context.Background(), command.WorkControl{SubjectID: "owner", WorkID: session.ID, RequestID: "stop", ExpectedVersion: &stale})
 	require.ErrorIs(t, err, domain.ErrConcurrentModification)
 	require.Zero(t, store.saves)
 	require.Equal(t, domain.WorkWorking, store.session.State)
 	current := 7
-	require.NoError(t, command.NewStopWorkHandler(store, sessionAccess{}, &commandtest.Executions{}).Handle(context.Background(), command.WorkControl{SubjectID: "owner", WorkID: session.ID, RequestID: "stop", ExpectedVersion: &current}))
+	require.NoError(t, command.NewStopWorkHandler(store, sessionAccess{}, &commandtest.Executions{}, commandtest.NewTransactions()).Handle(context.Background(), command.WorkControl{SubjectID: "owner", WorkID: session.ID, RequestID: "stop", ExpectedVersion: &current}))
 	require.Equal(t, domain.WorkStopping, store.session.State)
 }

@@ -67,7 +67,7 @@ func TestRestartStartupRetriesRetainedInitialInput(t *testing.T) {
 	require.Equal(t, "failed", failed.StartupProgress.Status)
 	require.Equal(t, "workspace", failed.StartupProgress.Stages[2].Stage)
 
-	_, err = workRef(id)(command.NewRestartWorkHandler(time.Now, f.sessions, f.agents, auth, computertest.Checked(capacity), querytest.ProvidedModels(), commandtest.UnchangedPlugins{}).Handle(ctx, command.StartWork{SubjectID: "owner", WorkID: id, RequestID: uuid.NewString()}))
+	_, err = workRef(id)(command.NewRestartWorkHandler(time.Now, f.sessions, f.agents, auth, computertest.Checked(capacity), querytest.ProvidedModels(), commandtest.UnchangedPlugins{}, commandtest.NewTransactions()).Handle(ctx, command.StartWork{SubjectID: "owner", WorkID: id, RequestID: uuid.NewString()}))
 	require.NoError(t, err)
 	starting, err := reader.GetWorkView(ctx, id)
 	require.NoError(t, err)
@@ -106,11 +106,11 @@ func TestOwnerWorkViewAndControlsUseOnlyAgentFacts(t *testing.T) {
 		sessions := infrastructure.NewAgentWorkRepository(db, time.Now)
 		definitions := infrastructure.NewAgentDefinitionRepository(db, time.Now)
 		reader := infrastructure.NewWorkQueryRepository(db)
-		app := &application.Application{WorkPrincipals: principal, WorkQueries: reader, Commands: application.Commands{
-			StopWork:    command.NewStopWorkHandler(sessions, principal, executionsOf(db)),
-			ResumeWork:  command.NewResumeWorkHandler(time.Now, sessions, definitions, principal, computertest.Checked(capacity), querytest.ProvidedModels(), commandtest.UnchangedPlugins{}),
-			RestartWork: command.NewRestartWorkHandler(time.Now, sessions, definitions, principal, computertest.Checked(capacity), querytest.ProvidedModels(), commandtest.UnchangedPlugins{}),
-			CloseWork:   command.NewCloseWorkHandler(sessions, principal, executionsOf(db), &commandtest.InputBuffer{}),
+		app := &application.Application{Transactions: commandtest.NewTransactions(), WorkPrincipals: principal, WorkQueries: reader, Commands: application.Commands{
+			StopWork:    command.NewStopWorkHandler(sessions, principal, executionsOf(db), commandtest.NewTransactions()),
+			ResumeWork:  command.NewResumeWorkHandler(time.Now, sessions, definitions, principal, computertest.Checked(capacity), querytest.ProvidedModels(), commandtest.UnchangedPlugins{}, commandtest.NewTransactions()),
+			RestartWork: command.NewRestartWorkHandler(time.Now, sessions, definitions, principal, computertest.Checked(capacity), querytest.ProvidedModels(), commandtest.UnchangedPlugins{}, commandtest.NewTransactions()),
+			CloseWork:   command.NewCloseWorkHandler(sessions, principal, executionsOf(db), &commandtest.InputBuffer{}, commandtest.NewTransactions()),
 		}, Queries: application.Queries{GetWorkView: query.NewGetWorkViewHandler(principal, reader, execution.NewExecutionQueryRepository(db))}}
 		handler := connecttest.Handler(func(s *connect.Server) {
 			agentpublicv1connect.RegisterAgentWorkServiceHandler(s, transport.NewWorkHandler(app))
@@ -159,12 +159,12 @@ func TestOwnerWorkViewAndControlsUseOnlyAgentFacts(t *testing.T) {
 	require.Equal(t, "not_checked_out", inputView.StartupRequest.Repositories[0].CheckoutStatus, "a repository the preparation did not report is degraded, not retried")
 	require.Equal(t, "active", inputView.StartupProgress.Stages[4].Status)
 	require.Greater(t, inputView.StartupProgress.Revision, startingView.StartupProgress.Revision)
-	require.NoError(t, command.NewInputAcceptance(f.sessions, &commandtest.InputBuffer{}).HandOffInitialTaskInput(ctx, id))
+	require.NoError(t, command.NewInputAcceptance(f.sessions, &commandtest.InputBuffer{}, commandtest.NewTransactions()).HandOffInitialTaskInput(ctx, id))
 	completeView := read("working")
 	require.Equal(t, "completed", completeView.StartupProgress.Status)
 	require.Greater(t, completeView.StartupProgress.Revision, inputView.StartupProgress.Revision)
 	feedbackHTTP := connecttest.Handler(func(s *connect.Server) {
-		agentprivatev1connect.RegisterExecutionFeedbackServiceHandler(s, transport.NewFeedbackHandler(&application.Application{Commands: application.Commands{ApplyExecutionFeedback: feedback.feedback}}, nil, "progress-test"))
+		agentprivatev1connect.RegisterExecutionFeedbackServiceHandler(s, transport.NewFeedbackHandler(&application.Application{Transactions: commandtest.NewTransactions(), Commands: application.Commands{ApplyExecutionFeedback: feedback.feedback}}, nil, "progress-test"))
 	})
 	feedbackServer := httptest.NewServer(feedbackHTTP)
 	t.Cleanup(feedbackServer.Close)

@@ -43,7 +43,7 @@ func (a pluginResultAccess) AuthorizeWork(_ context.Context, actor, workID strin
 
 func TestPluginResultsThroughAuthenticatedPublicAndFeedbackAPIs(t *testing.T) {
 	db, jdb, definitions, works, definition := startingCreationDatabase(t)
-	create := command.NewCreateWorkHandler(time.Now, domain.BuiltInPlugins{}, &commandtest.PersonalVariables{}, definitions, works, access.NewWorkAuthorizer(infrastructure.NewWorkQueryRepository(jdb).WorkOwners), creationModels(), commandtest.StartCatalog(&creationCatalog{}, creationConnections{}), computertest.Checked(&initialCreationCapacity{}), creationPreparation(jdb, creationModels()))
+	create := command.NewCreateWorkHandler(time.Now, domain.BuiltInPlugins{}, &commandtest.PersonalVariables{}, definitions, works, access.NewWorkAuthorizer(infrastructure.NewWorkQueryRepository(jdb).WorkOwners), creationModels(), commandtest.StartCatalog(&creationCatalog{}, creationConnections{}), computertest.Checked(&initialCreationCapacity{}), creationPreparation(jdb, creationModels()), commandtest.NewTransactions())
 	id, err := create.Handle(t.Context(), creationInput(definition.ID, "plugin-results"))
 	require.NoError(t, err)
 	work, err := works.Get(t.Context(), id)
@@ -57,7 +57,7 @@ func TestPluginResultsThroughAuthenticatedPublicAndFeedbackAPIs(t *testing.T) {
 	require.NoError(t, works.Save(t.Context(), work))
 	before, err := works.Get(t.Context(), id)
 	require.NoError(t, err)
-	app := &application.Application{Works: works, WorkPrincipals: pluginResultAccess{workID: id}, ExecutionQueries: execution.NewExecutionQueryRepository(jdb),
+	app := &application.Application{Transactions: commandtest.NewTransactions(), Works: works, WorkPrincipals: pluginResultAccess{workID: id}, ExecutionQueries: execution.NewExecutionQueryRepository(jdb),
 		Commands: application.Commands{ApplyExecutionFeedback: run.feedback}}
 	mux := http.NewServeMux()
 	path, handler := "/"+agentpublicv1connect.AgentWorkServiceName+"/", connecttest.Handler(func(s *connect.Server) {

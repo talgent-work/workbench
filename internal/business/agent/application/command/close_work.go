@@ -17,8 +17,8 @@ type CloseWorkHandler struct {
 	buffer  DispatcherPort
 }
 
-func NewCloseWorkHandler(sessions domain.AgentWorkRepository, authorization access.WorkAuthorizer, executions domain.AgentExecutionRepository, buffer DispatcherPort) *CloseWorkHandler {
-	return &CloseWorkHandler{control: sessionControl{sessions: sessions, access: authorization, executions: executions}, buffer: buffer}
+func NewCloseWorkHandler(sessions domain.AgentWorkRepository, authorization access.WorkAuthorizer, executions domain.AgentExecutionRepository, buffer DispatcherPort, tx Transactions) *CloseWorkHandler {
+	return &CloseWorkHandler{control: sessionControl{sessions: sessions, access: authorization, executions: executions, tx: tx}, buffer: buffer}
 }
 
 func (h *CloseWorkHandler) Handle(ctx context.Context, request WorkControl) error {
@@ -42,21 +42,23 @@ func (h *CloseWorkHandler) CloseForRemovedApplication(ctx context.Context, defin
 	if definition == nil || !definition.AdmitsRemovedApplicationClose(applicationID) {
 		return access.ErrAccessDenied
 	}
-	work, err := h.control.sessions.Get(ctx, workID)
-	if err != nil {
-		return err
-	}
-	if work.AgentID != definition.ID {
-		return access.ErrAccessDenied
-	}
-	facts, err := h.facts(ctx, work)
-	if err != nil {
-		return err
-	}
-	if err := work.Close(uuid.Must(uuid.NewV7()).String(), facts); err != nil {
-		return err
-	}
-	return h.control.sessions.Save(ctx, work)
+	return h.control.tx.Within(ctx, func(ctx context.Context) error {
+		work, err := h.control.sessions.Get(ctx, workID)
+		if err != nil {
+			return err
+		}
+		if work.AgentID != definition.ID {
+			return access.ErrAccessDenied
+		}
+		facts, err := h.facts(ctx, work)
+		if err != nil {
+			return err
+		}
+		if err := work.Close(uuid.Must(uuid.NewV7()).String(), facts); err != nil {
+			return err
+		}
+		return SaveWork(ctx, h.control.tx, h.control.sessions, work)
+	})
 }
 
 // ApplyKeptClose applies the close request a Work kept while it stopped. The
@@ -64,21 +66,23 @@ func (h *CloseWorkHandler) CloseForRemovedApplication(ctx context.Context, defin
 // it does nothing for a Work with no such request or still stopping. Recovery
 // empties the input buffer of a Work that entered Closing.
 func (h *CloseWorkHandler) ApplyKeptClose(ctx context.Context, workID string) error {
-	work, err := h.control.sessions.Get(ctx, workID)
-	if err != nil {
-		return err
-	}
-	if !work.KeptCloseApplicable() {
-		return nil
-	}
-	facts, err := h.facts(ctx, work)
-	if err != nil {
-		return err
-	}
-	if err := work.Close(work.CloseRequestReference, facts); err != nil {
-		return err
-	}
-	return h.control.sessions.Save(ctx, work)
+	return h.control.tx.Within(ctx, func(ctx context.Context) error {
+		work, err := h.control.sessions.Get(ctx, workID)
+		if err != nil {
+			return err
+		}
+		if !work.KeptCloseApplicable() {
+			return nil
+		}
+		facts, err := h.facts(ctx, work)
+		if err != nil {
+			return err
+		}
+		if err := work.Close(work.CloseRequestReference, facts); err != nil {
+			return err
+		}
+		return SaveWork(ctx, h.control.tx, h.control.sessions, work)
+	})
 }
 
 // facts supplies the obligations a close must not discard.

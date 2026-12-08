@@ -36,7 +36,7 @@ func TestLaterInputFollowsThePendingInitialTaskInput(t *testing.T) {
 	ctx := context.Background()
 	sessions, initial := workHoldingInitialTaskInput(t)
 	buffer := &commandtest.InputBuffer{}
-	deliver := command.NewDeliverWorkInputHandler(sessions, sessionAccess{}, command.NewInputAcceptance(sessions, buffer))
+	deliver := command.NewDeliverWorkInputHandler(sessions, sessionAccess{}, command.NewInputAcceptance(sessions, buffer, commandtest.NewTransactions()))
 	later := command.ExecutionInput{ID: uuid.NewString(), Text: "follow-up"}
 
 	handOff, err := deliver.Deliver(ctx, command.DeliverWorkInput{SubjectID: "owner", WorkID: sessions.session.ID, Input: later})
@@ -54,7 +54,7 @@ func TestReplayedLaterInputCommitsTheInitialTaskInputHandOff(t *testing.T) {
 	sessions, initial := workHoldingInitialTaskInput(t)
 	later := command.ExecutionInput{ID: uuid.NewString(), Text: "follow-up"}
 	buffer := &commandtest.InputBuffer{Inputs: []command.ExecutionInput{later}}
-	deliver := command.NewDeliverWorkInputHandler(sessions, sessionAccess{}, command.NewInputAcceptance(sessions, buffer))
+	deliver := command.NewDeliverWorkInputHandler(sessions, sessionAccess{}, command.NewInputAcceptance(sessions, buffer, commandtest.NewTransactions()))
 
 	handOff, err := deliver.Deliver(ctx, command.DeliverWorkInput{SubjectID: "owner", WorkID: sessions.session.ID, Input: later})
 	require.NoError(t, err)
@@ -70,7 +70,7 @@ func TestWorkRecoveryHandsOffAPendingInitialTaskInput(t *testing.T) {
 	ctx := context.Background()
 	sessions, initial := workHoldingInitialTaskInput(t)
 	buffer := &commandtest.InputBuffer{}
-	recover := command.NewRecoverWorkHandler(time.Now, sessions, buffer, command.NewInputAcceptance(sessions, buffer), &commandtest.InputSettlements{}, nil)
+	recover := command.NewRecoverWorkHandler(time.Now, sessions, buffer, command.NewInputAcceptance(sessions, buffer, commandtest.NewTransactions()), commandtest.NewTransactions(), nil)
 
 	buffer.Err = errors.New("buffer unavailable")
 	require.ErrorIs(t, recover.Handle(ctx, sessions.session.ID), buffer.Err)

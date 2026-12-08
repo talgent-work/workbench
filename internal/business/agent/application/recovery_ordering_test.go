@@ -90,13 +90,13 @@ func abandonedStart(t *testing.T) *recoveryWorld {
 	executions.Put(execution)
 
 	w := &recoveryWorld{works: &recoveredWorks{work: *work}, executions: executions, harness: commandtest.NewHarness()}
-	settlements := &commandtest.InputSettlements{}
-	coordination := command.NewExecutionCoordination(time.Now, w.works, commandtest.Definitions{}, &commandtest.PersonalVariables{}, executions, &commandtest.Computers{}, w.harness)
-	app := &application.Application{Commands: application.Commands{
+	settlements := commandtest.NewTransactions()
+	coordination := command.NewExecutionCoordination(time.Now, w.works, commandtest.Definitions{}, &commandtest.PersonalVariables{}, executions, &commandtest.Computers{}, w.harness, commandtest.NewTransactions())
+	app := &application.Application{Transactions: commandtest.NewTransactions(), Commands: application.Commands{
 		ExecutionCoordination:  coordination,
-		RecoverWork:            command.NewRecoverWorkHandler(time.Now, w.works, w.harness, command.NewInputAcceptance(w.works, w.harness), settlements, nil),
-		ApplyExecutionFeedback: command.NewApplyExecutionFeedbackHandler(time.Now, w.works, executions, coordination, w.harness, settlements),
-		CloseWork:              command.NewCloseWorkHandler(w.works, nil, executions, w.harness.InputBuffer),
+		RecoverWork:            command.NewRecoverWorkHandler(time.Now, w.works, w.harness, command.NewInputAcceptance(w.works, w.harness, commandtest.NewTransactions()), settlements, nil),
+		ApplyExecutionFeedback: command.NewApplyExecutionFeedbackHandler(time.Now, w.works, executions, coordination, w.harness, commandtest.NewTransactions()),
+		CloseWork:              command.NewCloseWorkHandler(w.works, nil, executions, w.harness.InputBuffer, commandtest.NewTransactions()),
 	}}
 	w.recovery = application.NewRecovery(app, nil, &commandtest.ObjectTasks{}, executions, nil, nil, nil, nil)
 	return w

@@ -97,8 +97,8 @@ func newCloudStartWith(t *testing.T, capabilities domain.CapabilitySnapshot) *cl
 	connections, err := NewNativeConnections(p, p.credentials, http.DefaultClient, "http://dispatcher.invalid", "fixture")
 	require.NoError(t, err)
 	f.works, f.steps = works, newExecutionSteps(t, p, connections, f.readings, nil, f.now)
-	f.coordination = command.NewExecutionCoordination(f.now, works, commandtest.Definitions{}, &commandtest.PersonalVariables{}, f.steps.executions, f.steps.desks, f.steps.harness)
-	f.recovery = command.NewRecoverWorkHandler(f.now, works, f.steps.harness, command.NewInputAcceptance(works, &commandtest.InputBuffer{}), &commandtest.InputSettlements{}, nil)
+	f.coordination = command.NewExecutionCoordination(f.now, works, commandtest.Definitions{}, &commandtest.PersonalVariables{}, f.steps.executions, f.steps.desks, f.steps.harness, commandtest.NewTransactions())
+	f.recovery = command.NewRecoverWorkHandler(f.now, works, f.steps.harness, command.NewInputAcceptance(works, &commandtest.InputBuffer{}, commandtest.NewTransactions()), commandtest.NewTransactions(), nil)
 
 	definitions := infrastructure.NewAgentDefinitionRepository(jdb, f.now)
 	definition, err := domain.NewAgentDefinition(domain.AgentDefinitionInput{Owners: []string{"owner"}, Purpose: "work", AgentName: "Fixture Agent", UsageScope: domain.UsageScope{Kind: "employee", Reference: uuid.NewString()}})

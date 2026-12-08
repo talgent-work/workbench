@@ -24,10 +24,11 @@ type ExecutionCoordination struct {
 	executions  domain.AgentExecutionRepository
 	computers   ComputerPort
 	buffer      DispatcherPort
+	tx          Transactions
 }
 
-func NewExecutionCoordination(now func() time.Time, works domain.AgentWorkRepository, definitions domain.AgentDefinitionRepository, variables domain.PersonalVariableSetRepository, executions domain.AgentExecutionRepository, computers ComputerPort, buffer DispatcherPort) *ExecutionCoordination {
-	return &ExecutionCoordination{now: now, works: works, definitions: definitions, variables: variables, executions: executions, computers: computers, buffer: buffer}
+func NewExecutionCoordination(now func() time.Time, works domain.AgentWorkRepository, definitions domain.AgentDefinitionRepository, variables domain.PersonalVariableSetRepository, executions domain.AgentExecutionRepository, computers ComputerPort, buffer DispatcherPort, tx Transactions) *ExecutionCoordination {
+	return &ExecutionCoordination{now: now, works: works, definitions: definitions, variables: variables, executions: executions, computers: computers, buffer: buffer, tx: tx}
 }
 
 // Coordinate applies every report the Work's current execution made, its
@@ -82,7 +83,7 @@ func (c *ExecutionCoordination) begin(ctx context.Context, work *domain.AgentWor
 			return err
 		}
 		if superseded {
-			if err := c.executions.Save(ctx, current); err != nil {
+			if err := CommitExecution(ctx, c.tx, c.executions, current); err != nil {
 				return err
 			}
 		}
@@ -109,7 +110,7 @@ func (c *ExecutionCoordination) begin(ctx context.Context, work *domain.AgentWor
 	if err != nil {
 		return err
 	}
-	return c.executions.Save(ctx, execution)
+	return CommitExecution(ctx, c.tx, c.executions, execution)
 }
 
 // personalVariables are the current values a start of the Work takes: those
@@ -166,7 +167,7 @@ func (c *ExecutionCoordination) passRequest(ctx context.Context, workID string, 
 		if changed, err = pass(work, execution); err != nil || !changed {
 			return err
 		}
-		if err = c.executions.Save(ctx, execution); !errors.Is(err, domain.ErrConcurrentModification) {
+		if err = CommitExecution(ctx, c.tx, c.executions, execution); !errors.Is(err, domain.ErrConcurrentModification) {
 			return err
 		}
 	}
@@ -230,7 +231,7 @@ func (c *ExecutionCoordination) applyExecution(ctx context.Context, workID strin
 				return err
 			}
 		}
-		if err = c.works.Save(ctx, work); !errors.Is(err, domain.ErrConcurrentModification) {
+		if err = CommitWork(ctx, c.tx, c.works, work); !errors.Is(err, domain.ErrConcurrentModification) {
 			return err
 		}
 	}

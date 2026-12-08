@@ -22,29 +22,32 @@ type sessionControl struct {
 	sessions   domain.AgentWorkRepository
 	access     access.WorkAuthorizer
 	executions domain.AgentExecutionRepository
+	tx         Transactions
 }
 
 func (h sessionControl) apply(ctx context.Context, request WorkControl, change func(context.Context, *domain.AgentWork, string) error) error {
 	if err := h.access.AuthorizeWork(ctx, request.SubjectID, request.WorkID); err != nil {
 		return err
 	}
-	session, err := h.sessions.Get(ctx, request.WorkID)
-	if err != nil {
-		return err
-	}
-	if request.ExpectedVersion != nil && *request.ExpectedVersion != session.Version {
-		return domain.ErrConcurrentModification
-	}
-	if err := change(ctx, session, request.RequestID); err != nil {
-		return err
-	}
-	return h.sessions.Save(ctx, session)
+	return h.tx.Within(ctx, func(ctx context.Context) error {
+		session, err := h.sessions.Get(ctx, request.WorkID)
+		if err != nil {
+			return err
+		}
+		if request.ExpectedVersion != nil && *request.ExpectedVersion != session.Version {
+			return domain.ErrConcurrentModification
+		}
+		if err := change(ctx, session, request.RequestID); err != nil {
+			return err
+		}
+		return SaveWork(ctx, h.tx, h.sessions, session)
+	})
 }
 
 type StopWorkHandler struct{ control sessionControl }
 
-func NewStopWorkHandler(sessions domain.AgentWorkRepository, access access.WorkAuthorizer, executions domain.AgentExecutionRepository) *StopWorkHandler {
-	return &StopWorkHandler{control: sessionControl{sessions: sessions, access: access, executions: executions}}
+func NewStopWorkHandler(sessions domain.AgentWorkRepository, access access.WorkAuthorizer, executions domain.AgentExecutionRepository, tx Transactions) *StopWorkHandler {
+	return &StopWorkHandler{control: sessionControl{sessions: sessions, access: access, executions: executions, tx: tx}}
 }
 
 // Handle stops the Work, withdrawing a start that still waits for its Desk.

@@ -76,9 +76,9 @@ func newRunsAt(t testing.TB, db *jimuxorm.DB, works domain.AgentWorkRepository, 
 // from buffer.
 func newRunsWith(t testing.TB, db *jimuxorm.DB, works domain.AgentWorkRepository, now func() time.Time, buffer command.DispatcherPort) *runs {
 	executions := execution.NewAgentExecutionRepository(db, sealingtest.Sealer(), now)
-	coordination := command.NewExecutionCoordination(now, works, commandtest.Definitions{}, &commandtest.PersonalVariables{}, executions, computertest.Checked(startupAuthority{}), buffer)
+	coordination := command.NewExecutionCoordination(now, works, commandtest.Definitions{}, &commandtest.PersonalVariables{}, executions, computertest.Checked(startupAuthority{}), buffer, commandtest.NewTransactions())
 	return &runs{t: t, now: now, works: works, executions: executions, coordination: coordination,
-		feedback: command.NewApplyExecutionFeedbackHandler(now, works, executions, coordination, buffer, &commandtest.InputSettlements{})}
+		feedback: command.NewApplyExecutionFeedbackHandler(now, works, executions, coordination, buffer, commandtest.NewTransactions())}
 }
 
 // launch begins the Work's admitted start and launches its process.

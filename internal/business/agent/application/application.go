@@ -79,9 +79,12 @@ type Application struct {
 	// Accounts answers Account's Application Ownership Query, which admits
 	// an Application Owner to the Application's Agent.
 	Accounts command.AccountPort
-	Logger   *slog.Logger
-	Commands Commands
-	Queries  Queries
+	// Transactions commits the Works the Application's own use cases change,
+	// with their events.
+	Transactions command.Transactions
+	Logger       *slog.Logger
+	Commands     Commands
+	Queries      Queries
 }
 
 func NewApplication(
@@ -133,8 +136,9 @@ func NewApplication(
 	submitted *query.ListSubmittedPreparationsHandler,
 	reconcileDesks *command.ReconcileDesksHandler,
 	coordination *command.ExecutionCoordination,
+	transactions command.Transactions,
 ) *Application {
-	return &Application{WorkPrincipals: workPrincipals,
+	return &Application{WorkPrincipals: workPrincipals, Transactions: transactions,
 		Harness:           harness,
 		ExecutionQueries:  executionQueries,
 		Catalog:           catalog,
