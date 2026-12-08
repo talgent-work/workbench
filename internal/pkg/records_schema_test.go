@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	outboxxorm "github.com/go-jimu/contrib/event/outbox/xorm"
-	idemxorm "github.com/go-jimu/contrib/idempotency/xorm"
 	inboxxorm "github.com/go-jimu/contrib/message/inbox/xorm"
 	jimuxorm "github.com/go-jimu/contrib/transaction/xorm"
 	"github.com/stretchr/testify/require"
@@ -20,12 +19,11 @@ import (
 	"github.com/talgent-work/workbench/internal/business/marketplace"
 	"github.com/talgent-work/workbench/internal/business/storage"
 	"github.com/talgent-work/workbench/internal/pkg/eventbus"
-	"github.com/talgent-work/workbench/internal/pkg/idempotency"
 	"github.com/talgent-work/workbench/internal/pkg/messagebus"
 )
 
-// The schema every database is created with holds each context's Outbox,
-// Inbox and idempotency tables exactly as the go-jimu stores define them, so
+// The schema every database is created with holds each context's Outbox
+// and Inbox tables exactly as the go-jimu stores define them, so
 // a store upgrade that changes its schema fails here until the schema and a
 // migration follow.
 func TestTheSchemaHoldsEachContextsRecordTablesAsTheirStoresDefineThem(t *testing.T) {
@@ -47,11 +45,6 @@ func TestTheSchemaHoldsEachContextsRecordTablesAsTheirStoresDefineThem(t *testin
 	inboxStore, err := inboxxorm.New(db, inboxxorm.WithTable(messagebus.InboxTable(agent.Context)))
 	require.NoError(t, err)
 	statements = append(statements, inboxStore.Schema())
-	for _, context := range []string{account.Context, storage.Context} {
-		store, err := idemxorm.New(db, idemxorm.WithTable(idempotency.Table(context)))
-		require.NoError(t, err)
-		statements = append(statements, store.Schema())
-	}
 	for _, statement := range statements {
 		require.True(t, strings.Contains(string(schema), statement+";"), "001_workbench.sql lacks, unchanged:\n%s", statement)
 	}

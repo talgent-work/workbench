@@ -23,7 +23,6 @@ func TestTheGroupStartsRuntimesByStageBeforeTheEntryPoints(t *testing.T) {
 	var journal journal
 	in := processRuntimes{
 		Runtimes: []runtimes.Runtime{
-			{Name: "storage.idempotency", Stage: runtimes.Retention, Service: journal.service("storage.idempotency")},
 			{Name: "agent.outbox", Stage: runtimes.Relay, Service: journal.service("agent.outbox")},
 			{Name: "marketplace.inbox", Stage: runtimes.Retention, Service: journal.service("marketplace.inbox")},
 			{Name: "account.outbox", Stage: runtimes.Relay, Service: journal.service("account.outbox")},
@@ -40,10 +39,10 @@ func TestTheGroupStartsRuntimesByStageBeforeTheEntryPoints(t *testing.T) {
 
 	require.Equal(t, []string{
 		"start account.outbox", "start agent.outbox",
-		"start marketplace.inbox", "start storage.idempotency",
+		"start marketplace.inbox",
 		"start consumer",
 		"stop consumer",
-		"stop storage.idempotency", "stop marketplace.inbox",
+		"stop marketplace.inbox",
 		"stop agent.outbox", "stop account.outbox",
 	}, journal.entries())
 }

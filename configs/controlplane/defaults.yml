@@ -24,12 +24,6 @@ outbox:
 inbox:
   retention: "168h"
   purge-interval: "1h"
-# A command repeated under its idempotency key replays its first result for
-# the ttl; a repeat while it runs is refused until its lease ends.
-idempotency:
-  lease: "30s"
-  ttl: "24h"
-  purge-interval: "1h"
 nats:
   url: "${NATS_URL:nats://localhost:4222}"
 # Storage's and Marketplace's records.

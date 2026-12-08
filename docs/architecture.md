@@ -76,7 +76,7 @@ a context that reads another's record does so through its own adapter.
 
 `pkg.Lifecycle` runs each process in one go-jimu `lifecycle.Group`. A process lists it after
 every context. It starts what the contexts run in the background first: each context's Outbox
-Relay, then the Inbox and idempotency purge loops. Then it starts the entry points: the listener,
+Relay, then the Inbox purge loops. Then it starts the entry points: the listener,
 the message consumers and the task lanes. The contexts composed in controlplane call each other's
 procedures over loopback, so the listener accepts calls before consumers and lanes start and until
 they drain; it reports ready only once they run. On stop, readiness is withdrawn first, then
@@ -93,8 +93,8 @@ it succeeds, so each handler is idempotent and reads its event's `EventID` and `
 the clock. Agent's recovery sweep stays as the last resort for what a handler has not done yet.
 
 Every context keeps its own records in its own database, in tables named for it:
-`<context>_outbox_records`, `<context>_inbox_records` and `<context>_idempotency_records`
-(`deploy/middleware/init/mysql/001_workbench.sql`). The `outbox`, `inbox` and `idempotency`
+`<context>_outbox_records` and `<context>_inbox_records`
+(`deploy/middleware/init/mysql/001_workbench.sql`). The `outbox` and `inbox`
 sections of the controlplane configuration set their policies.
 
 Writes go through go-jimu's transaction Manager (`contrib/transaction/xorm`): a repository takes

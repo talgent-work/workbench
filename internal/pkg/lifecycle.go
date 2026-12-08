@@ -44,7 +44,7 @@ type processRuntimes struct {
 //
 //  1. Each context's Outbox Relay, which runs every Domain Event handler
 //     after the commit that raised the event.
-//  2. The purge loops of each context's Inbox and idempotency Guard.
+//  2. The purge loop of each context's Inbox.
 //  3. The listener. The contexts composed in one process call each other's
 //     procedures over loopback, so it accepts calls before the consumers and
 //     lanes start and until they drained.

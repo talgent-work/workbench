@@ -589,11 +589,9 @@ CREATE TABLE IF NOT EXISTS `marketplace_sync_run` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Latest platform synchronization operation';
 
 -- Each context's own records, in its own database: the Outbox records of
--- its must-run handlers, the Inbox records of the messages its handlers
--- applied, and the idempotency records of the commands that carried a key.
--- Each is <context>_outbox_records, <context>_inbox_records or
--- <context>_idempotency_records, so contexts sharing a database never read
--- each other's. The statements are the go-jimu contrib xorm stores' own
+-- its must-run handlers and the Inbox records of the messages its handlers
+-- applied. Each is <context>_outbox_records or <context>_inbox_records, so
+-- contexts sharing a database never read each other's. The statements are the go-jimu contrib xorm stores' own
 -- Schema(), unchanged; internal/pkg/records_schema_test.go keeps them equal.
 
 CREATE TABLE IF NOT EXISTS `account_outbox_records` (
@@ -714,34 +712,3 @@ CREATE TABLE IF NOT EXISTS `agent_inbox_records` (
   KEY idx_processed_at (processed_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
 
-CREATE TABLE IF NOT EXISTS `account_idempotency_records` (
-  scope       VARCHAR(191) NOT NULL,
-  idem_key    VARCHAR(191) NOT NULL,
-  fingerprint VARCHAR(128) NOT NULL,
-  status      TINYINT      NOT NULL,
-  response    LONGBLOB,
-  owner       VARCHAR(191) NOT NULL,
-  attempt     INT          NOT NULL,
-  lease_until BIGINT       NOT NULL,
-  created_at  BIGINT       NOT NULL,
-  updated_at  BIGINT       NOT NULL,
-  expires_at  BIGINT       NOT NULL,
-  PRIMARY KEY (scope, idem_key),
-  KEY idx_expires_at (expires_at)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
-
-CREATE TABLE IF NOT EXISTS `storage_idempotency_records` (
-  scope       VARCHAR(191) NOT NULL,
-  idem_key    VARCHAR(191) NOT NULL,
-  fingerprint VARCHAR(128) NOT NULL,
-  status      TINYINT      NOT NULL,
-  response    LONGBLOB,
-  owner       VARCHAR(191) NOT NULL,
-  attempt     INT          NOT NULL,
-  lease_until BIGINT       NOT NULL,
-  created_at  BIGINT       NOT NULL,
-  updated_at  BIGINT       NOT NULL,
-  expires_at  BIGINT       NOT NULL,
-  PRIMARY KEY (scope, idem_key),
-  KEY idx_expires_at (expires_at)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;

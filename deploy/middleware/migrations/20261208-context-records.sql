@@ -1,7 +1,6 @@
 -- Gives every context its own records in its own database: the Outbox
 -- records through which it now publishes its Integration Messages, at least
--- once, the Inbox records of the messages Agent applied, and the idempotency
--- records of the Account and Storage commands that carry an idempotency key.
+-- once, and the Inbox records of the messages Agent applied.
 -- Each table is named for its context, so contexts that share a database
 -- never read each other's records. The statements repeat their definition in
 -- 001_workbench.sql, the go-jimu contrib xorm stores' own Schema(), unchanged.
@@ -134,34 +133,3 @@ CREATE TABLE IF NOT EXISTS `agent_inbox_records` (
   KEY idx_processed_at (processed_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
 
-CREATE TABLE IF NOT EXISTS `account_idempotency_records` (
-  scope       VARCHAR(191) NOT NULL,
-  idem_key    VARCHAR(191) NOT NULL,
-  fingerprint VARCHAR(128) NOT NULL,
-  status      TINYINT      NOT NULL,
-  response    LONGBLOB,
-  owner       VARCHAR(191) NOT NULL,
-  attempt     INT          NOT NULL,
-  lease_until BIGINT       NOT NULL,
-  created_at  BIGINT       NOT NULL,
-  updated_at  BIGINT       NOT NULL,
-  expires_at  BIGINT       NOT NULL,
-  PRIMARY KEY (scope, idem_key),
-  KEY idx_expires_at (expires_at)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
-
-CREATE TABLE IF NOT EXISTS `storage_idempotency_records` (
-  scope       VARCHAR(191) NOT NULL,
-  idem_key    VARCHAR(191) NOT NULL,
-  fingerprint VARCHAR(128) NOT NULL,
-  status      TINYINT      NOT NULL,
-  response    LONGBLOB,
-  owner       VARCHAR(191) NOT NULL,
-  attempt     INT          NOT NULL,
-  lease_until BIGINT       NOT NULL,
-  created_at  BIGINT       NOT NULL,
-  updated_at  BIGINT       NOT NULL,
-  expires_at  BIGINT       NOT NULL,
-  PRIMARY KEY (scope, idem_key),
-  KEY idx_expires_at (expires_at)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;

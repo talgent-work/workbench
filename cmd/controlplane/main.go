@@ -19,7 +19,6 @@ import (
 	"github.com/talgent-work/workbench/internal/pkg/connectrpc"
 	"github.com/talgent-work/workbench/internal/pkg/database"
 	"github.com/talgent-work/workbench/internal/pkg/eventbus"
-	"github.com/talgent-work/workbench/internal/pkg/idempotency"
 	pkgkubernetes "github.com/talgent-work/workbench/internal/pkg/kubernetes"
 	"github.com/talgent-work/workbench/internal/pkg/lifecyclelog"
 	"github.com/talgent-work/workbench/internal/pkg/messagebus"
@@ -54,13 +53,12 @@ type Option struct {
 	HTTP           connectrpc.Option `json:"http" toml:"http" yaml:"http"`
 	ExecutionMySQL database.Option   `name:"execution" json:"execution-mysql" toml:"execution-mysql" yaml:"execution-mysql"`
 	Kafka          messagebus.Option `json:"kafka" toml:"kafka" yaml:"kafka"`
-	// Outbox, Inbox and Idempotency are the policies of every context's
+	// Outbox and Inbox are the policies of every context's
 	// records in its own database; each zero field takes its default.
-	Outbox      eventbus.OutboxOption  `json:"outbox" toml:"outbox" yaml:"outbox"`
-	Inbox       messagebus.InboxOption `json:"inbox" toml:"inbox" yaml:"inbox"`
-	Idempotency idempotency.Option     `json:"idempotency" toml:"idempotency" yaml:"idempotency"`
-	NATS        pkgnats.Config         `json:"nats" toml:"nats" yaml:"nats"`
-	Redis       pkgredis.Config        `json:"redis" toml:"redis" yaml:"redis"`
+	Outbox eventbus.OutboxOption  `json:"outbox" toml:"outbox" yaml:"outbox"`
+	Inbox  messagebus.InboxOption `json:"inbox" toml:"inbox" yaml:"inbox"`
+	NATS   pkgnats.Config         `json:"nats" toml:"nats" yaml:"nats"`
+	Redis  pkgredis.Config        `json:"redis" toml:"redis" yaml:"redis"`
 
 	// WorkbenchMySQL holds Storage's and Marketplace's records.
 	WorkbenchMySQL       database.Option     `name:"workbench" json:"workbench-mysql" toml:"workbench-mysql" yaml:"workbench-mysql"`

@@ -33,7 +33,6 @@ import (
 	"github.com/talgent-work/workbench/internal/pkg/connectrpc"
 	"github.com/talgent-work/workbench/internal/pkg/database"
 	"github.com/talgent-work/workbench/internal/pkg/eventbus"
-	"github.com/talgent-work/workbench/internal/pkg/idempotency"
 	pkgtaskqueue "github.com/talgent-work/workbench/internal/pkg/taskqueue"
 )
 
@@ -43,9 +42,8 @@ const defaultMaxUploadBytes = 1 << 30
 // Database is the Workbench core's MySQL engine, holding Directories.
 const Database = "workbench"
 
-// Context names Storage's records in the Workbench database: its Outbox and
-// idempotency records live in storage_outbox_records and
-// storage_idempotency_records.
+// Context names Storage's records in the Workbench database: its Outbox
+// records live in storage_outbox_records.
 const Context = "storage"
 
 // Config is Storage's trusted deployment configuration.
@@ -202,7 +200,6 @@ var Module = fx.Module(
 	eventbus.Outbox(Context),
 	// Every message Storage publishes leaves through its Outbox.
 	fx.Invoke(publication.Bind),
-	idempotency.Guard(Context),
 	// Each lane's tasks go through that lane's own client.
 	fx.Provide(fx.Annotate(newApplication, fx.ParamTags(``, ``, pkgtaskqueue.EnqueuerTag(PreviewQueue), pkgtaskqueue.EnqueuerTag(MaintenanceQueue)))),
 	fx.Provide(

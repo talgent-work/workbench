@@ -12,7 +12,6 @@ func validateOption(opt Option) error {
 		{name: "http", validate: opt.HTTP.Validate},
 		{name: "outbox", validate: opt.Outbox.Validate},
 		{name: "inbox", validate: opt.Inbox.Validate},
-		{name: "idempotency", validate: opt.Idempotency.Validate},
 		{name: "storage", validate: opt.Storage.Validate},
 		{name: "marketplace-taskqueue", validate: opt.MarketplaceTaskQueue.Validate},
 		{name: "agent-taskqueue", validate: opt.AgentTaskQueue.Validate},
