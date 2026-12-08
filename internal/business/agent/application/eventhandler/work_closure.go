@@ -3,7 +3,7 @@ package eventhandler
 import (
 	"context"
 
-	domainevent "github.com/go-jimu/components/ddd/event"
+	domainevent "github.com/go-jimu/components/event"
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
 )
 

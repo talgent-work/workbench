@@ -9,7 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 
-	componenttaskqueue "github.com/go-jimu/components/taskqueue"
+	componenttask "github.com/go-jimu/components/task"
 	"go.uber.org/fx"
 )
 
@@ -23,11 +23,11 @@ func Module(name string) fx.Option {
 	tag := fmt.Sprintf(`name:%q`, name)
 	return fx.Module("internal.pkg.taskqueue."+name,
 		fx.Provide(
-			fx.Annotate(componenttaskqueue.NewSchemaRegistry, fx.ResultTags(tag)),
+			fx.Annotate(componenttask.NewSchemaRegistry, fx.ResultTags(tag)),
 			fx.Annotate(NewEnqueuer, fx.ParamTags(tag, ""), fx.ResultTags(tag)),
 			fx.Annotate(NewCoalescing, fx.ParamTags(tag, tag, ""), fx.ResultTags(tag)),
 			fx.Annotate(
-				func(option Option, logger *slog.Logger, processors []componenttaskqueue.Processor, periodic []componenttaskqueue.PeriodicTask) (*Lane, error) {
+				func(option Option, logger *slog.Logger, processors []componenttask.Handler, periodic []componenttask.Periodic) (*Lane, error) {
 					return NewLane(name, option, logger, processors, periodic)
 				},
 				fx.ParamTags(tag, "", groupTag(processorGroup(name), false), groupTag(periodicTaskGroup(name), false)),
@@ -43,9 +43,9 @@ func Module(name string) fx.Option {
 func Bind(name string) fx.Option {
 	tag := fmt.Sprintf(`name:%q`, name)
 	return fx.Provide(
-		fx.Annotate(func(client componenttaskqueue.Enqueuer) componenttaskqueue.Enqueuer { return client }, fx.ParamTags(tag)),
+		fx.Annotate(func(client componenttask.Enqueuer) componenttask.Enqueuer { return client }, fx.ParamTags(tag)),
 		fx.Annotate(func(coalescing *Coalescing) *Coalescing { return coalescing }, fx.ParamTags(tag)),
-		fx.Annotate(func(registry *componenttaskqueue.SchemaRegistry) *componenttaskqueue.SchemaRegistry { return registry }, fx.ParamTags(tag)),
+		fx.Annotate(func(registry *componenttask.SchemaRegistry) *componenttask.SchemaRegistry { return registry }, fx.ParamTags(tag)),
 		fx.Private,
 	)
 }

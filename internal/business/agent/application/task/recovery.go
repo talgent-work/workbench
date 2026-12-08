@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/go-jimu/components/taskqueue"
+	componenttask "github.com/go-jimu/components/task"
 	agenttaskv1 "github.com/talgent-work/workbench/gen/agent/task/v1"
 	"google.golang.org/protobuf/proto"
 )
@@ -39,8 +39,8 @@ const RecoveryRetries = 10
 
 // Recovery is the policy of a recovery task: at most RecoveryRetries retries,
 // each attempt bounded by timeout.
-func Recovery(timeout time.Duration) []taskqueue.EnqueueOption {
-	return []taskqueue.EnqueueOption{taskqueue.WithMaxRetry(RecoveryRetries), taskqueue.WithTimeout(timeout)}
+func Recovery(timeout time.Duration) []componenttask.EnqueueOption {
+	return []componenttask.EnqueueOption{componenttask.WithMaxRetry(RecoveryRetries), componenttask.WithTimeout(timeout)}
 }
 
 // ReclamationRetries bounds the delivery of a Work Reclamation Request: with
@@ -50,8 +50,8 @@ func Recovery(timeout time.Duration) []taskqueue.EnqueueOption {
 const ReclamationRetries = 25
 
 // Reclamation is the policy of a Work Reclamation Request task.
-func Reclamation() []taskqueue.EnqueueOption {
-	return []taskqueue.EnqueueOption{taskqueue.WithMaxRetry(ReclamationRetries), taskqueue.WithTimeout(RecoveryAttemptTimeout)}
+func Reclamation() []componenttask.EnqueueOption {
+	return []componenttask.EnqueueOption{componenttask.WithMaxRetry(ReclamationRetries), componenttask.WithTimeout(RecoveryAttemptTimeout)}
 }
 
 // RemovedApplicationCloseRetries bounds the close of one Work of a removed
@@ -61,8 +61,8 @@ func Reclamation() []taskqueue.EnqueueOption {
 const RemovedApplicationCloseRetries = 10
 
 // RemovedApplicationClose is the policy of a removed Application's Work close.
-func RemovedApplicationClose() []taskqueue.EnqueueOption {
-	return []taskqueue.EnqueueOption{taskqueue.WithMaxRetry(RemovedApplicationCloseRetries), taskqueue.WithTimeout(RecoveryAttemptTimeout)}
+func RemovedApplicationClose() []componenttask.EnqueueOption {
+	return []componenttask.EnqueueOption{componenttask.WithMaxRetry(RemovedApplicationCloseRetries), componenttask.WithTimeout(RecoveryAttemptTimeout)}
 }
 
 // InputChangeNoticeRetries bounds the delivery of one input change notice.
@@ -71,44 +71,44 @@ func RemovedApplicationClose() []taskqueue.EnqueueOption {
 const InputChangeNoticeRetries = 10
 
 // InputChangeNotice is the policy of an input change notice delivery.
-func InputChangeNotice() []taskqueue.EnqueueOption {
-	return []taskqueue.EnqueueOption{taskqueue.WithMaxRetry(InputChangeNoticeRetries), taskqueue.WithTimeout(RecoveryAttemptTimeout)}
+func InputChangeNotice() []componenttask.EnqueueOption {
+	return []componenttask.EnqueueOption{componenttask.WithMaxRetry(InputChangeNoticeRetries), componenttask.WithTimeout(RecoveryAttemptTimeout)}
 }
 
 const (
-	ReconcileExecutionType   taskqueue.TaskType = "agent.execution.reconcile.v1"
-	RunLongExecutionStepType taskqueue.TaskType = "agent.execution.run-long-step.v1"
-	RecoverWorkType          taskqueue.TaskType = "agent.work.recover.v1"
-	SweepRecoveryType        taskqueue.TaskType = "agent.recovery.sweep.v1"
+	ReconcileExecutionType   componenttask.Kind = "agent.execution.reconcile.v1"
+	RunLongExecutionStepType componenttask.Kind = "agent.execution.run-long-step.v1"
+	RecoverWorkType          componenttask.Kind = "agent.work.recover.v1"
+	SweepRecoveryType        componenttask.Kind = "agent.recovery.sweep.v1"
 	// RequestWorkReclamationType delivers a Closed Work's one request to
 	// Storage; it is a delivery, not a recovery obligation of the Work. Its
 	// wire name, its payload message (RequestWorkspaceReclamationTaskV1) and
 	// its task key keep their earlier "workspace" spelling: tasks already
 	// queued under them must still be decoded and deduplicated.
-	RequestWorkReclamationType taskqueue.TaskType = "agent.workspace.request-reclamation.v1"
+	RequestWorkReclamationType componenttask.Kind = "agent.workspace.request-reclamation.v1"
 	// CloseRemovedApplicationWorkType closes one Work of a removed
 	// Application.
-	CloseRemovedApplicationWorkType taskqueue.TaskType = "agent.work.close-removed-application.v1"
+	CloseRemovedApplicationWorkType componenttask.Kind = "agent.work.close-removed-application.v1"
 	// DeliverInputChangeNoticeType delivers one Work the notice of one
 	// change in its located inputs.
-	DeliverInputChangeNoticeType taskqueue.TaskType = "agent.work.deliver-input-change-notice.v1"
+	DeliverInputChangeNoticeType componenttask.Kind = "agent.work.deliver-input-change-notice.v1"
 )
 
 // NewReconcileExecution wakes the execution's short steps; ExecutionObject
 // coalesces it.
-func NewReconcileExecution(executionID string) (taskqueue.Task, error) {
+func NewReconcileExecution(executionID string) (componenttask.Task, error) {
 	return coalesced(ReconcileExecutionType, RecoveryQueue, executionID, &agenttaskv1.ReconcileExecutionTaskV1{ExecutionId: executionID})
 }
 
 // NewRunLongExecutionStep wakes the execution's long step on the preparation
 // queue, whose workers short steps never wait for; LongStepObject coalesces
 // it.
-func NewRunLongExecutionStep(executionID string) (taskqueue.Task, error) {
+func NewRunLongExecutionStep(executionID string) (componenttask.Task, error) {
 	return coalesced(RunLongExecutionStepType, PreparationQueue, executionID, &agenttaskv1.RunLongExecutionStepTaskV1{ExecutionId: executionID})
 }
 
 // NewRecoverWork wakes the Work's own obligations; WorkObject coalesces it.
-func NewRecoverWork(workID string) (taskqueue.Task, error) {
+func NewRecoverWork(workID string) (componenttask.Task, error) {
 	return coalesced(RecoverWorkType, RecoveryQueue, workID, &agenttaskv1.RecoverWorkTaskV1{WorkId: workID})
 }
 
@@ -122,9 +122,9 @@ func WorkObject(workID string) string           { return "agent:work:" + workID 
 // NewRequestWorkReclamation queues a Closed Work's Work Reclamation Request,
 // keyed by the Work. A request naming no Work is refused: Storage would have
 // nothing to reclaim.
-func NewRequestWorkReclamation(workID string) (taskqueue.Task, error) {
+func NewRequestWorkReclamation(workID string) (componenttask.Task, error) {
 	if strings.TrimSpace(workID) == "" {
-		return taskqueue.Task{}, taskqueue.ErrNilPayload
+		return componenttask.Task{}, componenttask.ErrNilPayload
 	}
 	return keyed(RequestWorkReclamationType, RecoveryQueue, "workspace-reclamation", workID, &agenttaskv1.RequestWorkspaceReclamationTaskV1{WorkId: workID})
 }
@@ -132,9 +132,9 @@ func NewRequestWorkReclamation(workID string) (taskqueue.Task, error) {
 // NewCloseRemovedApplicationWork queues the close of one Work of a removed
 // Application, keyed by the Work, so a repeated fact collapses into the task
 // already queued.
-func NewCloseRemovedApplicationWork(workID, applicationID string) (taskqueue.Task, error) {
+func NewCloseRemovedApplicationWork(workID, applicationID string) (componenttask.Task, error) {
 	if strings.TrimSpace(applicationID) == "" {
-		return taskqueue.Task{}, taskqueue.ErrNilPayload
+		return componenttask.Task{}, componenttask.ErrNilPayload
 	}
 	return keyed(CloseRemovedApplicationWorkType, RecoveryQueue, "removed-application-work", workID,
 		&agenttaskv1.CloseRemovedApplicationWorkTaskV1{WorkId: workID, ApplicationId: applicationID})
@@ -144,36 +144,36 @@ func NewCloseRemovedApplicationWork(workID, applicationID string) (taskqueue.Tas
 // no fixed key: a failed sweep is archived, and an archived task would hold a
 // fixed key and suppress every later sweep. Overlap is bounded by uniqueness
 // for one interval instead.
-func NewSweepRecovery() (taskqueue.Task, error) {
+func NewSweepRecovery() (componenttask.Task, error) {
 	payload, err := proto.Marshal(&agenttaskv1.SweepRecoveryTaskV1{})
 	if err != nil {
-		return taskqueue.Task{}, err
+		return componenttask.Task{}, err
 	}
-	return taskqueue.New(taskqueue.Definition{Type: SweepRecoveryType, Queue: RecoveryQueue}, payload)
+	return componenttask.New(componenttask.Definition{Kind: SweepRecoveryType, Queue: RecoveryQueue}, payload)
 }
 
 // coalesced builds a task without a provider identity; its object coalesces
 // its wakes.
-func coalesced(kind taskqueue.TaskType, queue, id string, payload proto.Message) (taskqueue.Task, error) {
+func coalesced(kind componenttask.Kind, queue, id string, payload proto.Message) (componenttask.Task, error) {
 	if strings.TrimSpace(id) == "" {
-		return taskqueue.Task{}, taskqueue.ErrNilPayload
+		return componenttask.Task{}, componenttask.ErrNilPayload
 	}
 	encoded, err := proto.Marshal(payload)
 	if err != nil {
-		return taskqueue.Task{}, err
+		return componenttask.Task{}, err
 	}
-	return taskqueue.New(taskqueue.Definition{Type: kind, Queue: queue}, encoded)
+	return componenttask.New(componenttask.Definition{Kind: kind, Queue: queue}, encoded)
 }
 
 // keyed builds a task whose provider identity is its kind and object, so
 // duplicate deliveries for one object collapse into one task.
-func keyed(kind taskqueue.TaskType, queue, object, id string, payload proto.Message) (taskqueue.Task, error) {
+func keyed(kind componenttask.Kind, queue, object, id string, payload proto.Message) (componenttask.Task, error) {
 	if strings.TrimSpace(id) == "" {
-		return taskqueue.Task{}, taskqueue.ErrNilPayload
+		return componenttask.Task{}, componenttask.ErrNilPayload
 	}
 	encoded, err := proto.Marshal(payload)
 	if err != nil {
-		return taskqueue.Task{}, err
+		return componenttask.Task{}, err
 	}
-	return taskqueue.New(taskqueue.Definition{Type: kind, Queue: queue}, encoded, taskqueue.WithID("agent:"+object+":"+id))
+	return componenttask.New(componenttask.Definition{Kind: kind, Queue: queue}, encoded, componenttask.WithID("agent:"+object+":"+id))
 }

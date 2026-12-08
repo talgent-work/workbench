@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	componenttaskqueue "github.com/go-jimu/components/taskqueue"
+	componenttask "github.com/go-jimu/components/task"
 	"github.com/stretchr/testify/require"
 )
 
@@ -14,16 +14,16 @@ type recordingEnqueuer struct {
 	processAt []time.Time
 }
 
-func (e *recordingEnqueuer) Enqueue(_ context.Context, task componenttaskqueue.Task, opts ...componenttaskqueue.EnqueueOption) error {
+func (e *recordingEnqueuer) Enqueue(_ context.Context, task componenttask.Task, opts ...componenttask.EnqueueOption) error {
 	e.keys = append(e.keys, task.ID())
-	e.processAt = append(e.processAt, componenttaskqueue.NewEnqueueOptions(opts...).ProcessAt())
+	e.processAt = append(e.processAt, componenttask.NewEnqueueOptions(opts...).ProcessAt())
 	return nil
 }
 
 // Intent (real): requests within one window share an observation that runs
 // after the window; a request during a running observation gets a later one.
 func TestScheduleObservationGroupsRequestsByWindow(t *testing.T) {
-	registry := componenttaskqueue.NewSchemaRegistry()
+	registry := componenttask.NewSchemaRegistry()
 	require.NoError(t, RegisterTaskSchemas(registry, "scm-maintenance"))
 	enqueuer := &recordingEnqueuer{}
 	scheduler := NewScheduler(enqueuer, registry)

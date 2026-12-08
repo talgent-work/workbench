@@ -11,7 +11,7 @@ import (
 
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/grpchealth/v2"
-	"github.com/go-jimu/components/sloghelper"
+	"github.com/go-jimu/components/logging"
 )
 
 // executionInterceptor is the execution boundary of every RPC except health
@@ -36,7 +36,7 @@ func executionInterceptor(logger *slog.Logger) connect.ServerInterceptor {
 				}
 				execution.log(ctx, spec, start, err)
 			}()
-			return next(sloghelper.NewContext(ctx, logger), spec, stream)
+			return next(logging.NewContext(ctx, logger), spec, stream)
 		}
 	}
 }
@@ -75,7 +75,7 @@ func (i execution) log(ctx context.Context, spec connect.Spec, start time.Time, 
 	}
 	attrs[2] = slog.String("outcome", "failure")
 	attrs[3] = slog.String("connect_code", code.String())
-	i.logger.LogAttrs(ctx, levelOf(code), "request complete", append(attrs, sloghelper.Error(causeOf(err)))...)
+	i.logger.LogAttrs(ctx, levelOf(code), "request complete", append(attrs, logging.Error(causeOf(err)))...)
 }
 
 // codeOf classifies an error as Connect will answer it: Connect codes a bare

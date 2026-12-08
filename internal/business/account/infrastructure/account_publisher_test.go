@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-jimu/components/ddd/message"
+	"github.com/go-jimu/components/message"
 	"github.com/stretchr/testify/require"
 
 	accountintegrationv1 "github.com/talgent-work/contracts/gen/go/account/integration/v1"

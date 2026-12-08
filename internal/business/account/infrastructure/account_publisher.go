@@ -3,7 +3,7 @@ package infrastructure
 import (
 	"context"
 
-	"github.com/go-jimu/components/ddd/message"
+	"github.com/go-jimu/components/message"
 	"github.com/google/uuid"
 	"github.com/samber/oops"
 	"google.golang.org/protobuf/types/known/timestamppb"

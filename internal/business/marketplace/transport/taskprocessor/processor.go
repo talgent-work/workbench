@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 
-	componenttaskqueue "github.com/go-jimu/components/taskqueue"
+	componenttask "github.com/go-jimu/components/task"
 
 	"github.com/talgent-work/workbench/internal/business/marketplace/application"
 	"github.com/talgent-work/workbench/internal/business/marketplace/application/scopemaintenance"
@@ -20,7 +20,7 @@ type RefreshAuthorizationProcessor interface {
 	Process(context.Context, tokenmaintenance.RefreshAuthorizationPayload) error
 }
 
-func RegisterTaskSchemas(registry *componenttaskqueue.SchemaRegistry, cfg tokenmaintenance.Config) error {
+func RegisterTaskSchemas(registry *componenttask.SchemaRegistry, cfg tokenmaintenance.Config) error {
 	if err := tokenmaintenance.RegisterTaskSchemas(registry, cfg); err != nil {
 		return err
 	}
@@ -32,33 +32,33 @@ func RegisterTaskSchemas(registry *componenttaskqueue.SchemaRegistry, cfg tokenm
 }
 
 func NewRefreshScanTaskProcessor(
-	registry *componenttaskqueue.SchemaRegistry,
+	registry *componenttask.SchemaRegistry,
 	processor RefreshScanProcessor,
-) componenttaskqueue.Processor {
-	return componenttaskqueue.NewProcessor(tokenmaintenance.TaskTypeRefreshScan, func(ctx context.Context, task componenttaskqueue.Task) error {
+) componenttask.Handler {
+	return componenttask.NewRawHandler(tokenmaintenance.TaskTypeRefreshScan, func(ctx context.Context, task componenttask.Task) error {
 		decoded, err := registry.DecodeJSON(task)
 		if err != nil {
 			return err
 		}
 		if _, ok := decoded.(*tokenmaintenance.RefreshScanPayload); !ok {
-			return fmt.Errorf("%w: unexpected refresh scan payload %T", componenttaskqueue.ErrSkipRetry, decoded)
+			return fmt.Errorf("%w: unexpected refresh scan payload %T", componenttask.ErrPermanent, decoded)
 		}
 		return mapProcessorError(processor.Process(ctx))
 	})
 }
 
 func NewRefreshAuthorizationTaskProcessor(
-	registry *componenttaskqueue.SchemaRegistry,
+	registry *componenttask.SchemaRegistry,
 	processor RefreshAuthorizationProcessor,
-) componenttaskqueue.Processor {
-	return componenttaskqueue.NewProcessor(tokenmaintenance.TaskTypeRefreshAuthorization, func(ctx context.Context, task componenttaskqueue.Task) error {
+) componenttask.Handler {
+	return componenttask.NewRawHandler(tokenmaintenance.TaskTypeRefreshAuthorization, func(ctx context.Context, task componenttask.Task) error {
 		decoded, err := registry.DecodeJSON(task)
 		if err != nil {
 			return err
 		}
 		payload, ok := decoded.(*tokenmaintenance.RefreshAuthorizationPayload)
 		if !ok {
-			return fmt.Errorf("%w: unexpected refresh authorization payload %T", componenttaskqueue.ErrSkipRetry, decoded)
+			return fmt.Errorf("%w: unexpected refresh authorization payload %T", componenttask.ErrPermanent, decoded)
 		}
 		return mapProcessorError(processor.Process(ctx, *payload))
 	})
@@ -69,11 +69,11 @@ func mapProcessorError(err error) error {
 		return nil
 	}
 	if errors.Is(err, tokenmaintenance.ErrInvalidPayload) || errors.Is(err, scopemaintenance.ErrInvalidPayload) {
-		return fmt.Errorf("%w: %w", componenttaskqueue.ErrSkipRetry, err)
+		return fmt.Errorf("%w: %w", componenttask.ErrPermanent, err)
 	}
 	var providerErr *application.ProviderError
 	if errors.As(err, &providerErr) && !providerErr.Retryable {
-		return fmt.Errorf("%w: %w", componenttaskqueue.ErrSkipRetry, err)
+		return fmt.Errorf("%w: %w", componenttask.ErrPermanent, err)
 	}
 	return err
 }
@@ -86,28 +86,28 @@ type ScopeObserveProcessor interface {
 	Process(context.Context, scopemaintenance.ObservePayload) error
 }
 
-func NewScopeReconcileScanTaskProcessor(registry *componenttaskqueue.SchemaRegistry, processor ScopeReconcileScanProcessor) componenttaskqueue.Processor {
-	return componenttaskqueue.NewProcessor(scopemaintenance.TaskTypeReconcileScan, func(ctx context.Context, task componenttaskqueue.Task) error {
+func NewScopeReconcileScanTaskProcessor(registry *componenttask.SchemaRegistry, processor ScopeReconcileScanProcessor) componenttask.Handler {
+	return componenttask.NewRawHandler(scopemaintenance.TaskTypeReconcileScan, func(ctx context.Context, task componenttask.Task) error {
 		decoded, err := registry.DecodeJSON(task)
 		if err != nil {
 			return err
 		}
 		if _, ok := decoded.(*scopemaintenance.ReconcileScanPayload); !ok {
-			return fmt.Errorf("%w: unexpected scope reconcile payload %T", componenttaskqueue.ErrSkipRetry, decoded)
+			return fmt.Errorf("%w: unexpected scope reconcile payload %T", componenttask.ErrPermanent, decoded)
 		}
 		return mapProcessorError(processor.Process(ctx))
 	})
 }
 
-func NewScopeObserveTaskProcessor(registry *componenttaskqueue.SchemaRegistry, processor ScopeObserveProcessor) componenttaskqueue.Processor {
-	return componenttaskqueue.NewProcessor(scopemaintenance.TaskTypeObserve, func(ctx context.Context, task componenttaskqueue.Task) error {
+func NewScopeObserveTaskProcessor(registry *componenttask.SchemaRegistry, processor ScopeObserveProcessor) componenttask.Handler {
+	return componenttask.NewRawHandler(scopemaintenance.TaskTypeObserve, func(ctx context.Context, task componenttask.Task) error {
 		decoded, err := registry.DecodeJSON(task)
 		if err != nil {
 			return err
 		}
 		payload, ok := decoded.(*scopemaintenance.ObservePayload)
 		if !ok {
-			return fmt.Errorf("%w: unexpected scope observe payload %T", componenttaskqueue.ErrSkipRetry, decoded)
+			return fmt.Errorf("%w: unexpected scope observe payload %T", componenttask.ErrPermanent, decoded)
 		}
 		return mapProcessorError(processor.Process(ctx, *payload))
 	})

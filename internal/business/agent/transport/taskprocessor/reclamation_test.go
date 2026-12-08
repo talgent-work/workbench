@@ -7,7 +7,7 @@ import (
 	"log/slog"
 	"testing"
 
-	"github.com/go-jimu/components/taskqueue"
+	componenttask "github.com/go-jimu/components/task"
 	"github.com/stretchr/testify/require"
 	"github.com/talgent-work/workbench/internal/business/agent/application"
 	"github.com/talgent-work/workbench/internal/business/agent/application/command"
@@ -28,8 +28,8 @@ func (s *refusingStorage) RequestWorkReclamation(context.Context, string) error 
 
 // attempt is the context of a task attempt after retried failed ones.
 func attempt(retried int) context.Context {
-	return taskqueue.ContextWithExecutionInfo(context.Background(), taskqueue.NewExecutionInfo(
-		taskqueue.WithExecutionTaskID("agent:workspace-reclamation:work-1"), taskqueue.WithExecutionRetryCount(retried), taskqueue.WithExecutionMaxRetry(agenttask.ReclamationRetries)))
+	return componenttask.ContextWithExecutionInfo(context.Background(), componenttask.NewExecutionInfo(
+		componenttask.WithExecutionTaskID("agent:workspace-reclamation:work-1"), componenttask.WithExecutionRetryCount(retried), componenttask.WithExecutionMaxRetry(agenttask.ReclamationRetries)))
 }
 
 // A Work Reclamation Request Storage keeps refusing is retried up to its
@@ -44,10 +44,10 @@ func TestAReclamationRequestEndsAtItsCeilingAsAnObservableFailure(t *testing.T) 
 	task, err := agenttask.NewRequestWorkReclamation("work-1")
 	require.NoError(t, err)
 
-	require.Error(t, processor.Process(attempt(agenttask.ReclamationRetries-1), task), "a failure before the ceiling is retried")
+	require.Error(t, processor.Handle(attempt(agenttask.ReclamationRetries-1), task), "a failure before the ceiling is retried")
 	require.NotContains(t, logs.String(), "work reclamation failed")
 
-	require.Error(t, processor.Process(attempt(agenttask.ReclamationRetries), task))
+	require.Error(t, processor.Handle(attempt(agenttask.ReclamationRetries), task))
 	require.Contains(t, logs.String(), `"level":"ERROR","msg":"work reclamation failed"`)
 	require.Contains(t, logs.String(), `"work_id":"work-1"`)
 	require.Contains(t, logs.String(), `"error":"storage unavailable"`)

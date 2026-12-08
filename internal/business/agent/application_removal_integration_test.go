@@ -9,8 +9,8 @@ import (
 	"testing"
 
 	"connectrpc.com/connect/v2"
-	integrationmessage "github.com/go-jimu/components/ddd/message"
-	"github.com/go-jimu/components/taskqueue"
+	integrationmessage "github.com/go-jimu/components/message"
+	componenttask "github.com/go-jimu/components/task"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	accountintegrationv1 "github.com/talgent-work/contracts/gen/go/account/integration/v1"
@@ -30,15 +30,15 @@ import (
 // queued under.
 type queuedTasks struct {
 	mu      sync.Mutex
-	tasks   []taskqueue.Task
+	tasks   []componenttask.Task
 	retries []int
 }
 
-func (q *queuedTasks) Enqueue(_ context.Context, task taskqueue.Task, opts ...taskqueue.EnqueueOption) error {
+func (q *queuedTasks) Enqueue(_ context.Context, task componenttask.Task, opts ...componenttask.EnqueueOption) error {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	q.tasks = append(q.tasks, task)
-	retries, _ := taskqueue.NewEnqueueOptions(opts...).MaxRetry()
+	retries, _ := componenttask.NewEnqueueOptions(opts...).MaxRetry()
 	q.retries = append(q.retries, retries)
 	return nil
 }
@@ -95,23 +95,23 @@ func TestARemovedApplicationsWorksAreClosed(t *testing.T) {
 
 	require.Len(t, queued.tasks, 1, "only the removed Application's Work is closed")
 	task := queued.tasks[0]
-	require.Equal(t, agenttask.CloseRemovedApplicationWorkType, task.Type())
+	require.Equal(t, agenttask.CloseRemovedApplicationWorkType, task.Kind())
 	require.Equal(t, "agent:removed-application-work:"+work, task.ID())
 	require.Equal(t, agenttask.RemovedApplicationCloseRetries, queued.retries[0])
 
-	var close taskqueue.Processor
+	var close componenttask.Handler
 	for _, processor := range taskprocessor.RecoveryProcessors(recovery, slog.Default()) {
-		if processor.TaskType() == agenttask.CloseRemovedApplicationWorkType {
+		if processor.Kind() == agenttask.CloseRemovedApplicationWorkType {
 			close = processor
 		}
 	}
 	require.NotNil(t, close)
-	require.NoError(t, close.Process(m.ctx, task))
+	require.NoError(t, close.Handle(m.ctx, task))
 	closing, err := m.app.Works.Get(m.ctx, work)
 	require.NoError(t, err)
 	require.Equal(t, domain.WorkStopping, closing.State, "a running Work stops before it closes")
 	require.NotEmpty(t, closing.CloseRequestReference, "the close applies once it has stopped")
-	require.NoError(t, close.Process(m.ctx, task), "a repeated close confirms it")
+	require.NoError(t, close.Handle(m.ctx, task), "a repeated close confirms it")
 
 	for i, owner := range []ownerClients{billing, person} {
 		view, err := owner.work.GetWork(owner.ctx, &agentpublicv1.GetWorkRequest{WorkId: others[i]})

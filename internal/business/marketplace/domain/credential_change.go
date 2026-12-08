@@ -3,7 +3,7 @@ package domain
 import (
 	"time"
 
-	domainevent "github.com/go-jimu/components/ddd/event"
+	domainevent "github.com/go-jimu/components/event"
 )
 
 // CredentialChange names how the credential of a Provider Authorization

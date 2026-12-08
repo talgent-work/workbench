@@ -3,7 +3,7 @@ package task
 import (
 	"strings"
 
-	"github.com/go-jimu/components/taskqueue"
+	componenttask "github.com/go-jimu/components/task"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	agenttaskv1 "github.com/talgent-work/workbench/gen/agent/task/v1"
@@ -28,12 +28,12 @@ var decodedOperations = func() map[agenttaskv1.InputFileOperation]domain.FileOpe
 // NewDeliverInputChangeNotice queues the notice of one change to one Work,
 // keyed by both, so a redelivered change collapses into the task already
 // queued. A change that cannot be told is refused.
-func NewDeliverInputChangeNotice(workID string, change domain.InputChange) (taskqueue.Task, error) {
+func NewDeliverInputChangeNotice(workID string, change domain.InputChange) (componenttask.Task, error) {
 	if err := change.Validate(); err != nil {
-		return taskqueue.Task{}, err
+		return componenttask.Task{}, err
 	}
 	if strings.TrimSpace(workID) == "" {
-		return taskqueue.Task{}, taskqueue.ErrNilPayload
+		return componenttask.Task{}, componenttask.ErrNilPayload
 	}
 	directory := &agenttaskv1.InputDirectoryV1{Name: change.Directory.Name}
 	for _, fact := range change.Directory.Owner {

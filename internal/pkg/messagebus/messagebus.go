@@ -16,7 +16,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/go-jimu/components/ddd/message"
+	"github.com/go-jimu/components/message"
+	"github.com/go-jimu/components/retry"
 	jimukafka "github.com/go-jimu/contrib/message/kafka"
 	"github.com/twmb/franz-go/pkg/kgo"
 	"go.uber.org/fx"
@@ -47,6 +48,11 @@ const (
 	// backoffs to 5s each.
 	consumerFetchMaxWait = time.Second
 )
+
+// consumerRetryBackoff waits 1s, then 2s, before a failed message is handled
+// again. It sets no jitter, unlike the adapter's default, which would spread
+// each wait anywhere down to zero.
+var consumerRetryBackoff = retry.Exponential(retry.ExponentialConfig{Min: time.Second, Max: time.Minute, Jitter: retry.JitterNone})
 
 // Option locates the Kafka brokers.
 type Option struct {
@@ -85,9 +91,9 @@ func NewPublisher(option Option, logger *slog.Logger) (message.Publisher, error)
 	if err != nil {
 		return nil, fmt.Errorf("messagebus publisher: %w", err)
 	}
-	return jimukafka.NewPublisher(client, jimukafka.WithPublishRetry(publisherAttempts, func(attempt int) time.Duration {
+	return jimukafka.NewPublisher(client, jimukafka.WithPublishRetry(publisherAttempts, retry.BackoffFunc(func(attempt int) time.Duration {
 		return time.Duration(max(attempt, 1)) * publisherBackoff
-	})), nil
+	}))), nil
 }
 
 // NewConsumer consumes, in group, the topics its handlers listen to and
@@ -121,6 +127,7 @@ func NewConsumer(option Option, group string, shutdowner fx.Shutdowner, logger *
 	}
 	runner, err := jimukafka.NewConsumer(client,
 		jimukafka.RetryPolicy(jimukafka.RetryConfig{MaxAttempts: consumerAttempts, OnExhausted: jimukafka.FailureActionDrop}),
+		jimukafka.WithRetryBackoff(consumerRetryBackoff),
 		jimukafka.WithPayloadResolver(message.PayloadResolverFunc(protoPayload)),
 		jimukafka.WithHandlerTimeout(handlerTimeout),
 		jimukafka.WithLogger(logger),

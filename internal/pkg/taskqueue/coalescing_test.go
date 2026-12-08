@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/alicebob/miniredis/v2"
-	componenttaskqueue "github.com/go-jimu/components/taskqueue"
+	componenttask "github.com/go-jimu/components/task"
 	"github.com/stretchr/testify/require"
 )
 
@@ -17,11 +17,11 @@ import (
 // set.
 type queuedTasks struct {
 	mu      sync.Mutex
-	tasks   []componenttaskqueue.Task
+	tasks   []componenttask.Task
 	refusal error
 }
 
-func (q *queuedTasks) Enqueue(_ context.Context, task componenttaskqueue.Task, _ ...componenttaskqueue.EnqueueOption) error {
+func (q *queuedTasks) Enqueue(_ context.Context, task componenttask.Task, _ ...componenttask.EnqueueOption) error {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	if q.refusal != nil {
@@ -44,9 +44,9 @@ func coalescingOver(t *testing.T) (*Coalescing, *queuedTasks, *miniredis.Minired
 	return NewCoalescing(Option{RedisAddr: server.Addr()}, queued, slog.New(slog.DiscardHandler)), queued, server
 }
 
-func reconcileTask(t *testing.T) componenttaskqueue.Task {
+func reconcileTask(t *testing.T) componenttask.Task {
 	t.Helper()
-	task, err := componenttaskqueue.New(componenttaskqueue.Definition{Type: "taskqueue.test.reconcile", Queue: DefaultQueueName}, []byte(`{}`))
+	task, err := componenttask.New(componenttask.Definition{Kind: "taskqueue.test.reconcile", Queue: DefaultQueueName}, []byte(`{}`))
 	require.NoError(t, err)
 	return task
 }
@@ -176,7 +176,7 @@ func TestCoalescedFailuresAreReturned(t *testing.T) {
 // attempt without a deadline would hold its object for good.
 func TestCoalescingRefusesKeyedTasksAndUnboundedAttempts(t *testing.T) {
 	coalescing, queued, _ := coalescingOver(t)
-	keyed, err := componenttaskqueue.New(componenttaskqueue.Definition{Type: "taskqueue.test.reconcile", Queue: DefaultQueueName}, []byte(`{}`), componenttaskqueue.WithID("object-1"))
+	keyed, err := componenttask.New(componenttask.Definition{Kind: "taskqueue.test.reconcile", Queue: DefaultQueueName}, []byte(`{}`), componenttask.WithID("object-1"))
 	require.NoError(t, err)
 	require.ErrorIs(t, coalescing.Wake(attempt(t), "object-1", keyed), ErrKeyedCoalescedTask)
 	require.Zero(t, queued.count())

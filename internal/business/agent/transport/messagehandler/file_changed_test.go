@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	integrationmessage "github.com/go-jimu/components/ddd/message"
+	integrationmessage "github.com/go-jimu/components/message"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/types/known/timestamppb"
 

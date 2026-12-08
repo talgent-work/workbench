@@ -5,7 +5,7 @@ import (
 	"os"
 
 	"github.com/go-jimu/components/config/loader"
-	"github.com/go-jimu/components/sloghelper"
+	"github.com/go-jimu/components/logging"
 	"github.com/google/uuid"
 	"go.uber.org/fx"
 
@@ -25,7 +25,7 @@ type Option struct {
 	AgentFeedback   dispatcher.AgentFeedbackConfig   `json:"agent-feedback" toml:"agent-feedback" yaml:"agent-feedback"`
 	NativeExecution dispatcher.NativeExecutionConfig `json:"native-execution" toml:"native-execution" yaml:"native-execution"`
 
-	Logger     sloghelper.Options         `json:"logger" toml:"logger" yaml:"logger"`
+	Logger     logging.Options            `json:"logger" toml:"logger" yaml:"logger"`
 	HTTP       connectrpc.Option          `json:"http" toml:"http" yaml:"http"`
 	Redis      pkgredis.Config            `json:"redis" toml:"redis" yaml:"redis"`
 	ClickHouse pkgclickhouse.Config       `json:"clickhouse" toml:"clickhouse" yaml:"clickhouse"`

@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/go-jimu/components/taskqueue"
+	componenttask "github.com/go-jimu/components/task"
 	"google.golang.org/protobuf/proto"
 
 	storagetaskv1 "github.com/talgent-work/workbench/gen/storage/task/v1"
@@ -17,9 +17,9 @@ import (
 const MaintenanceQueue = "storage-maintenance"
 
 const (
-	RemoveReclaimedContentType taskqueue.TaskType = "storage.directory.remove-reclaimed-content.v1"
-	LapsePreviewCopiesType     taskqueue.TaskType = "storage.preview.lapse.v1"
-	RepairMappedViewType       taskqueue.TaskType = "storage.mapped-view.repair.v1"
+	RemoveReclaimedContentType componenttask.Kind = "storage.directory.remove-reclaimed-content.v1"
+	LapsePreviewCopiesType     componenttask.Kind = "storage.preview.lapse.v1"
+	RepairMappedViewType       componenttask.Kind = "storage.mapped-view.repair.v1"
 )
 
 // RemoveReclaimedContent names the reclaimed Directory whose content goes.
@@ -45,18 +45,18 @@ const RemovalDeadline = 6 * time.Hour
 // not past RemovalDeadline; a removal that ends unremoved is a reclamation
 // failure its processor logs. A later reclamation of the Work queues it
 // again.
-func RequestContentRemoval(ctx context.Context, enqueuer taskqueue.Enqueuer, removal RemoveReclaimedContent, key string) error {
+func RequestContentRemoval(ctx context.Context, enqueuer componenttask.Enqueuer, removal RemoveReclaimedContent, key string) error {
 	payload, err := proto.Marshal(&storagetaskv1.RemoveReclaimedContentTaskV1{Directory: directoryMessage(removal.Directory)})
 	if err != nil {
 		return err
 	}
-	queued, err := taskqueue.New(taskqueue.Definition{Type: RemoveReclaimedContentType, Queue: MaintenanceQueue}, payload,
-		taskqueue.WithID(string(RemoveReclaimedContentType)+":"+key))
+	queued, err := componenttask.New(componenttask.Definition{Kind: RemoveReclaimedContentType, Queue: MaintenanceQueue}, payload,
+		componenttask.WithID(string(RemoveReclaimedContentType)+":"+key))
 	if err != nil {
 		return err
 	}
-	options := []taskqueue.EnqueueOption{taskqueue.WithMaxRetry(RemovalRetries), taskqueue.WithTimeout(removalAttempt), taskqueue.WithDeadline(time.Now().Add(RemovalDeadline))}
-	if err := taskqueue.NewEnqueueOptions(options...).Validate(); err != nil {
+	options := []componenttask.EnqueueOption{componenttask.WithMaxRetry(RemovalRetries), componenttask.WithTimeout(removalAttempt), componenttask.WithDeadline(time.Now().Add(RemovalDeadline))}
+	if err := componenttask.NewEnqueueOptions(options...).Validate(); err != nil {
 		return err
 	}
 	return enqueuer.Enqueue(ctx, queued, options...)
@@ -79,21 +79,21 @@ const LapseInterval = time.Hour
 // and recorded failures every hour on the hour, UTC. Every replica's
 // scheduler fires it; uniqueness keeps one run per hour, and a failed run is
 // replaced by the next.
-func NewLapsePreviewCopies() (taskqueue.PeriodicTask, error) {
-	schedule, err := taskqueue.CronSchedule("0 * * * *", taskqueue.WithLocation("UTC"))
+func NewLapsePreviewCopies() (componenttask.Periodic, error) {
+	schedule, err := componenttask.CronSchedule("0 * * * *", componenttask.WithLocation("UTC"))
 	if err != nil {
-		return taskqueue.PeriodicTask{}, err
+		return componenttask.Periodic{}, err
 	}
 	payload, err := proto.Marshal(&storagetaskv1.LapsePreviewCopiesTaskV1{})
 	if err != nil {
-		return taskqueue.PeriodicTask{}, err
+		return componenttask.Periodic{}, err
 	}
-	queued, err := taskqueue.New(taskqueue.Definition{Type: LapsePreviewCopiesType, Queue: MaintenanceQueue}, payload)
+	queued, err := componenttask.New(componenttask.Definition{Kind: LapsePreviewCopiesType, Queue: MaintenanceQueue}, payload)
 	if err != nil {
-		return taskqueue.PeriodicTask{}, err
+		return componenttask.Periodic{}, err
 	}
-	return taskqueue.NewPeriodicTask(string(LapsePreviewCopiesType), schedule, queued,
-		taskqueue.WithMaxRetry(0), taskqueue.WithTimeout(LapseInterval), taskqueue.WithUnique(LapseInterval*9/10))
+	return componenttask.NewPeriodic(string(LapsePreviewCopiesType), schedule, queued,
+		componenttask.WithMaxRetry(0), componenttask.WithTimeout(LapseInterval), componenttask.WithUnique(LapseInterval*9/10))
 }
 
 // RepairInterval is how often the Mapped View is repaired.
@@ -103,19 +103,19 @@ const RepairInterval = time.Hour
 // hour at half past, UTC, apart from the lapse on the hour. Every replica's
 // scheduler fires it; uniqueness keeps one run per hour, and a failed run is
 // replaced by the next.
-func NewRepairMappedView() (taskqueue.PeriodicTask, error) {
-	schedule, err := taskqueue.CronSchedule("30 * * * *", taskqueue.WithLocation("UTC"))
+func NewRepairMappedView() (componenttask.Periodic, error) {
+	schedule, err := componenttask.CronSchedule("30 * * * *", componenttask.WithLocation("UTC"))
 	if err != nil {
-		return taskqueue.PeriodicTask{}, err
+		return componenttask.Periodic{}, err
 	}
 	payload, err := proto.Marshal(&storagetaskv1.RepairMappedViewTaskV1{})
 	if err != nil {
-		return taskqueue.PeriodicTask{}, err
+		return componenttask.Periodic{}, err
 	}
-	queued, err := taskqueue.New(taskqueue.Definition{Type: RepairMappedViewType, Queue: MaintenanceQueue}, payload)
+	queued, err := componenttask.New(componenttask.Definition{Kind: RepairMappedViewType, Queue: MaintenanceQueue}, payload)
 	if err != nil {
-		return taskqueue.PeriodicTask{}, err
+		return componenttask.Periodic{}, err
 	}
-	return taskqueue.NewPeriodicTask(string(RepairMappedViewType), schedule, queued,
-		taskqueue.WithMaxRetry(0), taskqueue.WithTimeout(RepairInterval), taskqueue.WithUnique(RepairInterval*9/10))
+	return componenttask.NewPeriodic(string(RepairMappedViewType), schedule, queued,
+		componenttask.WithMaxRetry(0), componenttask.WithTimeout(RepairInterval), componenttask.WithUnique(RepairInterval*9/10))
 }

@@ -12,7 +12,7 @@ import (
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
 	"connectrpc.com/grpchealth/v2"
-	componenttaskqueue "github.com/go-jimu/components/taskqueue"
+	componenttask "github.com/go-jimu/components/task"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/fx"
 	"go.uber.org/fx/fxtest"
@@ -27,8 +27,8 @@ import (
 const (
 	lane          = "lifecycle"
 	echoProcedure = "/test.v1.EchoService/Echo"
-	startupTask   = componenttaskqueue.TaskType("lifecycle.startup.v1")
-	drainingTask  = componenttaskqueue.TaskType("lifecycle.draining.v1")
+	startupTask   = componenttask.Kind("lifecycle.startup.v1")
+	drainingTask  = componenttask.Kind("lifecycle.draining.v1")
 )
 
 var echoSpec = connect.Spec{StreamType: connect.StreamTypeUnary, Procedure: echoProcedure}
@@ -44,9 +44,9 @@ func TestEntryPointsReachTheOwnListenerFromStartUntilTheyDrain(t *testing.T) {
 	var server connectrpc.Server
 	calls := make(chan error, 2)
 	running, draining := make(chan struct{}), make(chan struct{})
-	processor := func(kind componenttaskqueue.TaskType, before func(context.Context)) func() componenttaskqueue.Processor {
-		return func() componenttaskqueue.Processor {
-			return componenttaskqueue.NewProcessor(kind, func(ctx context.Context, _ componenttaskqueue.Task) error {
+	processor := func(kind componenttask.Kind, before func(context.Context)) func() componenttask.Handler {
+		return func() componenttask.Handler {
+			return componenttask.NewRawHandler(kind, func(ctx context.Context, _ componenttask.Task) error {
 				before(ctx)
 				calls <- connect.NewClient(connecthttp.NewTransport(http.DefaultClient, "http://"+server.Address())).
 					CallUnary(context.Background(), echoSpec, &emptypb.Empty{}, &emptypb.Empty{})
@@ -54,8 +54,8 @@ func TestEntryPointsReachTheOwnListenerFromStartUntilTheyDrain(t *testing.T) {
 			})
 		}
 	}
-	enqueue := func(kind componenttaskqueue.TaskType) {
-		task, err := componenttaskqueue.New(componenttaskqueue.Definition{Type: kind, Queue: lane}, []byte("{}"))
+	enqueue := func(kind componenttask.Kind) {
+		task, err := componenttask.New(componenttask.Definition{Kind: kind, Queue: lane}, []byte("{}"))
 		require.NoError(t, err)
 		require.NoError(t, taskqueue.NewEnqueuer(option, slog.New(slog.DiscardHandler)).Enqueue(t.Context(), task))
 	}

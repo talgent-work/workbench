@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	integrationmessage "github.com/go-jimu/components/ddd/message"
+	integrationmessage "github.com/go-jimu/components/message"
 	"google.golang.org/protobuf/proto"
 )
 

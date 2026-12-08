@@ -1,7 +1,8 @@
 // Package eventbus builds the in-memory Domain Event dispatcher each bounded
 // context keeps for its own events, and the execution log of its handlers.
-// Each context closes its dispatcher on stop after pkg.Lifecycle has stopped
-// the entry points that raise its events.
+// The dispatcher rejects every event until it starts, so each context starts
+// it on start before pkg.Lifecycle starts the entry points that raise its
+// events, and shuts it down on stop after they stopped.
 package eventbus
 
 import (
@@ -10,7 +11,8 @@ import (
 	"reflect"
 	"time"
 
-	"github.com/go-jimu/components/ddd/event"
+	"github.com/go-jimu/components/event"
+	"github.com/go-jimu/components/event/inmem"
 )
 
 // handlerTimeout bounds one handler call.
@@ -18,11 +20,11 @@ const handlerTimeout = 30 * time.Second
 
 // NewDispatcher returns a context's dispatcher. Events with no subscriber are
 // expected, such as a fact only another context reacts to, and logged at Debug.
-func NewDispatcher(logger *slog.Logger) *event.InMemoryDispatcher {
-	return event.NewDispatcher(
-		event.WithLogger(logger),
-		event.WithHandlerTimeout(handlerTimeout),
-		event.WithUnhandledEventHandler(func(unhandled event.UnhandledContext) {
+func NewDispatcher(logger *slog.Logger) *inmem.Dispatcher {
+	return inmem.New(
+		inmem.WithLogger(logger),
+		inmem.WithHandlerTimeout(handlerTimeout),
+		inmem.WithUnhandledEventHandler(func(unhandled inmem.UnhandledContext) {
 			logger.Debug("domain event has no subscriber", slog.String("event_kind", string(unhandled.Event.Kind())))
 		}),
 	)

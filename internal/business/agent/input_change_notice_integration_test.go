@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	integrationmessage "github.com/go-jimu/components/ddd/message"
-	"github.com/go-jimu/components/taskqueue"
+	integrationmessage "github.com/go-jimu/components/message"
+	componenttask "github.com/go-jimu/components/task"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	agentprivatev1 "github.com/talgent-work/contracts/gen/go/agent/private/v1"
@@ -36,7 +36,7 @@ type inputChanges struct {
 	m       *lifecycleModule
 	queued  *queuedTasks
 	handler *messagehandler.FileChangedHandler
-	deliver taskqueue.Processor
+	deliver componenttask.Handler
 }
 
 func newInputChanges(m *lifecycleModule, logger *slog.Logger) *inputChanges {
@@ -44,7 +44,7 @@ func newInputChanges(m *lifecycleModule, logger *slog.Logger) *inputChanges {
 	recovery := application.NewRecovery(m.app, queued, &commandtest.ObjectTasks{}, nil, m.app.ExecutionQueries, nil, nil, nil)
 	changes := &inputChanges{m: m, queued: queued, handler: messagehandler.NewFileChangedHandler(recovery)}
 	for _, processor := range taskprocessor.RecoveryProcessors(recovery, logger) {
-		if processor.TaskType() == agenttask.DeliverInputChangeNoticeType {
+		if processor.Kind() == agenttask.DeliverInputChangeNoticeType {
 			changes.deliver = processor
 		}
 	}
@@ -63,12 +63,12 @@ func (c *inputChanges) publish(eventID string, owner *storageintegrationv1.Owner
 	require.NoError(c.m.t, c.handler.Handle(c.m.ctx, fact))
 	tasks := c.queued.take()
 	for _, task := range tasks {
-		require.NoError(c.m.t, c.deliver.Process(c.m.ctx, task))
+		require.NoError(c.m.t, c.deliver.Handle(c.m.ctx, task))
 	}
 }
 
 // take removes and returns the queued tasks.
-func (q *queuedTasks) take() []taskqueue.Task {
+func (q *queuedTasks) take() []componenttask.Task {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	tasks := q.tasks
@@ -160,15 +160,15 @@ func TestAnUndeliverableNoticeEndsAsAnObservableFailure(t *testing.T) {
 	require.Equal(t, agenttask.InputChangeNoticeRetries, changes.queued.retries[0])
 	task := changes.queued.tasks[0]
 
-	require.Error(t, changes.deliver.Process(noticeAttempt(m.ctx, task, agenttask.InputChangeNoticeRetries-1), task), "a failure before the ceiling is retried")
+	require.Error(t, changes.deliver.Handle(noticeAttempt(m.ctx, task, agenttask.InputChangeNoticeRetries-1), task), "a failure before the ceiling is retried")
 	require.NotContains(t, logs.String(), "input change notice failed")
-	require.Error(t, changes.deliver.Process(noticeAttempt(m.ctx, task, agenttask.InputChangeNoticeRetries), task))
+	require.Error(t, changes.deliver.Handle(noticeAttempt(m.ctx, task, agenttask.InputChangeNoticeRetries), task))
 	require.Contains(t, logs.String(), `"level":"ERROR","msg":"input change notice failed"`)
 	require.Contains(t, logs.String(), `"work_id":"`+stopped+`"`)
 }
 
-func noticeAttempt(ctx context.Context, task taskqueue.Task, retried int) context.Context {
-	return taskqueue.ContextWithExecutionInfo(ctx, taskqueue.NewExecutionInfo(
-		taskqueue.WithExecutionTaskID(task.ID()), taskqueue.WithExecutionRetryCount(retried),
-		taskqueue.WithExecutionMaxRetry(agenttask.InputChangeNoticeRetries)))
+func noticeAttempt(ctx context.Context, task componenttask.Task, retried int) context.Context {
+	return componenttask.ContextWithExecutionInfo(ctx, componenttask.NewExecutionInfo(
+		componenttask.WithExecutionTaskID(task.ID()), componenttask.WithExecutionRetryCount(retried),
+		componenttask.WithExecutionMaxRetry(agenttask.InputChangeNoticeRetries)))
 }

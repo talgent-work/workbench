@@ -16,7 +16,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect/v2"
-	integrationmessage "github.com/go-jimu/components/ddd/message"
+	integrationmessage "github.com/go-jimu/components/message"
 	jimuxorm "github.com/go-jimu/contrib/transaction/xorm"
 	"go.uber.org/fx"
 

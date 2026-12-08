@@ -5,13 +5,13 @@ import (
 	"testing"
 	"time"
 
-	componenttaskqueue "github.com/go-jimu/components/taskqueue"
+	componenttask "github.com/go-jimu/components/task"
 
 	"github.com/talgent-work/workbench/internal/business/marketplace/application/tokenmaintenance"
 )
 
 // The SCM maintenance scan periodic producer must use a provider-neutral
-// component PeriodicTask and keep duplicate suppression on scheduled fires.
+// component Periodic and keep duplicate suppression on scheduled fires.
 func TestNewRefreshScanPeriodicTask_UsesMaintenanceTaskDefinition(t *testing.T) {
 	cfg := tokenmaintenance.Config{
 		ScanInterval:           tokenmaintenance.Duration(2 * time.Minute),
@@ -21,7 +21,7 @@ func TestNewRefreshScanPeriodicTask_UsesMaintenanceTaskDefinition(t *testing.T) 
 		BatchSize:              100,
 		QueueName:              "scm-maintenance",
 	}
-	registry := componenttaskqueue.NewSchemaRegistry()
+	registry := componenttask.NewSchemaRegistry()
 	if err := tokenmaintenance.RegisterTaskSchemas(registry, cfg); err != nil {
 		t.Fatalf("register task schemas: %v", err)
 	}
@@ -37,14 +37,14 @@ func TestNewRefreshScanPeriodicTask_UsesMaintenanceTaskDefinition(t *testing.T) 
 	if periodic.Name() != "scm.github_authorization_refresh_scan" {
 		t.Fatalf("name = %q, want scm.github_authorization_refresh_scan", periodic.Name())
 	}
-	if periodic.Schedule().Kind() != componenttaskqueue.ScheduleKindInterval {
+	if periodic.Schedule().Kind() != componenttask.ScheduleKindInterval {
 		t.Fatalf("schedule kind = %q, want interval", periodic.Schedule().Kind())
 	}
 	if periodic.Schedule().Interval() != 2*time.Minute {
 		t.Fatalf("interval = %s, want 2m", periodic.Schedule().Interval())
 	}
-	if periodic.Task().Type() != tokenmaintenance.TaskTypeRefreshScan {
-		t.Fatalf("task type = %q, want %q", periodic.Task().Type(), tokenmaintenance.TaskTypeRefreshScan)
+	if periodic.Task().Kind() != tokenmaintenance.TaskTypeRefreshScan {
+		t.Fatalf("task type = %q, want %q", periodic.Task().Kind(), tokenmaintenance.TaskTypeRefreshScan)
 	}
 	if periodic.Task().Queue() != cfg.QueueName {
 		t.Fatalf("queue = %q, want %q", periodic.Task().Queue(), cfg.QueueName)
@@ -59,7 +59,7 @@ func TestNewRefreshScanPeriodicTask_UsesMaintenanceTaskDefinition(t *testing.T) 
 // of represented by a false Enabled flag on a periodic task contract.
 func TestNewRefreshScanPeriodicTasks_DisabledMaintenanceOmitsProducer(t *testing.T) {
 	cfg := disabledMaintenanceConfig(t)
-	registry := componenttaskqueue.NewSchemaRegistry()
+	registry := componenttask.NewSchemaRegistry()
 	if err := tokenmaintenance.RegisterTaskSchemas(registry, cfg); err != nil {
 		t.Fatalf("register task schemas: %v", err)
 	}

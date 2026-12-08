@@ -11,7 +11,7 @@ import (
 
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
-	domainevent "github.com/go-jimu/components/ddd/event"
+	"github.com/go-jimu/components/event/inmem"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	agentprivatev1 "github.com/talgent-work/contracts/gen/go/agent/private/v1"
@@ -55,8 +55,8 @@ func newAccessFixture(t *testing.T) *accessFixture {
 func newAccessFixtureWith(t *testing.T, views application.WorkspaceReadingPort) *accessFixture {
 	t.Helper()
 	agents := &rpcAgents{items: map[string]*domain.AgentDefinition{}}
-	dispatcher := domainevent.NewDispatcher()
-	t.Cleanup(func() { _ = dispatcher.Close(context.Background()) })
+	dispatcher := inmem.New()
+	t.Cleanup(func() { _ = dispatcher.Shutdown(context.Background()) })
 	sessions := &rpcSessions{items: map[string]*domain.AgentWork{}, events: dispatcher}
 	employee := accessDefinition(t, agents, domain.UsageScope{Kind: "employee", Reference: "owner"}, domain.VisibilityRule{})
 	coordinator := accessDefinition(t, agents, domain.UsageScope{Kind: "project", Reference: "project-a"}, domain.VisibilityRule{Public: true})
@@ -64,7 +64,8 @@ func newAccessFixtureWith(t *testing.T, views application.WorkspaceReadingPort) 
 	f.humanWork = accessWork(t, sessions, employee, "owner")
 	f.digitalWork = accessWork(t, sessions, coordinator, "owner")
 
-	dispatcher.Subscribe(eventhandler.NewWorkAccessWithdrawals(f.withdrawals, slog.Default()))
+	require.NoError(t, dispatcher.Subscribe(eventhandler.NewWorkAccessWithdrawals(f.withdrawals, slog.Default())))
+	require.NoError(t, dispatcher.Start(context.Background()))
 	app := &application.Application{Definitions: agents, Works: sessions, WorkPrincipals: ownerAuthorization{sessions}, WorkQueries: sessionViews{sessions: sessions}, Logger: slog.Default(),
 		Commands:   application.Commands{CreateWork: command.NewCreateWorkHandler(time.Now, domain.BuiltInPlugins{}, &commandtest.PersonalVariables{}, agents, sessions, ownerAuthorization{sessions}, query.NewModelConfigurations(), nil, nil, nil)},
 		Queries:    application.Queries{GetWorkView: query.NewGetWorkViewHandler(ownerAuthorization{sessions}, sessionViews{sessions: sessions}, nil)},

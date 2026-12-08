@@ -6,7 +6,7 @@ import (
 	"log/slog"
 	"testing"
 
-	componenttaskqueue "github.com/go-jimu/components/taskqueue"
+	componenttask "github.com/go-jimu/components/task"
 )
 
 type runtimeTestPayload struct {
@@ -17,14 +17,14 @@ type runtimeTestPayload struct {
 // internal/pkg/taskqueue, keeping handler registration and middleware out of
 // cmd and bounded-context modules.
 func TestNewLane_AcceptsComponentProcessors(t *testing.T) {
-	processor := componenttaskqueue.NewProcessor("taskqueue.runtime.worker.v1", func(context.Context, componenttaskqueue.Task) error {
+	processor := componenttask.NewRawHandler("taskqueue.runtime.worker.v1", func(context.Context, componenttask.Task) error {
 		return nil
 	})
 	lane, err := NewLane(
 		"runtime-test",
 		Option{RedisAddr: "127.0.0.1:6379", QueueName: "runtime-test", WorkerConcurrency: 1},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
-		[]componenttaskqueue.Processor{processor},
+		[]componenttask.Handler{processor},
 		nil,
 	)
 	if err != nil {
@@ -33,7 +33,7 @@ func TestNewLane_AcceptsComponentProcessors(t *testing.T) {
 	if lane.Name() != "runtime-test" {
 		t.Fatalf("lane name = %q", lane.Name())
 	}
-	if _, err := NewLane("runtime-test", Option{RedisAddr: "127.0.0.1:6379"}, slog.New(slog.DiscardHandler), []componenttaskqueue.Processor{processor, processor}, nil); err == nil {
+	if _, err := NewLane("runtime-test", Option{RedisAddr: "127.0.0.1:6379"}, slog.New(slog.DiscardHandler), []componenttask.Handler{processor, processor}, nil); err == nil {
 		t.Fatal("a lane accepted two processors of one task type")
 	}
 }

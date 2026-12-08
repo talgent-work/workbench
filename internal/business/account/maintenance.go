@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	componenttaskqueue "github.com/go-jimu/components/taskqueue"
+	componenttask "github.com/go-jimu/components/task"
 	"go.uber.org/fx"
 
 	"github.com/talgent-work/workbench/internal/business/account/application"
@@ -28,11 +28,11 @@ func provisionSigningKey(lc fx.Lifecycle, app *application.Application) {
 	}})
 }
 
-func newMaintenanceProcessors(app *application.Application) []componenttaskqueue.Processor {
+func newMaintenanceProcessors(app *application.Application) []componenttask.Handler {
 	return taskprocessor.NewMaintenanceProcessors(app)
 }
 
-func newMaintenanceTasks() ([]componenttaskqueue.PeriodicTask, error) {
+func newMaintenanceTasks() ([]componenttask.Periodic, error) {
 	rotate, err := applicationtask.NewRotateSigningKeys()
 	if err != nil {
 		return nil, err
@@ -41,5 +41,5 @@ func newMaintenanceTasks() ([]componenttaskqueue.PeriodicTask, error) {
 	if err != nil {
 		return nil, err
 	}
-	return []componenttaskqueue.PeriodicTask{rotate, forget}, nil
+	return []componenttask.Periodic{rotate, forget}, nil
 }

@@ -2,7 +2,7 @@ package pkg
 
 import (
 	chdriver "github.com/ClickHouse/clickhouse-go/v2/lib/driver"
-	"github.com/go-jimu/components/sloghelper"
+	"github.com/go-jimu/components/logging"
 	goredis "github.com/redis/go-redis/v9"
 	"go.uber.org/fx"
 
@@ -13,7 +13,7 @@ import (
 
 var LoggerModule = fx.Module(
 	"internal.pkg.logger",
-	fx.Provide(sloghelper.NewLog),
+	fx.Provide(logging.New),
 )
 
 // Infrastructure modules construct their clients where a process lists them,

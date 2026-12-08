@@ -5,7 +5,7 @@ import (
 	"log/slog"
 	"time"
 
-	domainevent "github.com/go-jimu/components/ddd/event"
+	domainevent "github.com/go-jimu/components/event"
 	jimuxorm "github.com/go-jimu/contrib/transaction/xorm"
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
 	"github.com/talgent-work/workbench/internal/business/agent/infrastructure/execution"

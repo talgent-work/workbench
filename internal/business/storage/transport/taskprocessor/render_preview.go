@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 
-	"github.com/go-jimu/components/taskqueue"
+	componenttask "github.com/go-jimu/components/task"
 
 	"github.com/talgent-work/workbench/internal/business/storage/application"
 	applicationtask "github.com/talgent-work/workbench/internal/business/storage/application/task"
@@ -28,21 +28,21 @@ type RenderPreviewProcessor struct {
 	logger *slog.Logger
 }
 
-var _ taskqueue.Processor = (*RenderPreviewProcessor)(nil)
+var _ componenttask.Handler = (*RenderPreviewProcessor)(nil)
 
 func NewRenderPreviewProcessor(app Rendering, logger *slog.Logger) *RenderPreviewProcessor {
 	return &RenderPreviewProcessor{app: app, logger: logger}
 }
 
-func (*RenderPreviewProcessor) TaskType() taskqueue.TaskType {
+func (*RenderPreviewProcessor) Kind() componenttask.Kind {
 	return applicationtask.RenderPreviewType
 }
 
-func (p *RenderPreviewProcessor) Process(ctx context.Context, queued taskqueue.Task) error {
+func (p *RenderPreviewProcessor) Handle(ctx context.Context, queued componenttask.Task) error {
 	render, err := applicationtask.ParseRenderPreview(queued.Payload())
 	if err != nil {
 		p.logger.ErrorContext(ctx, "preview rendering task is unreadable", slog.Any("error", err))
-		return taskqueue.ErrSkipRetry
+		return componenttask.ErrPermanent
 	}
 	err = p.app.RenderPreview(ctx, render)
 	switch {
@@ -52,5 +52,5 @@ func (p *RenderPreviewProcessor) Process(ctx context.Context, queued taskqueue.T
 		return fmt.Errorf("%w: %w", pkgtaskqueue.ErrRetryLater, err)
 	}
 	p.logger.WarnContext(ctx, "preview rendering ended without a result", slog.String("digest", render.Digest), slog.Any("error", err))
-	return taskqueue.ErrSkipRetry
+	return componenttask.ErrPermanent
 }

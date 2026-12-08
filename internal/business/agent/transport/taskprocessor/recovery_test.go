@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-jimu/components/taskqueue"
+	componenttask "github.com/go-jimu/components/task"
 	"github.com/stretchr/testify/require"
 	"github.com/talgent-work/workbench/internal/business/agent/application"
 	"github.com/talgent-work/workbench/internal/business/agent/application/command"
@@ -61,10 +61,10 @@ func recovery(t *testing.T, environments *observed) (*application.Recovery, stri
 	return application.NewRecovery(&application.Application{}, nil, &commandtest.ObjectTasks{}, repository, nil, reconciliation, nil, nil), queued.ID
 }
 
-func processorFor(t *testing.T, processors []taskqueue.Processor, kind taskqueue.TaskType) taskqueue.Processor {
+func processorFor(t *testing.T, processors []componenttask.Handler, kind componenttask.Kind) componenttask.Handler {
 	t.Helper()
 	for _, processor := range processors {
-		if processor.TaskType() == kind {
+		if processor.Kind() == kind {
 			return processor
 		}
 	}
@@ -78,7 +78,7 @@ func TestReconcileTaskDelegatesItsExecutionOnce(t *testing.T) {
 	recovery, id := recovery(t, environments)
 	task, err := agenttask.NewReconcileExecution(id)
 	require.NoError(t, err)
-	require.NoError(t, processorFor(t, taskprocessor.RecoveryProcessors(recovery, slog.Default()), agenttask.ReconcileExecutionType).Process(context.Background(), task))
+	require.NoError(t, processorFor(t, taskprocessor.RecoveryProcessors(recovery, slog.Default()), agenttask.ReconcileExecutionType).Handle(context.Background(), task))
 	require.Equal(t, []string{id}, environments.ids)
 }
 
@@ -88,11 +88,11 @@ func TestLongStepTaskRunsOnlyOnThePreparationWorkers(t *testing.T) {
 	environments := &observed{}
 	recovery, id := recovery(t, environments)
 	for _, processor := range taskprocessor.RecoveryProcessors(recovery, slog.Default()) {
-		require.NotEqual(t, agenttask.RunLongExecutionStepType, processor.TaskType(), "no recovery worker waits for a long step")
+		require.NotEqual(t, agenttask.RunLongExecutionStepType, processor.Kind(), "no recovery worker waits for a long step")
 	}
 	task, err := agenttask.NewRunLongExecutionStep(id)
 	require.NoError(t, err)
-	require.NoError(t, processorFor(t, taskprocessor.PreparationProcessors(recovery, slog.Default()), agenttask.RunLongExecutionStepType).Process(context.Background(), task))
+	require.NoError(t, processorFor(t, taskprocessor.PreparationProcessors(recovery, slog.Default()), agenttask.RunLongExecutionStepType).Handle(context.Background(), task))
 	require.Equal(t, []string{id}, environments.ids)
 }
 
@@ -100,7 +100,7 @@ func TestLongStepTaskRunsOnlyOnThePreparationWorkers(t *testing.T) {
 // that served them.
 var removedTypes = []struct {
 	preparation bool
-	kind        taskqueue.TaskType
+	kind        componenttask.Kind
 }{
 	{false, "agent.allocation.reconcile.v1"},
 	{false, "agent.allocation.reconnect.v1"},
@@ -118,17 +118,17 @@ var removedTypes = []struct {
 // Application's Work, Deliver input change notice and the Recovery sweep.
 func TestAgentServesSevenTasks(t *testing.T) {
 	recovery, _ := recovery(t, &observed{})
-	removed := map[taskqueue.TaskType]bool{}
+	removed := map[componenttask.Kind]bool{}
 	for _, step := range removedTypes {
 		removed[step.kind] = true
 	}
-	var served []taskqueue.TaskType
+	var served []componenttask.Kind
 	for _, processor := range append(taskprocessor.RecoveryProcessors(recovery, slog.Default()), taskprocessor.PreparationProcessors(recovery, slog.Default())...) {
-		if !removed[processor.TaskType()] {
-			served = append(served, processor.TaskType())
+		if !removed[processor.Kind()] {
+			served = append(served, processor.Kind())
 		}
 	}
-	require.ElementsMatch(t, []taskqueue.TaskType{agenttask.ReconcileExecutionType, agenttask.RunLongExecutionStepType, agenttask.RecoverWorkType, agenttask.RequestWorkReclamationType, agenttask.CloseRemovedApplicationWorkType, agenttask.DeliverInputChangeNoticeType, agenttask.SweepRecoveryType}, served)
+	require.ElementsMatch(t, []componenttask.Kind{agenttask.ReconcileExecutionType, agenttask.RunLongExecutionStepType, agenttask.RecoverWorkType, agenttask.RequestWorkReclamationType, agenttask.CloseRemovedApplicationWorkType, agenttask.DeliverInputChangeNoticeType, agenttask.SweepRecoveryType}, served)
 }
 
 // A task queued under a type no longer enqueued is dropped without
@@ -138,16 +138,16 @@ func TestTasksOfRemovedTypesAreDropped(t *testing.T) {
 	recovery, id := recovery(t, environments)
 	for _, removed := range removedTypes {
 		step := struct {
-			processors []taskqueue.Processor
-			kind       taskqueue.TaskType
+			processors []componenttask.Handler
+			kind       componenttask.Kind
 		}{taskprocessor.RecoveryProcessors(recovery, slog.Default()), removed.kind}
 		if removed.preparation {
 			step.processors = taskprocessor.PreparationProcessors(recovery, slog.Default())
 		}
 		// The removed payloads carried the execution's identity as field 1.
-		queued, err := taskqueue.New(taskqueue.Definition{Type: step.kind}, []byte{0x0a, 0x01, 0x78}, taskqueue.WithID("agent:allocation:"+id))
+		queued, err := componenttask.New(componenttask.Definition{Kind: step.kind}, []byte{0x0a, 0x01, 0x78}, componenttask.WithID("agent:allocation:"+id))
 		require.NoError(t, err)
-		require.NoError(t, processorFor(t, step.processors, step.kind).Process(context.Background(), queued), step.kind)
+		require.NoError(t, processorFor(t, step.processors, step.kind).Handle(context.Background(), queued), step.kind)
 	}
 	require.Empty(t, environments.ids)
 }
@@ -159,9 +159,9 @@ func TestMalformedRecoveryTaskIsDroppedWithoutDelegating(t *testing.T) {
 	recovery, _ := recovery(t, environments)
 	processors := append(taskprocessor.RecoveryProcessors(recovery, slog.Default()), taskprocessor.PreparationProcessors(nil, slog.Default())...)
 	for _, processor := range processors {
-		malformed, err := taskqueue.New(taskqueue.Definition{Type: processor.TaskType()}, []byte{0xff, 0xff}, taskqueue.WithID("agent:allocation:id"))
+		malformed, err := componenttask.New(componenttask.Definition{Kind: processor.Kind()}, []byte{0xff, 0xff}, componenttask.WithID("agent:allocation:id"))
 		require.NoError(t, err)
-		require.NoError(t, processor.Process(context.Background(), malformed), processor.TaskType())
+		require.NoError(t, processor.Handle(context.Background(), malformed), processor.Kind())
 	}
 	require.Empty(t, environments.ids)
 }

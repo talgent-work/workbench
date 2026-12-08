@@ -5,8 +5,8 @@ import (
 	"errors"
 	"testing"
 
-	domainevent "github.com/go-jimu/components/ddd/event"
-	"github.com/go-jimu/components/taskqueue"
+	domainevent "github.com/go-jimu/components/event"
+	componenttask "github.com/go-jimu/components/task"
 	"github.com/stretchr/testify/require"
 
 	agenttask "github.com/talgent-work/workbench/internal/business/agent/application/task"
@@ -15,17 +15,17 @@ import (
 
 type reclamationQueue struct {
 	failures int
-	queued   []taskqueue.Task
-	options  []taskqueue.EnqueueOptions
+	queued   []componenttask.Task
+	options  []componenttask.EnqueueOptions
 }
 
-func (q *reclamationQueue) Enqueue(_ context.Context, task taskqueue.Task, opts ...taskqueue.EnqueueOption) error {
+func (q *reclamationQueue) Enqueue(_ context.Context, task componenttask.Task, opts ...componenttask.EnqueueOption) error {
 	if q.failures > 0 {
 		q.failures--
 		return errors.New("queue unavailable")
 	}
 	q.queued = append(q.queued, task)
-	q.options = append(q.options, taskqueue.NewEnqueueOptions(opts...))
+	q.options = append(q.options, componenttask.NewEnqueueOptions(opts...))
 	return nil
 }
 
@@ -42,7 +42,7 @@ func TestClosedWorkRequestsReclamation(t *testing.T) {
 		domain.WorkClosedEvent{WorkID: "work-2"},
 	}))
 	require.Len(t, queue.queued, 1)
-	require.Equal(t, agenttask.RequestWorkReclamationType, queue.queued[0].Type())
+	require.Equal(t, agenttask.RequestWorkReclamationType, queue.queued[0].Kind())
 	require.Equal(t, "agent:workspace-reclamation:work-1", queue.queued[0].ID())
 	retries, set := queue.options[0].MaxRetry()
 	require.True(t, set)

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/go-jimu/components/taskqueue"
+	componenttask "github.com/go-jimu/components/task"
 	"github.com/talgent-work/workbench/internal/business/agent/application/command"
 	"github.com/talgent-work/workbench/internal/business/agent/application/query"
 	agenttask "github.com/talgent-work/workbench/internal/business/agent/application/task"
@@ -20,7 +20,7 @@ import (
 // a Work Reclamation Request or an input change notice.
 type Recovery struct {
 	app      *Application
-	enqueuer taskqueue.Enqueuer
+	enqueuer componenttask.Enqueuer
 	// objects queues and runs the obligations' tasks, coalesced by object.
 	objects    ObjectTasks
 	executions domain.AgentExecutionRepository
@@ -43,7 +43,7 @@ type Recovery struct {
 // waiting for the periodic sweep. A wake under the running attempt itself,
 // from a change it committed, queues nothing.
 type ObjectTasks interface {
-	Wake(ctx context.Context, object string, task taskqueue.Task, opts ...taskqueue.EnqueueOption) error
+	Wake(ctx context.Context, object string, task componenttask.Task, opts ...componenttask.EnqueueOption) error
 	Run(ctx context.Context, object string, run, rerun func(context.Context) error) error
 }
 
@@ -53,7 +53,7 @@ type OwedResumes interface {
 	RetryOwedResume(ctx context.Context, workID string) error
 }
 
-func NewRecovery(app *Application, enqueuer taskqueue.Enqueuer, objects ObjectTasks, executions domain.AgentExecutionRepository, lookups query.ExecutionQueryRepository, reconciliation *command.ReconcileExecutionHandler, storage command.StoragePort, reconnection OwedResumes) *Recovery {
+func NewRecovery(app *Application, enqueuer componenttask.Enqueuer, objects ObjectTasks, executions domain.AgentExecutionRepository, lookups query.ExecutionQueryRepository, reconciliation *command.ReconcileExecutionHandler, storage command.StoragePort, reconnection OwedResumes) *Recovery {
 	return &Recovery{app: app, enqueuer: enqueuer, objects: objects, executions: executions, lookups: lookups, reconciliation: reconciliation, storage: storage, reconnection: reconnection}
 }
 
@@ -123,19 +123,19 @@ func (r *Recovery) WakeSweep(ctx context.Context, interval time.Duration) error 
 // SweepPolicy runs a sweep once, never retries it, and lets one sweep start
 // per interval however many replicas fire it. A failed sweep is replaced by the
 // next one.
-func SweepPolicy(interval time.Duration) []taskqueue.EnqueueOption {
-	return []taskqueue.EnqueueOption{taskqueue.WithMaxRetry(0), taskqueue.WithTimeout(interval), taskqueue.WithUnique(max(interval*9/10, time.Second))}
+func SweepPolicy(interval time.Duration) []componenttask.EnqueueOption {
+	return []componenttask.EnqueueOption{componenttask.WithMaxRetry(0), componenttask.WithTimeout(interval), componenttask.WithUnique(max(interval*9/10, time.Second))}
 }
 
-func (r *Recovery) wake(ctx context.Context, object string, timeout time.Duration) func(taskqueue.Task, error) error {
-	return func(task taskqueue.Task, err error) error {
+func (r *Recovery) wake(ctx context.Context, object string, timeout time.Duration) func(componenttask.Task, error) error {
+	return func(task componenttask.Task, err error) error {
 		if err != nil {
 			return err
 		}
 		// One wake retries a bounded number of times; the obligation stays
 		// on its object, and the periodic sweep wakes it again.
 		options := agenttask.Recovery(timeout)
-		if err := taskqueue.NewEnqueueOptions(options...).Validate(); err != nil {
+		if err := componenttask.NewEnqueueOptions(options...).Validate(); err != nil {
 			return err
 		}
 		return r.objects.Wake(ctx, object, task, options...)

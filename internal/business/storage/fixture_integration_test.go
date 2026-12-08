@@ -18,8 +18,8 @@ import (
 
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
-	"github.com/go-jimu/components/ddd/message"
-	"github.com/go-jimu/components/taskqueue"
+	"github.com/go-jimu/components/message"
+	componenttask "github.com/go-jimu/components/task"
 	jimuxorm "github.com/go-jimu/contrib/transaction/xorm"
 	"github.com/stretchr/testify/require"
 	"xorm.io/xorm"
@@ -289,13 +289,13 @@ func (b *interruptibleBackend) Allocate(ctx context.Context, id domain.Directory
 // running for a key absorbs further enqueues of it.
 type fakeQueue struct {
 	mu    sync.Mutex
-	tasks map[string]taskqueue.Task
+	tasks map[string]componenttask.Task
 	order []string
 }
 
-func newFakeQueue() *fakeQueue { return &fakeQueue{tasks: map[string]taskqueue.Task{}} }
+func newFakeQueue() *fakeQueue { return &fakeQueue{tasks: map[string]componenttask.Task{}} }
 
-func (q *fakeQueue) Enqueue(_ context.Context, task taskqueue.Task, _ ...taskqueue.EnqueueOption) error {
+func (q *fakeQueue) Enqueue(_ context.Context, task componenttask.Task, _ ...componenttask.EnqueueOption) error {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	if _, waiting := q.tasks[task.ID()]; !waiting {
@@ -307,12 +307,12 @@ func (q *fakeQueue) Enqueue(_ context.Context, task taskqueue.Task, _ ...taskque
 
 // run works every queued task of the type once, as its lane's worker would;
 // a task asked to retry stays for a later run.
-func (q *fakeQueue) run(t *testing.T, kind taskqueue.TaskType, work func(taskqueue.Task) error, retry func(error) bool) {
+func (q *fakeQueue) run(t *testing.T, kind componenttask.Kind, work func(componenttask.Task) error, retry func(error) bool) {
 	t.Helper()
 	q.mu.Lock()
-	var tasks []taskqueue.Task
+	var tasks []componenttask.Task
 	for _, id := range q.order {
-		if task, ok := q.tasks[id]; ok && task.Type() == kind {
+		if task, ok := q.tasks[id]; ok && task.Kind() == kind {
 			tasks = append(tasks, task)
 		}
 	}
@@ -329,12 +329,12 @@ func (q *fakeQueue) run(t *testing.T, kind taskqueue.TaskType, work func(taskque
 	}
 }
 
-func (q *fakeQueue) size(kind taskqueue.TaskType) int {
+func (q *fakeQueue) size(kind componenttask.Kind) int {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	count := 0
 	for _, task := range q.tasks {
-		if task.Type() == kind {
+		if task.Kind() == kind {
 			count++
 		}
 	}
@@ -344,7 +344,7 @@ func (q *fakeQueue) size(kind taskqueue.TaskType) int {
 // renderings works every queued rendering once.
 func (f *fixture) renderings() {
 	f.t.Helper()
-	f.queue.run(f.t, applicationtask.RenderPreviewType, func(task taskqueue.Task) error {
+	f.queue.run(f.t, applicationtask.RenderPreviewType, func(task componenttask.Task) error {
 		render, err := applicationtask.ParseRenderPreview(task.Payload())
 		require.NoError(f.t, err)
 		return f.app.RenderPreview(f.t.Context(), render)
@@ -354,7 +354,7 @@ func (f *fixture) renderings() {
 // removals works every queued content removal once.
 func (f *fixture) removals() {
 	f.t.Helper()
-	f.queue.run(f.t, applicationtask.RemoveReclaimedContentType, func(task taskqueue.Task) error {
+	f.queue.run(f.t, applicationtask.RemoveReclaimedContentType, func(task componenttask.Task) error {
 		removal, err := applicationtask.ParseRemoveReclaimedContent(task.Payload())
 		require.NoError(f.t, err)
 		return f.app.RemoveReclaimedContent(f.t.Context(), removal)

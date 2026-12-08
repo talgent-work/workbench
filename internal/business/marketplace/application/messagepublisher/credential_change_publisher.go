@@ -6,8 +6,8 @@ import (
 	"log/slog"
 	"time"
 
-	domainevent "github.com/go-jimu/components/ddd/event"
-	integrationmessage "github.com/go-jimu/components/ddd/message"
+	domainevent "github.com/go-jimu/components/event"
+	integrationmessage "github.com/go-jimu/components/message"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/types/known/timestamppb"
 

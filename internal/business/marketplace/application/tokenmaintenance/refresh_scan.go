@@ -5,7 +5,7 @@ import (
 	"errors"
 	"time"
 
-	componenttaskqueue "github.com/go-jimu/components/taskqueue"
+	componenttask "github.com/go-jimu/components/task"
 
 	"github.com/talgent-work/workbench/internal/business/marketplace/application/query"
 	"github.com/talgent-work/workbench/internal/business/marketplace/domain"
@@ -14,8 +14,8 @@ import (
 type RefreshScanProcessor struct {
 	authorizations domain.ProviderAuthorizationRepository
 	candidates     query.ProviderAuthorizationQueryRepository
-	enqueuer       componenttaskqueue.Enqueuer
-	registry       *componenttaskqueue.SchemaRegistry
+	enqueuer       componenttask.Enqueuer
+	registry       *componenttask.SchemaRegistry
 	cfg            Config
 	now            func() time.Time
 }
@@ -23,8 +23,8 @@ type RefreshScanProcessor struct {
 func NewRefreshScanProcessor(
 	authorizations domain.ProviderAuthorizationRepository,
 	candidates query.ProviderAuthorizationQueryRepository,
-	enqueuer componenttaskqueue.Enqueuer,
-	registry *componenttaskqueue.SchemaRegistry,
+	enqueuer componenttask.Enqueuer,
+	registry *componenttask.SchemaRegistry,
 	cfg Config,
 	now func() time.Time,
 ) *RefreshScanProcessor {
@@ -87,7 +87,7 @@ func (p *RefreshScanProcessor) Process(ctx context.Context) error {
 }
 
 func (p *RefreshScanProcessor) enqueue(ctx context.Context, payload any) error {
-	task, err := p.registry.NewJSONTask(payload)
+	task, err := p.registry.NewJSON(payload)
 	if err != nil {
 		return err
 	}

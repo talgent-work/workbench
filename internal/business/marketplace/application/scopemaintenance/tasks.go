@@ -10,15 +10,15 @@ import (
 	"strings"
 	"time"
 
-	componenttaskqueue "github.com/go-jimu/components/taskqueue"
+	componenttask "github.com/go-jimu/components/task"
 
 	"github.com/talgent-work/workbench/internal/business/marketplace/application"
 	"github.com/talgent-work/workbench/internal/business/marketplace/application/query"
 )
 
 const (
-	TaskTypeReconcileScan componenttaskqueue.TaskType = "scm.provider_access_scope_reconcile_scan.v1"
-	TaskTypeObserve       componenttaskqueue.TaskType = "scm.provider_access_scope_observe.v1"
+	TaskTypeReconcileScan componenttask.Kind = "scm.provider_access_scope_reconcile_scan.v1"
+	TaskTypeObserve       componenttask.Kind = "scm.provider_access_scope_observe.v1"
 
 	// ScanInterval is how often the scan looks for stale scopes; Staleness is
 	// how old a scope may be before the daily reconciliation observes it again.
@@ -42,11 +42,11 @@ func (p ObservePayload) Validate() error {
 	return nil
 }
 
-func RegisterTaskSchemas(registry *componenttaskqueue.SchemaRegistry, queue string) error {
-	if err := registry.Register(componenttaskqueue.Definition{Type: TaskTypeReconcileScan, Queue: queue}, func() any { return &ReconcileScanPayload{} }); err != nil {
+func RegisterTaskSchemas(registry *componenttask.SchemaRegistry, queue string) error {
+	if err := registry.Register(componenttask.Definition{Kind: TaskTypeReconcileScan, Queue: queue}, func() any { return &ReconcileScanPayload{} }); err != nil {
 		return err
 	}
-	return registry.Register(componenttaskqueue.Definition{Type: TaskTypeObserve, Queue: queue}, func() any { return &ObservePayload{} })
+	return registry.Register(componenttask.Definition{Kind: TaskTypeObserve, Queue: queue}, func() any { return &ObservePayload{} })
 }
 
 // observationWindow groups the observation requests for one authorization: the
@@ -56,12 +56,12 @@ const observationWindow = 5 * time.Second
 
 // Scheduler enqueues observations, one per authorization and window.
 type Scheduler struct {
-	enqueuer componenttaskqueue.Enqueuer
-	registry *componenttaskqueue.SchemaRegistry
+	enqueuer componenttask.Enqueuer
+	registry *componenttask.SchemaRegistry
 	now      func() time.Time
 }
 
-func NewScheduler(enqueuer componenttaskqueue.Enqueuer, registry *componenttaskqueue.SchemaRegistry) *Scheduler {
+func NewScheduler(enqueuer componenttask.Enqueuer, registry *componenttask.SchemaRegistry) *Scheduler {
 	return &Scheduler{enqueuer: enqueuer, registry: registry, now: time.Now}
 }
 
@@ -73,14 +73,14 @@ func (s *Scheduler) ScheduleAccessScopeObservation(ctx context.Context, authoriz
 	now := s.now()
 	window := now.Truncate(observationWindow)
 	key := fmt.Sprintf("access-scope:%s:%d", authorizationID, window.Unix())
-	task, err := s.registry.NewJSONTask(payload, componenttaskqueue.WithID(key))
+	task, err := s.registry.NewJSON(payload, componenttask.WithID(key))
 	if err != nil {
 		return err
 	}
 	return s.enqueuer.Enqueue(ctx, task,
-		componenttaskqueue.WithProcessAt(window.Add(observationWindow)),
-		componenttaskqueue.WithMaxRetry(5),
-		componenttaskqueue.WithTimeout(5*time.Minute),
+		componenttask.WithProcessAt(window.Add(observationWindow)),
+		componenttask.WithMaxRetry(5),
+		componenttask.WithTimeout(5*time.Minute),
 	)
 }
 

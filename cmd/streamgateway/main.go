@@ -5,7 +5,7 @@ import (
 	"os"
 
 	"github.com/go-jimu/components/config/loader"
-	"github.com/go-jimu/components/sloghelper"
+	"github.com/go-jimu/components/logging"
 	"go.uber.org/fx"
 
 	"github.com/talgent-work/workbench/internal/business/streamgateway"
@@ -22,7 +22,7 @@ import (
 type Option struct {
 	fx.Out
 
-	Logger     sloghelper.Options        `json:"logger" toml:"logger" yaml:"logger"`
+	Logger     logging.Options           `json:"logger" toml:"logger" yaml:"logger"`
 	HTTP       connectrpc.Option         `json:"http" toml:"http" yaml:"http"`
 	ClickHouse pkgclickhouse.Config      `json:"clickhouse" toml:"clickhouse" yaml:"clickhouse"`
 	NATS       pkgnats.Config            `json:"nats" toml:"nats" yaml:"nats"`

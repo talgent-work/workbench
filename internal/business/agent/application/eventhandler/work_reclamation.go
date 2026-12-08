@@ -3,8 +3,8 @@ package eventhandler
 import (
 	"context"
 
-	domainevent "github.com/go-jimu/components/ddd/event"
-	"github.com/go-jimu/components/taskqueue"
+	domainevent "github.com/go-jimu/components/event"
+	componenttask "github.com/go-jimu/components/task"
 
 	agenttask "github.com/talgent-work/workbench/internal/business/agent/application/task"
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
@@ -26,10 +26,10 @@ import (
 // is harmless: a Closing Work whose compute is released only ever becomes
 // Closed, and Storage accepts a repeated request idempotently.
 type WorkReclamations struct {
-	enqueuer taskqueue.Enqueuer
+	enqueuer componenttask.Enqueuer
 }
 
-func NewWorkReclamations(enqueuer taskqueue.Enqueuer) *WorkReclamations {
+func NewWorkReclamations(enqueuer componenttask.Enqueuer) *WorkReclamations {
 	return &WorkReclamations{enqueuer: enqueuer}
 }
 

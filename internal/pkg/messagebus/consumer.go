@@ -5,7 +5,7 @@ import (
 	"log/slog"
 	"sync"
 
-	"github.com/go-jimu/components/sloghelper"
+	"github.com/go-jimu/components/logging"
 	"go.uber.org/fx"
 )
 
@@ -62,11 +62,11 @@ func (c *Consumer) Start(context.Context) error {
 		}
 		attrs := []slog.Attr{}
 		if err != nil {
-			attrs = append(attrs, sloghelper.Error(err))
+			attrs = append(attrs, logging.Error(err))
 		}
 		c.logger.LogAttrs(ctx, slog.LevelError, "integration message consumer stopped; shutting down", attrs...)
 		if err := c.shutdowner.Shutdown(fx.ExitCode(stoppedExitCode)); err != nil {
-			c.logger.LogAttrs(ctx, slog.LevelError, "integration message consumer could not shut the process down", sloghelper.Error(err))
+			c.logger.LogAttrs(ctx, slog.LevelError, "integration message consumer could not shut the process down", logging.Error(err))
 		}
 	}()
 	return nil

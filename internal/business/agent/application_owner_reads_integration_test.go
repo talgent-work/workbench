@@ -7,7 +7,7 @@ import (
 
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
-	integrationmessage "github.com/go-jimu/components/ddd/message"
+	integrationmessage "github.com/go-jimu/components/message"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	accountintegrationv1 "github.com/talgent-work/contracts/gen/go/account/integration/v1"

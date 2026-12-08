@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	integrationmessage "github.com/go-jimu/components/ddd/message"
+	integrationmessage "github.com/go-jimu/components/message"
 
 	accountintegrationv1 "github.com/talgent-work/contracts/gen/go/account/integration/v1"
 )

@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	componenttaskqueue "github.com/go-jimu/components/taskqueue"
+	componenttask "github.com/go-jimu/components/task"
 
 	"github.com/talgent-work/workbench/internal/business/marketplace/application"
 	"github.com/talgent-work/workbench/internal/business/marketplace/application/query"
@@ -219,14 +219,14 @@ type fakeMaintenanceEnqueuer struct {
 	err       error
 }
 
-func (e *fakeMaintenanceEnqueuer) Enqueue(_ context.Context, task componenttaskqueue.Task, _ ...componenttaskqueue.EnqueueOption) error {
+func (e *fakeMaintenanceEnqueuer) Enqueue(_ context.Context, task componenttask.Task, _ ...componenttask.EnqueueOption) error {
 	if e.err != nil {
 		return e.err
 	}
-	switch task.Type() {
+	switch task.Kind() {
 	case TaskTypeRefreshAuthorization:
 		var payload RefreshAuthorizationPayload
-		if err := componenttaskqueue.DecodeJSON(task, &payload); err != nil {
+		if err := componenttask.DecodeJSON(task, &payload); err != nil {
 			return err
 		}
 		e.refreshes = append(e.refreshes, payload)
@@ -234,9 +234,9 @@ func (e *fakeMaintenanceEnqueuer) Enqueue(_ context.Context, task componenttaskq
 	return nil
 }
 
-func newMaintenanceTaskRegistry(t *testing.T) *componenttaskqueue.SchemaRegistry {
+func newMaintenanceTaskRegistry(t *testing.T) *componenttask.SchemaRegistry {
 	t.Helper()
-	registry := componenttaskqueue.NewSchemaRegistry()
+	registry := componenttask.NewSchemaRegistry()
 	cfg, err := Config{}.Normalize()
 	if err != nil {
 		t.Fatalf("normalize config: %v", err)

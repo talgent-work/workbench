@@ -6,7 +6,7 @@ import (
 	"log/slog"
 	"time"
 
-	componenttaskqueue "github.com/go-jimu/components/taskqueue"
+	componenttask "github.com/go-jimu/components/task"
 	jimuxorm "github.com/go-jimu/contrib/transaction/xorm"
 	"github.com/talgent-work/workbench/internal/business/agent/application"
 	"github.com/talgent-work/workbench/internal/business/agent/application/command"
@@ -80,21 +80,21 @@ var RecoveryModule = fx.Module("agent.recovery",
 	fx.Invoke(wireRecoveryWakes, sweepOnStart),
 )
 
-func newRecoverySweep(cfg RecoveryConfig) (componenttaskqueue.PeriodicTask, error) {
+func newRecoverySweep(cfg RecoveryConfig) (componenttask.Periodic, error) {
 	sweepInterval, err := cfg.sweepInterval()
 	if err != nil {
-		return componenttaskqueue.PeriodicTask{}, err
+		return componenttask.Periodic{}, err
 	}
-	schedule, err := componenttaskqueue.IntervalSchedule(sweepInterval)
+	schedule, err := componenttask.IntervalSchedule(sweepInterval)
 	if err != nil {
-		return componenttaskqueue.PeriodicTask{}, err
+		return componenttask.Periodic{}, err
 	}
 	task, err := agenttask.NewSweepRecovery()
 	if err != nil {
-		return componenttaskqueue.PeriodicTask{}, err
+		return componenttask.Periodic{}, err
 	}
 	// Every replica's scheduler fires; uniqueness keeps one sweep per interval.
-	return componenttaskqueue.NewPeriodicTask(string(agenttask.SweepRecoveryType), schedule, task, application.SweepPolicy(sweepInterval)...)
+	return componenttask.NewPeriodic(string(agenttask.SweepRecoveryType), schedule, task, application.SweepPolicy(sweepInterval)...)
 }
 
 // sweepOnStart recovers what a stopped process left unfinished without waiting

@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 
-	"github.com/go-jimu/components/taskqueue"
+	componenttask "github.com/go-jimu/components/task"
 
 	"github.com/talgent-work/workbench/internal/business/storage/application"
 	applicationtask "github.com/talgent-work/workbench/internal/business/storage/application/task"
@@ -28,21 +28,21 @@ type RemoveReclaimedContentProcessor struct {
 	logger *slog.Logger
 }
 
-var _ taskqueue.Processor = (*RemoveReclaimedContentProcessor)(nil)
+var _ componenttask.Handler = (*RemoveReclaimedContentProcessor)(nil)
 
 func NewRemoveReclaimedContentProcessor(app ContentRemoval, logger *slog.Logger) *RemoveReclaimedContentProcessor {
 	return &RemoveReclaimedContentProcessor{app: app, logger: logger}
 }
 
-func (*RemoveReclaimedContentProcessor) TaskType() taskqueue.TaskType {
+func (*RemoveReclaimedContentProcessor) Kind() componenttask.Kind {
 	return applicationtask.RemoveReclaimedContentType
 }
 
-func (p *RemoveReclaimedContentProcessor) Process(ctx context.Context, queued taskqueue.Task) error {
+func (p *RemoveReclaimedContentProcessor) Handle(ctx context.Context, queued componenttask.Task) error {
 	removal, err := applicationtask.ParseRemoveReclaimedContent(queued.Payload())
 	if err != nil {
 		p.logger.ErrorContext(ctx, "content removal task is unreadable", slog.Any("error", err))
-		return taskqueue.ErrSkipRetry
+		return componenttask.ErrPermanent
 	}
 	err = p.app.RemoveReclaimedContent(ctx, removal)
 	if err == nil {
@@ -50,7 +50,7 @@ func (p *RemoveReclaimedContentProcessor) Process(ctx context.Context, queued ta
 	}
 	if pkgtaskqueue.LastAttempt(ctx) {
 		work, _ := removal.Directory.Owner.Work()
-		execution, _ := taskqueue.ExecutionInfoFromContext(ctx)
+		execution, _ := componenttask.ExecutionInfoFromContext(ctx)
 		p.logger.ErrorContext(ctx, "reclaimed content removal failed", slog.String("work_id", work), slog.String("directory", removal.Directory.Name), slog.String("task_id", execution.TaskID()), slog.Any("error", err))
 		return err
 	}
@@ -71,17 +71,17 @@ type RepairMappedViewProcessor struct {
 	app MappedViewRepair
 }
 
-var _ taskqueue.Processor = (*RepairMappedViewProcessor)(nil)
+var _ componenttask.Handler = (*RepairMappedViewProcessor)(nil)
 
 func NewRepairMappedViewProcessor(app MappedViewRepair) *RepairMappedViewProcessor {
 	return &RepairMappedViewProcessor{app: app}
 }
 
-func (*RepairMappedViewProcessor) TaskType() taskqueue.TaskType {
+func (*RepairMappedViewProcessor) Kind() componenttask.Kind {
 	return applicationtask.RepairMappedViewType
 }
 
-func (p *RepairMappedViewProcessor) Process(ctx context.Context, _ taskqueue.Task) error {
+func (p *RepairMappedViewProcessor) Handle(ctx context.Context, _ componenttask.Task) error {
 	return p.app.RepairMappedView(ctx)
 }
 
@@ -96,16 +96,16 @@ type LapsePreviewCopiesProcessor struct {
 	app PreviewLapse
 }
 
-var _ taskqueue.Processor = (*LapsePreviewCopiesProcessor)(nil)
+var _ componenttask.Handler = (*LapsePreviewCopiesProcessor)(nil)
 
 func NewLapsePreviewCopiesProcessor(app PreviewLapse) *LapsePreviewCopiesProcessor {
 	return &LapsePreviewCopiesProcessor{app: app}
 }
 
-func (*LapsePreviewCopiesProcessor) TaskType() taskqueue.TaskType {
+func (*LapsePreviewCopiesProcessor) Kind() componenttask.Kind {
 	return applicationtask.LapsePreviewCopiesType
 }
 
-func (p *LapsePreviewCopiesProcessor) Process(ctx context.Context, _ taskqueue.Task) error {
+func (p *LapsePreviewCopiesProcessor) Handle(ctx context.Context, _ componenttask.Task) error {
 	return p.app.LapsePreviewCopies(ctx)
 }

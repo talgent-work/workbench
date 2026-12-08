@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	componenttaskqueue "github.com/go-jimu/components/taskqueue"
-	taskasynq "github.com/go-jimu/contrib/taskqueue/asynq"
+	componenttask "github.com/go-jimu/components/task"
+	taskasynq "github.com/go-jimu/contrib/task/asynq"
 	"github.com/hibiken/asynq"
 )
 
@@ -34,7 +34,7 @@ type Lane struct {
 
 // NewLane registers the lane's processors, each logged and recovered, and its
 // periodic tasks. Nothing starts until Start.
-func NewLane(name string, option Option, logger *slog.Logger, processors []componenttaskqueue.Processor, periodic []componenttaskqueue.PeriodicTask) (*Lane, error) {
+func NewLane(name string, option Option, logger *slog.Logger, processors []componenttask.Handler, periodic []componenttask.Periodic) (*Lane, error) {
 	if err := option.Validate(); err != nil {
 		return nil, err
 	}
@@ -53,10 +53,10 @@ func NewLane(name string, option Option, logger *slog.Logger, processors []compo
 		TaskCheckInterval:        option.taskCheckInterval,
 	})
 	for _, processor := range processors {
-		wrapped := componenttaskqueue.NewProcessor(processor.TaskType(), componenttaskqueue.Chain(
-			processor.Process,
-			componenttaskqueue.Logging(logger),
-			componenttaskqueue.Recover(),
+		wrapped := componenttask.NewRawHandler(processor.Kind(), componenttask.ChainFunc(
+			processor.Handle,
+			componenttask.Logging(logger),
+			componenttask.Recover(),
 		))
 		if err := worker.Register(wrapped); err != nil {
 			return nil, err
@@ -71,13 +71,13 @@ func NewLane(name string, option Option, logger *slog.Logger, processors []compo
 		EnqueueErrorHandler: logRefusedEnqueue(logger),
 	})
 	for _, task := range periodic {
-		if err := scheduler.RegisterPeriodicTask(task); err != nil {
+		if err := scheduler.RegisterPeriodic(task); err != nil {
 			return nil, err
 		}
 		logger.Info("taskqueue periodic task registered",
 			slog.String("name", task.Name()),
 			slog.String("schedule_kind", string(task.Schedule().Kind())),
-			slog.String("task_type", string(task.Task().Type())),
+			slog.String("task_type", string(task.Task().Kind())),
 			slog.String("queue", task.Task().Queue()))
 	}
 	lane.scheduler = scheduler

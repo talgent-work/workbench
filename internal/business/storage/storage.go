@@ -12,8 +12,8 @@ import (
 	"time"
 
 	"connectrpc.com/connect/v2"
-	integrationmessage "github.com/go-jimu/components/ddd/message"
-	componenttaskqueue "github.com/go-jimu/components/taskqueue"
+	integrationmessage "github.com/go-jimu/components/message"
+	componenttask "github.com/go-jimu/components/task"
 	jimuxorm "github.com/go-jimu/contrib/transaction/xorm"
 	"go.uber.org/fx"
 
@@ -191,7 +191,7 @@ var Module = fx.Module(
 	// Each lane's tasks go through that lane's own client.
 	fx.Provide(fx.Annotate(newApplication, fx.ParamTags(``, ``, pkgtaskqueue.EnqueuerTag(PreviewQueue), pkgtaskqueue.EnqueuerTag(MaintenanceQueue)))),
 	fx.Provide(
-		fx.Annotate(newRenderPreviewProcessor, fx.As(new(componenttaskqueue.Processor)), fx.ResultTags(pkgtaskqueue.ProcessorTag(PreviewQueue))),
+		fx.Annotate(newRenderPreviewProcessor, fx.As(new(componenttask.Handler)), fx.ResultTags(pkgtaskqueue.ProcessorTag(PreviewQueue))),
 		fx.Annotate(newMaintenanceProcessors, fx.ResultTags(pkgtaskqueue.ProcessorsTag(MaintenanceQueue))),
 		fx.Annotate(applicationtask.NewLapsePreviewCopies, fx.ResultTags(pkgtaskqueue.PeriodicTaskTag(MaintenanceQueue))),
 		fx.Annotate(applicationtask.NewRepairMappedView, fx.ResultTags(pkgtaskqueue.PeriodicTaskTag(MaintenanceQueue))),
@@ -210,7 +210,7 @@ const PreviewQueue = applicationtask.Queue
 // and lapsed Preview Copies and repairs the Mapped View on.
 const MaintenanceQueue = applicationtask.MaintenanceQueue
 
-func newApplication(config Config, db *jimuxorm.DB, renderings, maintenance componenttaskqueue.Enqueuer, bus integrationmessage.Publisher, logger *slog.Logger) (*application.Application, error) {
+func newApplication(config Config, db *jimuxorm.DB, renderings, maintenance componenttask.Enqueuer, bus integrationmessage.Publisher, logger *slog.Logger) (*application.Application, error) {
 	tasks := application.TaskLanes{Renderings: renderings, Maintenance: maintenance}
 	return assemble(config, infrastructure.NewDirectoryRepository(db), infrastructure.NewDirectoryQueries(db), tasks, bus, logger)
 }
@@ -225,8 +225,8 @@ func newRenderPreviewProcessor(app *application.Application, logger *slog.Logger
 	return taskprocessor.NewRenderPreviewProcessor(app, logger)
 }
 
-func newMaintenanceProcessors(app *application.Application, logger *slog.Logger) []componenttaskqueue.Processor {
-	return []componenttaskqueue.Processor{
+func newMaintenanceProcessors(app *application.Application, logger *slog.Logger) []componenttask.Handler {
+	return []componenttask.Handler{
 		taskprocessor.NewRemoveReclaimedContentProcessor(app, logger),
 		taskprocessor.NewLapsePreviewCopiesProcessor(app),
 		taskprocessor.NewRepairMappedViewProcessor(app),

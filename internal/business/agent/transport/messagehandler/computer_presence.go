@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 
-	integrationmessage "github.com/go-jimu/components/ddd/message"
+	integrationmessage "github.com/go-jimu/components/message"
 
 	computerintegrationv1 "github.com/talgent-work/contracts/gen/go/computer/integration/v1"
 )

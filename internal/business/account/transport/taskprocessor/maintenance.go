@@ -4,7 +4,7 @@ package taskprocessor
 import (
 	"context"
 
-	"github.com/go-jimu/components/taskqueue"
+	componenttask "github.com/go-jimu/components/task"
 
 	applicationtask "github.com/talgent-work/workbench/internal/business/account/application/task"
 )
@@ -17,19 +17,19 @@ type Maintenance interface {
 
 // processor runs one periodic task; a failed run is replaced by the next.
 type processor struct {
-	kind taskqueue.TaskType
+	kind componenttask.Kind
 	run  func(context.Context) error
 }
 
-var _ taskqueue.Processor = processor{}
+var _ componenttask.Handler = processor{}
 
-func (p processor) TaskType() taskqueue.TaskType { return p.kind }
+func (p processor) Kind() componenttask.Kind { return p.kind }
 
-func (p processor) Process(ctx context.Context, _ taskqueue.Task) error { return p.run(ctx) }
+func (p processor) Handle(ctx context.Context, _ componenttask.Task) error { return p.run(ctx) }
 
 // NewMaintenanceProcessors are the processors of Account's periodic tasks.
-func NewMaintenanceProcessors(app Maintenance) []taskqueue.Processor {
-	return []taskqueue.Processor{
+func NewMaintenanceProcessors(app Maintenance) []componenttask.Handler {
+	return []componenttask.Handler{
 		processor{kind: applicationtask.RotateSigningKeysType, run: app.RotateSigningKeys},
 		processor{kind: applicationtask.ForgetReplacedRefreshSecretsType, run: app.ForgetReplacedRefreshSecrets},
 	}

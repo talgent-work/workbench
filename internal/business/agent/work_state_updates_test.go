@@ -6,8 +6,8 @@ import (
 	"log/slog"
 	"testing"
 
-	domainevent "github.com/go-jimu/components/ddd/event"
-	"github.com/go-jimu/components/taskqueue"
+	domainevent "github.com/go-jimu/components/event"
+	componenttask "github.com/go-jimu/components/task"
 	"github.com/stretchr/testify/require"
 
 	"github.com/talgent-work/workbench/internal/business/agent/application/eventhandler"
@@ -49,7 +49,7 @@ type flakyQueue struct {
 	queued []string
 }
 
-func (q *flakyQueue) Enqueue(_ context.Context, task taskqueue.Task, _ ...taskqueue.EnqueueOption) error {
+func (q *flakyQueue) Enqueue(_ context.Context, task componenttask.Task, _ ...componenttask.EnqueueOption) error {
 	if q.down {
 		return errors.New("queue unavailable")
 	}

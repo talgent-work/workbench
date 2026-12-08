@@ -8,7 +8,8 @@ import (
 	"time"
 
 	"connectrpc.com/connect/v2"
-	domainevent "github.com/go-jimu/components/ddd/event"
+	domainevent "github.com/go-jimu/components/event"
+	"github.com/go-jimu/components/event/inmem"
 	"github.com/talgent-work/workbench/internal/pkg/connectrpc"
 	"github.com/talgent-work/workbench/internal/pkg/eventbus"
 
@@ -63,8 +64,9 @@ type RPCConfig struct {
 var Module = fx.Module("domain.agent",
 	pluginCatalogModule,
 	database.Bind("execution"),
-	// First of the module's hooks, so it stops last: everything that publishes
-	// Agent's Domain Events stops before the dispatcher drains.
+	// First of the module's hooks, so it starts first and stops last: the
+	// dispatcher accepts Agent's Domain Events before anything that raises
+	// them starts, and drains after it all stopped.
 	fx.Invoke(registerDomainEventLifecycle),
 	fx.Invoke(fx.Annotate(RegisterRPCHandlers, fx.ParamTags(``, ``, ``, `optional:"true"`))),
 	fx.Invoke(RegisterStandaloneWorkHandlers),
@@ -72,7 +74,7 @@ var Module = fx.Module("domain.agent",
 	fx.Provide(standalonework.New, fx.Private),
 	fx.Provide(newLiveStreamPublisher, newWorkStateUpdates),
 	fx.Provide(eventbus.NewDispatcher, fx.Private),
-	fx.Provide(func(d *domainevent.InMemoryDispatcher) domainevent.Dispatcher { return d }, fx.Private),
+	fx.Provide(func(d *inmem.Dispatcher) domainevent.Dispatcher { return d }, fx.Private),
 	fx.Provide(eventhandler.NewWorkAccessWithdrawals),
 	fx.Provide(eventhandler.NewWorkClosures),
 	// Every run of a Work takes a Desk on its Computer.
@@ -194,7 +196,7 @@ func RegisterStandaloneWorkHandlers(server connectrpc.Server, works *standalonew
 // eventSubscriptions are the handlers of Agent's domain events.
 type eventSubscriptions struct {
 	fx.In
-	Dispatcher  *domainevent.InMemoryDispatcher
+	Dispatcher  *inmem.Dispatcher
 	Withdrawals *eventhandler.WorkAccessWithdrawals
 	Closures    *eventhandler.WorkClosures
 	Begin       *eventhandler.BeginExecution
@@ -206,18 +208,19 @@ type eventSubscriptions struct {
 	Logger      *slog.Logger
 }
 
-func subscribeEventHandlers(in eventSubscriptions) {
-	in.Dispatcher.Subscribe(eventbus.Logging(in.Logger, in.Withdrawals))
-	in.Dispatcher.Subscribe(eventbus.Logging(in.Logger, in.Closures))
-	for _, policy := range []domainevent.Handler{in.Begin, in.Exit, in.Retire, in.Reports, in.Checkouts, in.Releases} {
-		in.Dispatcher.Subscribe(eventbus.Logging(in.Logger, policy))
+func subscribeEventHandlers(in eventSubscriptions) error {
+	for _, handler := range []domainevent.Handler{in.Withdrawals, in.Closures, in.Begin, in.Exit, in.Retire, in.Reports, in.Checkouts, in.Releases} {
+		if err := in.Dispatcher.Subscribe(eventbus.Logging(in.Logger, handler)); err != nil {
+			return err
+		}
 	}
+	return nil
 }
 
-func registerDomainEventLifecycle(lc fx.Lifecycle, d *domainevent.InMemoryDispatcher, logger *slog.Logger) {
-	lc.Append(fx.Hook{OnStop: func(ctx context.Context) error {
-		if err := d.Close(ctx); err != nil {
-			logger.WarnContext(ctx, "domain event dispatcher close failed", slog.Any("error", err))
+func registerDomainEventLifecycle(lc fx.Lifecycle, d *inmem.Dispatcher, logger *slog.Logger) {
+	lc.Append(fx.Hook{OnStart: d.Start, OnStop: func(ctx context.Context) error {
+		if err := d.Shutdown(ctx); err != nil {
+			logger.WarnContext(ctx, "domain event dispatcher shutdown failed", slog.Any("error", err))
 			return err
 		}
 		return nil

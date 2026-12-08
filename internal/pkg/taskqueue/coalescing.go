@@ -7,7 +7,7 @@ import (
 	"log/slog"
 	"time"
 
-	componenttaskqueue "github.com/go-jimu/components/taskqueue"
+	componenttask "github.com/go-jimu/components/task"
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
 )
@@ -51,20 +51,20 @@ const settleTimeout = 5 * time.Second
 // at the latest the periodic sweep, arrives.
 type Coalescing struct {
 	client   redis.UniversalClient
-	enqueuer componenttaskqueue.Enqueuer
+	enqueuer componenttask.Enqueuer
 	logger   *slog.Logger
 }
 
 // NewCoalescing coalesces on the lane's Redis through its enqueuer. Its
 // connections stay open until the process exits, like the enqueuer's.
-func NewCoalescing(option Option, enqueuer componenttaskqueue.Enqueuer, logger *slog.Logger) *Coalescing {
+func NewCoalescing(option Option, enqueuer componenttask.Enqueuer, logger *slog.Logger) *Coalescing {
 	client := redis.NewClient(&redis.Options{Addr: option.RedisAddr, Password: option.RedisPassword, DB: option.RedisDB})
 	return &Coalescing{client: client, enqueuer: enqueuer, logger: logger}
 }
 
 // Wake queues task for object unless a task for it waits to start, or ctx is
 // the attempt holding object. The task carries no provider ID.
-func (c *Coalescing) Wake(ctx context.Context, object string, task componenttaskqueue.Task, opts ...componenttaskqueue.EnqueueOption) error {
+func (c *Coalescing) Wake(ctx context.Context, object string, task componenttask.Task, opts ...componenttask.EnqueueOption) error {
 	if task.ID() != "" {
 		return ErrKeyedCoalescedTask
 	}

@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	integrationmessage "github.com/go-jimu/components/ddd/message"
+	integrationmessage "github.com/go-jimu/components/message"
 	"github.com/stretchr/testify/require"
 
 	computerintegrationv1 "github.com/talgent-work/contracts/gen/go/computer/integration/v1"

@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	componenttaskqueue "github.com/go-jimu/components/taskqueue"
+	componenttask "github.com/go-jimu/components/task"
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 	"github.com/talgent-work/workbench/internal/testsupport/middlewaretest"
@@ -27,16 +27,16 @@ func TestCoalescedWakeDuringAnAttemptReconcilesAgainAfterIt(t *testing.T) {
 	coalescing := NewCoalescing(cfg, NewEnqueuer(cfg, logger), logger)
 	const object = "taskqueue.integration.object"
 	wake := func(ctx context.Context) error {
-		task, err := componenttaskqueue.New(testTaskDefinition, []byte("{}"))
+		task, err := componenttask.New(testTaskDefinition, []byte("{}"))
 		require.NoError(t, err)
-		return coalescing.Wake(ctx, object, task, componenttaskqueue.WithMaxRetry(3), componenttaskqueue.WithTimeout(10*time.Second))
+		return coalescing.Wake(ctx, object, task, componenttask.WithMaxRetry(3), componenttask.WithTimeout(10*time.Second))
 	}
 
 	var attempts, running, overlapped atomic.Int32
 	firstRead := make(chan struct{})
 	release := make(chan struct{})
 	reconciled := make(chan struct{})
-	processor := componenttaskqueue.NewProcessor(testTaskType, func(ctx context.Context, _ componenttaskqueue.Task) error {
+	processor := componenttask.NewRawHandler(testTaskType, func(ctx context.Context, _ componenttask.Task) error {
 		return coalescing.Run(ctx, object, func(context.Context) error {
 			if running.Add(1) > 1 {
 				overlapped.Add(1)
@@ -52,7 +52,7 @@ func TestCoalescedWakeDuringAnAttemptReconcilesAgainAfterIt(t *testing.T) {
 			return nil
 		}, wake)
 	})
-	lane, err := NewLane(cfg.QueueName, cfg, logger, []componenttaskqueue.Processor{processor}, nil)
+	lane, err := NewLane(cfg.QueueName, cfg, logger, []componenttask.Handler{processor}, nil)
 	require.NoError(t, err)
 	require.NoError(t, lane.Start(t.Context()))
 	defer func() { require.NoError(t, lane.Stop(context.Background())) }()

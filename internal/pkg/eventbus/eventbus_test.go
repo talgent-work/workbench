@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-jimu/components/ddd/event"
+	"github.com/go-jimu/components/event"
 	"github.com/stretchr/testify/require"
 )
 
@@ -48,10 +48,11 @@ func TestDispatcherRunsLoggedHandlers(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	dispatcher := NewDispatcher(logger)
 	handler := &recordingHandler{}
-	dispatcher.Subscribe(Logging(logger, handler))
+	require.NoError(t, dispatcher.Subscribe(Logging(logger, handler)))
+	require.NoError(t, dispatcher.Start(context.Background()))
 
 	require.NoError(t, dispatcher.Dispatch(context.Background(), workClosed{}))
-	require.NoError(t, dispatcher.Close(context.Background()))
+	require.NoError(t, dispatcher.Shutdown(context.Background()))
 	require.Equal(t, 1, handler.count())
 	require.Contains(t, logs.String(), "level=DEBUG msg=\"domain event handled\"")
 	require.Contains(t, logs.String(), "event_kind=agent.work_closed")
@@ -63,12 +64,13 @@ func TestLoggingLeavesPanicsToTheDispatcher(t *testing.T) {
 	logs := &syncBuffer{}
 	logger := slog.New(slog.NewTextHandler(logs, nil))
 	dispatcher := NewDispatcher(logger)
-	dispatcher.Subscribe(Logging(logger, &recordingHandler{panics: true}))
+	require.NoError(t, dispatcher.Subscribe(Logging(logger, &recordingHandler{panics: true})))
+	require.NoError(t, dispatcher.Start(context.Background()))
 
 	require.NoError(t, dispatcher.Dispatch(context.Background(), workClosed{}))
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	require.NoError(t, dispatcher.Close(ctx))
+	require.NoError(t, dispatcher.Shutdown(ctx))
 	require.Contains(t, logs.String(), "domain event handler panicked")
 	require.NotContains(t, logs.String(), "domain event handled")
 }

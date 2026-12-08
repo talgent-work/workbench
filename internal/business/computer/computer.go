@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect/v2"
-	integrationmessage "github.com/go-jimu/components/ddd/message"
+	integrationmessage "github.com/go-jimu/components/message"
 	"github.com/go-jimu/components/transaction"
 	"github.com/google/uuid"
 	goredis "github.com/redis/go-redis/v9"

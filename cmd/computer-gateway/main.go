@@ -7,7 +7,7 @@ import (
 	"os"
 
 	"github.com/go-jimu/components/config/loader"
-	"github.com/go-jimu/components/sloghelper"
+	"github.com/go-jimu/components/logging"
 	"go.uber.org/fx"
 
 	"github.com/talgent-work/workbench/internal/business/computergateway"
@@ -21,7 +21,7 @@ import (
 type Option struct {
 	fx.Out
 
-	Logger  sloghelper.Options     `json:"logger" toml:"logger" yaml:"logger"`
+	Logger  logging.Options        `json:"logger" toml:"logger" yaml:"logger"`
 	HTTP    connectrpc.Option      `json:"http" toml:"http" yaml:"http"`
 	Redis   pkgredis.Config        `json:"redis" toml:"redis" yaml:"redis"`
 	Gateway computergateway.Config `json:"gateway" toml:"gateway" yaml:"gateway"`

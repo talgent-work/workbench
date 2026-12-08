@@ -4,7 +4,7 @@ import (
 	"strings"
 	"time"
 
-	domainevent "github.com/go-jimu/components/ddd/event"
+	domainevent "github.com/go-jimu/components/event"
 	"github.com/google/uuid"
 )
 

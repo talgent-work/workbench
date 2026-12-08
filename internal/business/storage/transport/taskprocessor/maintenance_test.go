@@ -7,7 +7,7 @@ import (
 	"log/slog"
 	"testing"
 
-	"github.com/go-jimu/components/taskqueue"
+	componenttask "github.com/go-jimu/components/task"
 	"github.com/stretchr/testify/require"
 
 	"github.com/talgent-work/workbench/internal/business/storage/application"
@@ -23,14 +23,14 @@ func (f failingRemoval) RemoveReclaimedContent(context.Context, applicationtask.
 	return f.err
 }
 
-type queued struct{ task taskqueue.Task }
+type queued struct{ task componenttask.Task }
 
-func (q *queued) Enqueue(_ context.Context, task taskqueue.Task, _ ...taskqueue.EnqueueOption) error {
+func (q *queued) Enqueue(_ context.Context, task componenttask.Task, _ ...componenttask.EnqueueOption) error {
 	q.task = task
 	return nil
 }
 
-func removalTask(t *testing.T) taskqueue.Task {
+func removalTask(t *testing.T) componenttask.Task {
 	t.Helper()
 	owner, err := domain.NewDirectoryOwner([]domain.OwnerFact{{Condition: domain.WorkCondition, Value: "work-1"}})
 	require.NoError(t, err)
@@ -40,8 +40,8 @@ func removalTask(t *testing.T) taskqueue.Task {
 }
 
 func attempt(retried int) context.Context {
-	return taskqueue.ContextWithExecutionInfo(context.Background(), taskqueue.NewExecutionInfo(
-		taskqueue.WithExecutionTaskID("removal"), taskqueue.WithExecutionRetryCount(retried), taskqueue.WithExecutionMaxRetry(applicationtask.RemovalRetries)))
+	return componenttask.ContextWithExecutionInfo(context.Background(), componenttask.NewExecutionInfo(
+		componenttask.WithExecutionTaskID("removal"), componenttask.WithExecutionRetryCount(retried), componenttask.WithExecutionMaxRetry(applicationtask.RemovalRetries)))
 }
 
 // A removal that keeps failing, or whose Directory a publication still holds,
@@ -56,12 +56,12 @@ func TestAContentRemovalEndsAtItsCeilingAsAnObservableFailure(t *testing.T) {
 			var logs bytes.Buffer
 			processor := taskprocessor.NewRemoveReclaimedContentProcessor(failingRemoval{err: cause}, slog.New(slog.NewJSONHandler(&logs, nil)))
 
-			err := processor.Process(attempt(applicationtask.RemovalRetries-1), removalTask(t))
+			err := processor.Handle(attempt(applicationtask.RemovalRetries-1), removalTask(t))
 			require.ErrorIs(t, err, cause)
 			require.Equal(t, errors.Is(cause, application.ErrPublicationInProgress), errors.Is(err, pkgtaskqueue.ErrRetryLater))
 			require.Empty(t, logs.String(), "a failure before the ceiling is retried")
 
-			err = processor.Process(attempt(applicationtask.RemovalRetries), removalTask(t))
+			err = processor.Handle(attempt(applicationtask.RemovalRetries), removalTask(t))
 			require.ErrorIs(t, err, cause)
 			require.NotErrorIs(t, err, pkgtaskqueue.ErrRetryLater, "the last attempt ends the removal")
 			require.Contains(t, logs.String(), `"level":"ERROR","msg":"reclaimed content removal failed"`)

@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	componenttaskqueue "github.com/go-jimu/components/taskqueue"
+	componenttask "github.com/go-jimu/components/task"
 
 	scmapp "github.com/talgent-work/workbench/internal/business/marketplace/application"
 	"github.com/talgent-work/workbench/internal/business/marketplace/application/tokenmaintenance"
@@ -22,10 +22,10 @@ func (p *fakeRefreshAuthorizationProcessor) Process(_ context.Context, payload t
 }
 
 // Authorization refresh processors must use the registry payload schema and
-// map permanent provider failures to ErrSkipRetry so the queue does not retry
+// map permanent provider failures to ErrPermanent so the queue does not retry
 // a terminal condition.
 func TestRefreshAuthorizationProcessor_DecodesPayloadAndMapsPermanentFailure(t *testing.T) {
-	registry := componenttaskqueue.NewSchemaRegistry()
+	registry := componenttask.NewSchemaRegistry()
 	cfg, err := tokenmaintenance.Config{}.Normalize()
 	if err != nil {
 		t.Fatalf("normalize cfg: %v", err)
@@ -37,7 +37,7 @@ func TestRefreshAuthorizationProcessor_DecodesPayloadAndMapsPermanentFailure(t *
 		err: scmapp.NewProviderError("revoked", false, "authorization revoked", errors.New("revoked")),
 	}
 	processor := NewRefreshAuthorizationTaskProcessor(registry, inner)
-	task, err := registry.NewJSONTask(&tokenmaintenance.RefreshAuthorizationPayload{
+	task, err := registry.NewJSON(&tokenmaintenance.RefreshAuthorizationPayload{
 		AuthorizationID: "auth-1",
 		Reason:          tokenmaintenance.ReasonAccessExpiring,
 	})
@@ -45,9 +45,9 @@ func TestRefreshAuthorizationProcessor_DecodesPayloadAndMapsPermanentFailure(t *
 		t.Fatalf("new json task: %v", err)
 	}
 
-	err = processor.Process(context.Background(), task)
-	if !errors.Is(err, componenttaskqueue.ErrSkipRetry) {
-		t.Fatalf("error = %v, want ErrSkipRetry", err)
+	err = processor.Handle(context.Background(), task)
+	if !errors.Is(err, componenttask.ErrPermanent) {
+		t.Fatalf("error = %v, want ErrPermanent", err)
 	}
 	if len(inner.payloads) != 1 || inner.payloads[0].AuthorizationID != "auth-1" {
 		t.Fatalf("payloads = %+v", inner.payloads)

@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-jimu/components/taskqueue"
+	componenttask "github.com/go-jimu/components/task"
 	"github.com/stretchr/testify/require"
 
 	"github.com/talgent-work/workbench/internal/business/storage/domain"
@@ -19,17 +19,17 @@ func TestTheMappedViewIsRepairedEveryHour(t *testing.T) {
 	require.NoError(t, periodic.Validate())
 	require.Equal(t, "30 * * * *", periodic.Schedule().Spec())
 	require.Equal(t, "UTC", periodic.Schedule().Location())
-	require.Equal(t, RepairMappedViewType, periodic.Task().Type())
+	require.Equal(t, RepairMappedViewType, periodic.Task().Kind())
 	require.Equal(t, MaintenanceQueue, periodic.Task().Queue())
 }
 
 type recordedEnqueue struct {
-	task    taskqueue.Task
-	options taskqueue.EnqueueOptions
+	task    componenttask.Task
+	options componenttask.EnqueueOptions
 }
 
-func (r *recordedEnqueue) Enqueue(_ context.Context, task taskqueue.Task, options ...taskqueue.EnqueueOption) error {
-	r.task, r.options = task, taskqueue.NewEnqueueOptions(options...)
+func (r *recordedEnqueue) Enqueue(_ context.Context, task componenttask.Task, options ...componenttask.EnqueueOption) error {
+	r.task, r.options = task, componenttask.NewEnqueueOptions(options...)
 	return nil
 }
 

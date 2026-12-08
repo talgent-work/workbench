@@ -10,8 +10,8 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/go-jimu/components/ddd/message"
-	"github.com/go-jimu/components/taskqueue"
+	"github.com/go-jimu/components/message"
+	componenttask "github.com/go-jimu/components/task"
 
 	"github.com/talgent-work/workbench/internal/business/storage/application/query"
 	"github.com/talgent-work/workbench/internal/business/storage/application/task"
@@ -63,9 +63,9 @@ type Ports struct {
 // own client.
 type TaskLanes struct {
 	// Renderings queues Render preview.
-	Renderings taskqueue.Enqueuer
+	Renderings componenttask.Enqueuer
 	// Maintenance queues Remove reclaimed content.
-	Maintenance taskqueue.Enqueuer
+	Maintenance componenttask.Enqueuer
 }
 
 // PreviewSettings are Storage's preview configuration: every limit, how long

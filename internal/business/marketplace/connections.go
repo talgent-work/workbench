@@ -7,8 +7,8 @@ import (
 	"time"
 
 	"connectrpc.com/connect/v2"
-	domainevent "github.com/go-jimu/components/ddd/event"
-	componenttaskqueue "github.com/go-jimu/components/taskqueue"
+	"github.com/go-jimu/components/event/inmem"
+	componenttask "github.com/go-jimu/components/task"
 	"go.uber.org/fx"
 
 	"github.com/talgent-work/contracts/gen/go/marketplace/private/v1/marketplaceprivatev1connect"
@@ -68,16 +68,21 @@ var ConnectionsModule = fx.Module(
 	// Every save of an authorization goes through the store that dispatches
 	// its recorded credential changes.
 	fx.Provide(fx.Annotate(
-		func(repository *persistence.ProviderAuthorizations, events *domainevent.InMemoryDispatcher, logger *slog.Logger) *application.CredentialChangeDispatch {
+		func(repository *persistence.ProviderAuthorizations, events *inmem.Dispatcher, logger *slog.Logger) *application.CredentialChangeDispatch {
 			return application.NewCredentialChangeDispatch(repository, events, logger)
 		},
 		fx.As(new(domain.ProviderAuthorizationRepository)), fx.As(new(application.AuthorizationStore)),
 	)),
 	fx.Provide(eventbus.NewDispatcher, fx.Private),
 	fx.Provide(messagepublisher.NewCredentialChangePublisher),
-	fx.Invoke(func(lc fx.Lifecycle, events *domainevent.InMemoryDispatcher, publisher *messagepublisher.CredentialChangePublisher, logger *slog.Logger) {
-		events.Subscribe(eventbus.Logging(logger, publisher))
-		lc.Append(fx.Hook{OnStop: events.Close})
+	// The dispatcher starts before, and shuts down after, pkg.Lifecycle's
+	// entry points that save authorizations.
+	fx.Invoke(func(lc fx.Lifecycle, events *inmem.Dispatcher, publisher *messagepublisher.CredentialChangePublisher, logger *slog.Logger) error {
+		if err := events.Subscribe(eventbus.Logging(logger, publisher)); err != nil {
+			return err
+		}
+		lc.Append(fx.StartStopHook(events.Start, events.Shutdown))
+		return nil
 	}),
 	fx.Provide(func(catalog *providerCatalog, cfg scmgithub.Config, cipher application.CredentialCipher, httpClient *http.Client) (application.ProviderAuthorizationPorts, error) {
 		ports := providerPorts{}
@@ -127,8 +132,8 @@ var ConnectionsModule = fx.Module(
 	fx.Provide(func(
 		authorizations domain.ProviderAuthorizationRepository,
 		candidates query.ProviderAuthorizationQueryRepository,
-		enqueuer componenttaskqueue.Enqueuer,
-		registry *componenttaskqueue.SchemaRegistry,
+		enqueuer componenttask.Enqueuer,
+		registry *componenttask.SchemaRegistry,
 		cfg tokenmaintenance.Config,
 	) *tokenmaintenance.RefreshScanProcessor {
 		return tokenmaintenance.NewRefreshScanProcessor(authorizations, candidates, enqueuer, registry, cfg, time.Now)

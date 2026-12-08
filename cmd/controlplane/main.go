@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/go-jimu/components/config/loader"
-	"github.com/go-jimu/components/sloghelper"
+	"github.com/go-jimu/components/logging"
 	"github.com/talgent-work/workbench/internal/business/account"
 	"github.com/talgent-work/workbench/internal/business/agent"
 	"github.com/talgent-work/workbench/internal/business/computer"
@@ -48,12 +48,12 @@ type Option struct {
 	AgentComputerPresence   agent.ComputerPresenceConfig   `json:"agent-computer-presence" yaml:"agent-computer-presence" toml:"agent-computer-presence"`
 	AgentApplicationRemoval agent.ApplicationRemovalConfig `json:"agent-application-removal" yaml:"agent-application-removal" toml:"agent-application-removal"`
 	fx.Out
-	Logger         sloghelper.Options `json:"logger" toml:"logger" yaml:"logger"`
-	HTTP           connectrpc.Option  `json:"http" toml:"http" yaml:"http"`
-	ExecutionMySQL database.Option    `name:"execution" json:"execution-mysql" toml:"execution-mysql" yaml:"execution-mysql"`
-	Kafka          messagebus.Option  `json:"kafka" toml:"kafka" yaml:"kafka"`
-	NATS           pkgnats.Config     `json:"nats" toml:"nats" yaml:"nats"`
-	Redis          pkgredis.Config    `json:"redis" toml:"redis" yaml:"redis"`
+	Logger         logging.Options   `json:"logger" toml:"logger" yaml:"logger"`
+	HTTP           connectrpc.Option `json:"http" toml:"http" yaml:"http"`
+	ExecutionMySQL database.Option   `name:"execution" json:"execution-mysql" toml:"execution-mysql" yaml:"execution-mysql"`
+	Kafka          messagebus.Option `json:"kafka" toml:"kafka" yaml:"kafka"`
+	NATS           pkgnats.Config    `json:"nats" toml:"nats" yaml:"nats"`
+	Redis          pkgredis.Config   `json:"redis" toml:"redis" yaml:"redis"`
 
 	// WorkbenchMySQL holds Storage's and Marketplace's records.
 	WorkbenchMySQL       database.Option     `name:"workbench" json:"workbench-mysql" toml:"workbench-mysql" yaml:"workbench-mysql"`

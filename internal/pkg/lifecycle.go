@@ -19,9 +19,11 @@ type entryPoints struct {
 }
 
 // Lifecycle orders the entry points' hooks. List it after every bounded
-// context: Fx stops hooks in reverse, so the entry points stop taking work
-// and finish what runs before any context closes its Domain Event dispatcher,
-// whose handlers still publish and enqueue.
+// context: Fx starts hooks in order, so each context's Domain Event
+// dispatcher, which rejects events until it starts, starts before any entry
+// point; Fx stops hooks in reverse, so the entry points stop taking work and
+// finish what runs before any context shuts down its dispatcher, whose
+// handlers still publish and enqueue.
 //
 // The listener wraps the other entry points twice. It listens before they
 // start and closes after they drain, because their work may call the

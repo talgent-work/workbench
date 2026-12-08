@@ -4,7 +4,7 @@ import (
 	"context"
 	"log/slog"
 
-	domainevent "github.com/go-jimu/components/ddd/event"
+	domainevent "github.com/go-jimu/components/event"
 
 	"github.com/talgent-work/workbench/internal/business/marketplace/domain"
 )

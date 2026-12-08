@@ -16,7 +16,7 @@ import (
 
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
-	"github.com/go-jimu/components/taskqueue"
+	componenttask "github.com/go-jimu/components/task"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	marketplaceprivatev1 "github.com/talgent-work/contracts/gen/go/marketplace/private/v1"
@@ -97,7 +97,7 @@ func TestSynchronizationAPIQueueAndPublication(t *testing.T) {
 		require.Equal(t, first.Run.Id, run.Id)
 		require.False(t, run.Force)
 	}
-	lane, err := runtimequeue.NewLane(cfg.QueueName, cfg, logger, []taskqueue.Processor{taskprocessor.NewSynchronizationProcessor(app)}, nil)
+	lane, err := runtimequeue.NewLane(cfg.QueueName, cfg, logger, []componenttask.Handler{taskprocessor.NewSynchronizationProcessor(app)}, nil)
 	require.NoError(t, err)
 	require.NoError(t, lane.Start(t.Context()))
 	defer func() { require.NoError(t, lane.Stop(context.Background())) }()
@@ -130,7 +130,7 @@ func TestSynchronizationAPIQueueAndPublication(t *testing.T) {
 	// The periodic trigger uses the same admission and execution command.
 	periodic, err := catalogtask.NewSynchronization("")
 	require.NoError(t, err)
-	require.NoError(t, taskprocessor.NewSynchronizationProcessor(app).Process(t.Context(), periodic))
+	require.NoError(t, taskprocessor.NewSynchronizationProcessor(app).Handle(t.Context(), periodic))
 	latest, err := runs.Latest(t.Context())
 	require.NoError(t, err)
 	require.NotEqual(t, next.Run.Id, latest.ID)

@@ -10,7 +10,7 @@ import (
 
 	"time"
 
-	"github.com/go-jimu/components/taskqueue"
+	componenttask "github.com/go-jimu/components/task"
 	"github.com/stretchr/testify/require"
 	agenttaskv1 "github.com/talgent-work/workbench/gen/agent/task/v1"
 	"github.com/talgent-work/workbench/internal/business/agent/application"
@@ -26,27 +26,27 @@ import (
 type recordingEnqueuer struct {
 	mu      sync.Mutex
 	keys    []string
-	tasks   []taskqueue.Task
-	options []taskqueue.EnqueueOptions
+	tasks   []componenttask.Task
+	options []componenttask.EnqueueOptions
 }
 
-func (e *recordingEnqueuer) Enqueue(_ context.Context, task taskqueue.Task, opts ...taskqueue.EnqueueOption) error {
+func (e *recordingEnqueuer) Enqueue(_ context.Context, task componenttask.Task, opts ...componenttask.EnqueueOption) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.keys = append(e.keys, task.ID())
 	e.tasks = append(e.tasks, task)
-	e.options = append(e.options, taskqueue.NewEnqueueOptions(opts...))
+	e.options = append(e.options, componenttask.NewEnqueueOptions(opts...))
 	return nil
 }
 
 // Wake records a coalesced wake under its object, as Enqueue records a keyed
 // task under its key.
-func (e *recordingEnqueuer) Wake(_ context.Context, object string, task taskqueue.Task, opts ...taskqueue.EnqueueOption) error {
+func (e *recordingEnqueuer) Wake(_ context.Context, object string, task componenttask.Task, opts ...componenttask.EnqueueOption) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.keys = append(e.keys, object)
 	e.tasks = append(e.tasks, task)
-	e.options = append(e.options, taskqueue.NewEnqueueOptions(opts...))
+	e.options = append(e.options, componenttask.NewEnqueueOptions(opts...))
 	return nil
 }
 
@@ -63,7 +63,7 @@ func (e *recordingEnqueuer) reconciliations(t *testing.T) []string {
 	defer e.mu.Unlock()
 	var woken []string
 	for _, task := range e.tasks {
-		if task.Type() != agenttask.ReconcileExecutionType {
+		if task.Kind() != agenttask.ReconcileExecutionType {
 			continue
 		}
 		require.Equal(t, agenttask.RecoveryQueue, task.Queue())
@@ -248,7 +248,7 @@ func TestReconciliationWakesTheLongStepItsExecutionDecided(t *testing.T) {
 	preparing := f.execution(t, "work-1", domain.RealizationCloud, bound(t))
 	require.NoError(t, f.recovery.ReconcileExecution(ctx, preparing))
 	require.Equal(t, []string{"agent:execution-long-step:" + preparing}, f.enqueuer.keys)
-	require.Equal(t, agenttask.RunLongExecutionStepType, f.enqueuer.tasks[0].Type())
+	require.Equal(t, agenttask.RunLongExecutionStepType, f.enqueuer.tasks[0].Kind())
 	require.Equal(t, agenttask.PreparationQueue, f.enqueuer.tasks[0].Queue())
 	require.Greater(t, f.enqueuer.options[0].Timeout(), domain.StartupDeadline)
 	require.Zero(t, f.environment.Prepared, "the reconciliation never prepares itself")
@@ -324,7 +324,7 @@ func TestSweepWakesEveryUnfinishedObligationAcrossPages(t *testing.T) {
 // unavailableQueue refuses every wake, as when its Redis is unreachable.
 type unavailableQueue struct{}
 
-func (unavailableQueue) Wake(context.Context, string, taskqueue.Task, ...taskqueue.EnqueueOption) error {
+func (unavailableQueue) Wake(context.Context, string, componenttask.Task, ...componenttask.EnqueueOption) error {
 	return errors.New("redis unavailable")
 }
 

@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-jimu/components/ddd/message"
+	"github.com/go-jimu/components/message"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/fx"
 	"gopkg.in/yaml.v3"
