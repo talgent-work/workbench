@@ -19,12 +19,10 @@ the controlplane configuration set their policies; every field left out takes it
 Outbox owner defaults to the hostname, the pod name in Kubernetes.
 
 Every Integration Message now commits with the change it reports and is published until Kafka
-accepts it, so a broker outage delays a message and no longer loses it; consumers already
-deduplicate the repeats by the payload's `event_id`, now the same on every retry. Every reaction to
-a Domain Event runs the same way, after commit, until it succeeds. A message's time is now when its
-fact occurred, not when it was sent. A rollback leaves the tables; let each context's Relay drain
-its records (no row left with `status` 1 in any `*_outbox_records` table) before rolling back, since
-an earlier `controlplane` never publishes them.
+accepts it, so a broker outage delays it instead of losing it; consumers deduplicate repeats by the
+payload's `event_id`, the same on every retry. A rollback leaves the tables; let each context's
+Relay drain its records (no row left with `status` 1 in any `*_outbox_records` table) before
+rolling back, since an earlier `controlplane` never publishes them.
 
 A consumed message whose handling fails for a reason a retry may heal is now handled again until it
 succeeds, holding up its partition, instead of being dropped after three attempts; one that no retry
@@ -46,13 +44,10 @@ table `agent_personal_variable_set` and the new columns, and an earlier `control
 running against them. Its `apply.sh` creates, once and never replacing it, the Secret
 `agent-personal-variable-key`, the Agent key that seals Personal Variables. A deployment that
 manages its own Secrets creates that Secret with key `key`, 32 random bytes base64-encoded, before
-deploying; `controlplane` does not start without it. A person now keeps Personal Variables on
-Profile and chooses, when starting a Work, which of them it enables, all by default; every start of
-a Work their Agent does for them gives its Harness the current values of those it enabled, in place
-of platform variables of the same name. Works created before this release enable none. On a Managed
-Computer this takes this release's Talgent Computer, to which machines upgrade on connecting: a
-machine still on an earlier one never starts the Harness of a run with Personal Variables, whose start
-fails at its Startup Deadline, naming the outdated Talgent Computer, until it upgrades. Raising
+deploying; `controlplane` does not start without it. Works created before this release enable no
+Personal Variables. On a Managed Computer they take this release's Talgent Computer, to which
+machines upgrade on connecting: until then, a run with Personal Variables fails at its Startup
+Deadline, naming the outdated Talgent Computer. Raising
 `COMPUTER_MINIMUM_VERSION` to this release refuses every new run on such a machine at Start Work, with
 or without Personal Variables. A rollback drops the columns as the script's header describes; the
 table and the Secret may stay. A machine downgraded to an earlier Talgent Computer ignores that a
@@ -68,12 +63,10 @@ applies `web-api`, `agent-api` and the SecurityPolicy `web-auth` together.
 Apply
 [`20261126-workspace-instructions.sql`](https://github.com/talgent-work/workbench/blob/v0.4.24/deploy/middleware/migrations/20261126-workspace-instructions.sql)
 to the database named by `AGENT_MYSQL_DATABASE`, then deploy `controlplane` of this release;
-an earlier `controlplane` keeps running against the new column. An Agent's owners now write its
-Workspace Instructions, from Profile for a person's Work Agent, and every start of its Works writes
-them into the Harness's instructions file at the Session Workspace root. A Work's selected
-repositories are opened as the Harness's working directories, so each repository's own
-instructions, Skills, agents and commands load from the first Turn. A rollback drops the column as
-the script's header describes; Works already started keep the file their last start wrote.
+an earlier `controlplane` keeps running against the new column. Every start of a Work writes its
+Agent's Workspace Instructions into the Harness's instructions file at the Session Workspace root. A
+rollback drops the column as the script's header describes; Works already started keep the file
+their last start wrote.
 
 ## The release that lets a Share Link follow its file by identity
 
@@ -81,11 +74,10 @@ Stop `controlplane`, apply
 [`20261125-share-link-file-id.sql`](https://github.com/talgent-work/workbench/blob/v0.4.24/deploy/middleware/migrations/20261125-share-link-file-id.sql)
 to the database named by `WORKBENCH_MYSQL_DATABASE`, then deploy `controlplane` of this release.
 The script replaces `storage_share_link.target_name` with `file_id` and revokes every active
-Share Link: a stored link names no file identity, so share those files again. A Share Link now
-reaches its file by a File ID kept with the file as the extended attribute
-`user.talgent.file_id`: it follows renames and replacements, and a link to a deleted file answers
-`404 not_found`, never reaching a later file of the same name. A rollback restores the column as
-the script's header describes; revoked links stay revoked.
+Share Link: a stored link names no file identity, so share those files again. A link now follows
+its file through renames by a File ID kept as the extended attribute `user.talgent.file_id`. A
+rollback restores the column as the script's header describes; revoked links stay
+revoked.
 
 ## The release that takes the Cloud's Capacity from its quota
 
@@ -114,9 +106,8 @@ Before deploying, apply
 [`20261125-login-session-refresh-replay.sql`](https://github.com/talgent-work/workbench/blob/v0.4.24/deploy/middleware/migrations/20261125-login-session-refresh-replay.sql)
 to the database named by `ACCOUNT_MYSQL_DATABASE`: it adds `login_session.replay_digest`,
 `replay_secret` and `replay_ends_at`. Within `account.session-refresh-replay` (default `30s`), a
-refresh secret Account just replaced gives back the same successor instead of revoking its Login
-Session. Entries on sibling hosts that share the refresh cookie, and a browser whose refresh
-response was lost, then stay signed in. A configuration that lists every `account` key needs
+just-replaced refresh secret gives back the same successor instead of revoking its Login Session.
+A configuration that lists every `account` key needs
 `session-refresh-replay` added ([configuration](configuration.md#account)). A rollback to the
 previous release ignores the new columns.
 
@@ -125,9 +116,8 @@ previous release ignores the new columns.
 Before deploying, apply
 [`20261120-work-inputs-directory.sql`](https://github.com/talgent-work/workbench/blob/v0.4.24/deploy/middleware/migrations/20261120-work-inputs-directory.sql)
 to the database named by `AGENT_MYSQL_DATABASE`: it adds `agent_session.inputs_directory` with its
-index and fills it for every Work not Closed. Agent then finds the Works a file change concerns
-by it, and each such Work without a File Home receives a notice naming the changed file, the
-operation and the time.
+index and fills it for every Work not Closed; each Work without a File Home is then told of changes
+to its inputs.
 
 The platform no longer copies a Managed Work's inputs onto its machine: a start or Resume sends
 the machine no inputs, and the Work's Agent downloads the inputs it needs. Remove
@@ -315,14 +305,11 @@ configured name (`marketplace.name`) is not `talgent`, set it first in the same 
 catalog and adds `execution_plugin_result.loaded_version`; this release cannot read a Work whose
 releases name no catalog.
 
-Every Work now installs its Plugins from a marketplace named after the catalog, so a release is
-installed once per Harness state and later Works load it without installing. Each Work loads
-the latest installed release and reports the version it loaded; `version_mismatch` is gone, and
-the script turns past outcomes recorded with it into loaded ones. A start whose startup Agent the
+A release is now installed once per Harness state; each Work loads the latest installed release
+and reports the version it loaded, and `version_mismatch` is gone. A start whose startup Agent the
 latest release dropped runs without one and logs the warning `work starts without its startup
-Agent`. The first preparation in each Harness state removes the packages, registrations and
-install records of the per-Work `talgent-work-*` marketplaces, and every preparation removes
-cached releases no install record references.
+Agent`. Preparation removes the per-Work `talgent-work-*` marketplaces and unreferenced cached
+releases.
 
 ## The release that stops waiting for Claude Code's title
 
@@ -340,19 +327,14 @@ Before deploying it, run
 against the Workbench's MySQL database; it adds `agent_session.display_title_chosen` and can run
 while the previous release serves.
 
-A Personal Work now takes the title Claude Code gives its conversation, usually within its first
-Turn, until its owner renames it; until then it shows its first input's first line, cut to 80
-characters. Every existing Work counts as not renamed, so one its owner renamed takes Claude
-Code's title at its next Turn. A Work whose model provider cannot serve Claude Code's title
-request keeps the first line.
+A Personal Work now takes the title Claude Code gives its conversation until its owner renames it;
+every existing Work counts as not renamed.
 
 ## The release that installs each Plugin once
 
-Nothing to do beyond deploying it. Preparation ran `claude plugin update` after every Plugin
-install, though only a Plugin a reused workspace recorded at another release needs it; each
-update re-checks the package's source and took about 18 seconds even when it changed nothing.
-A Plugin the workspace had not installed, or had at the pinned release, is no longer updated;
-install records that cannot be read keep the update.
+Nothing to do beyond deploying it. Preparation now runs `claude plugin update`, about 18 seconds
+each, only for a Plugin a reused workspace recorded at another release, or whose install records
+cannot be read.
 
 ## The release that loads Plugins versioned by their pin
 
@@ -416,7 +398,7 @@ This release changes stored data and every service image, so upgrade in this ord
    [`20261111-core-plugin-rename.sql`](https://github.com/talgent-work/workbench/blob/v0.3.13/deploy/middleware/migrations/20261111-core-plugin-rename.sql),
    [`20261111-execution-start-causes.sql`](https://github.com/talgent-work/workbench/blob/v0.3.13/deploy/middleware/migrations/20261111-execution-start-causes.sql) and [`20261111-retry-ceilings.sql`](https://github.com/talgent-work/workbench/blob/v0.3.13/deploy/middleware/migrations/20261111-retry-ceilings.sql) as described below.
    Apply them when no one is starting a Work: a start in flight across the migration may be rejected,
-   and its Work then needs a Restart.
+   and its Work then needs a Restart, or Restart such Works afterwards.
 3. **Upgrade every service image together.** Deploy the release's images of `controlplane`,
    `dispatcher`, `streamgateway`, `computer-gateway` and `workbench-web` at once, as in
    [section 7](self-hosting.md#6-deploy), not one service at a time. Extensions check each
@@ -440,79 +422,62 @@ Stored uses of the old slug are rewritten by
 [`20261111-core-plugin-rename.sql`](https://github.com/talgent-work/workbench/blob/v0.3.13/deploy/middleware/migrations/20261111-core-plugin-rename.sql): AgentDefinitions' required
 Plugins and Startup Agents, Works' retained Plugins and Startup Agents, and personal
 installations; a person who already installed `talgent` keeps that installation and loses the
-`talgent-runtime` one. Existing Works do not gain `talgent-api`. Executions queued or starting
-when the script runs still reference `talgent-runtime`, so upgrade while no Work is starting,
-or Restart those Works afterwards. Following [the upgrade order](#upgrade-in-this-order):
-
-1. Make sure the catalog lists `talgent`: controlplane synchronizes its sources every
-   `marketplace.synchronization.interval-seconds`; `scripts/deploy/request-catalog-sync.sh`
-   starts a synchronization at once and waits for it
-   ([configuration reference](configuration.md#marketplace)).
-2. Apply the script, as the database owner, to the database named by `AGENT_MYSQL_DATABASE` and
-   to the one named by `WORKBENCH_MYSQL_DATABASE` (once, where they are the same). It is safe
-   to apply again.
-3. Deploy the release. A running Work takes up `talgent` at its next start, Resume or Restart.
+`talgent-runtime` one. Existing Works do not gain `talgent-api`. Following
+[the upgrade order](#upgrade-in-this-order), apply it, as the database owner, to the databases named
+by `AGENT_MYSQL_DATABASE` and `WORKBENCH_MYSQL_DATABASE` (once, where they are the same); it is safe
+to apply again. controlplane also synchronizes its sources every
+`marketplace.synchronization.interval-seconds` ([configuration](configuration.md#marketplace)). A
+running Work takes up `talgent` at its next start, Resume or Restart.
 
 Rolling back takes the reverse rewrite, `talgent` back to `talgent-runtime` in the same places,
 with the previous images.
 
 ### Retries end, and a failed start names its cause
 
-No background retry runs without end any more. Each one stops at a ceiling or a deadline, and
-the attempt that exhausts it logs an error naming what failed and why:
+Every background retry now stops at a ceiling or a deadline, and the attempt that exhausts it logs
+an error naming what failed and why:
 
 - A recovery task (an execution's reconciliation or long step, a Work's recovery) retries at
-  most 10 times per wake. The recovery sweep wakes the object again on its next interval.
-- A Work Reclamation Request retries at most 25 times, then logs `work reclamation failed` with
-  the Work. The removal of a reclaimed Directory's content retries at most 25 times within 6
-  hours, then logs `reclaimed content removal failed`. Neither is retried afterwards, so treat
-  either log as a reclamation left to an operator.
+  most 10 times per wake; the recovery sweep wakes the object again on its next interval.
+- A Work Reclamation Request retries at most 25 times, then logs `work reclamation failed`; the
+  removal of a reclaimed Directory's content, 25 times within 6 hours, then logs `reclaimed
+  content removal failed`. Neither is retried: treat either log as a reclamation left to you.
 - Every task worker logs `task retries exhausted` for a task it gives up.
-- Dispatcher gives up an exit fact Agent keeps failing to take after about five minutes, and
-  the next connection delivers it again. It gives up an input flush after 30 failed buffer
-  reads. The sandbox observer gives up a wake after 10 failed retries.
+- Dispatcher gives up an exit fact Agent keeps failing to take after about five minutes (the
+  next connection delivers it again), and an input flush after 30 failed buffer reads. The
+  sandbox observer gives up a wake after 10 failed retries.
 - Syncing a Managed Work's input copies stops after 30 failed attempts, about three sweep
-  wakes, and logs `input copy sync abandoned` with the execution and its Work. The execution
-  records the cause in `agent_execution.inputs_sync_abandoned`. Before, the sweep retried it
-  every minute for as long as the run lasted. The copies are not synced or refreshed again
-  until a file in the Work's inputs changes, which starts a new sync.
+  wakes, logs `input copy sync abandoned` and records it in
+  `agent_execution.inputs_sync_abandoned`; the next change to a file in the Work's inputs starts
+  a new sync.
 - A Resume a Managed Work is owed on its Computer's reconnection stops after 30 retries that
-  fail without an answer, and logs `owed resume abandoned` with the Work and its Computer. The
-  input stays buffered, and the Work's next Resume reads it.
+  fail without an answer and logs `owed resume abandoned`; the next Resume reads the buffered
+  input.
 
-A start whose own request can never succeed now fails on its first attempt, naming the cause.
-An example is a retained Plugin release whose native entry names another plugin. Before, such
-a start retried until its Startup Deadline. A start that misses its Startup Deadline now names
-the step that failed last as well, such as `Last error: creating the execution environment
-failed.`
-
-A start into a fresh sandbox no longer spends a retry on execd starting late: before its first
-command it waits up to a minute for execd to answer. An execd that does not answer by then fails
-the attempt as `execd: not ready`.
+A start whose own request can never succeed, such as a retained Plugin release whose native entry
+names another plugin, now fails on its first attempt naming the cause; one that misses its Startup
+Deadline names the step that failed last, such as `Last error: creating the execution environment
+failed.` A start into a fresh sandbox waits up to a minute for execd before its first command, and
+fails the attempt as `execd: not ready` if it does not answer.
 
 To upgrade, apply [`20261111-execution-start-causes.sql`](https://github.com/talgent-work/workbench/blob/v0.3.13/deploy/middleware/migrations/20261111-execution-start-causes.sql) and
 [`20261111-retry-ceilings.sql`](https://github.com/talgent-work/workbench/blob/v0.3.13/deploy/middleware/migrations/20261111-retry-ceilings.sql) to the database named by
 `AGENT_MYSQL_DATABASE` before you deploy, beside the rename script
 ([upgrade order](#upgrade-in-this-order)). They add `agent_execution.rejection_reason`,
 `startup_setback`, `inputs_sync_failures` and `inputs_sync_abandoned`, and
-`agent_session.reach_resume_failures`, and you can apply them again safely. The previous release ignores these columns, so a rollback needs only the previous
-images.
+`agent_session.reach_resume_failures`, and you can apply them again safely. The previous release
+ignores these columns, so a rollback needs only the previous images.
 
 ### A removed catalog source is retired
 
 Removing a source from `marketplace.synchronization.acquisition.sources` now withdraws it at
-the next synchronization. Its releases and catalog entries are soft-deleted, and each archive
-of it that no configured source's release shares is deleted from the marketplace directory, so
-`/marketplace/archives/<sha256>.zip` stops serving it. Before, they stayed, and the archives of
-a removed private source stayed downloadable without sign-in. controlplane logs
-`catalog retired a release of a removed source` and
-`catalog removed an archive only a removed source referenced` for each.
-
-A Work that started with a Plugin of a removed source takes up the current release by slug at
-its next start, Resume or Restart. Where no configured source lists that Plugin, its
-installation fails and the rest of the start proceeds. Nothing to do when upgrading: the first
-synchronization of this release retires the sources removed before it, and adding a source back
-publishes it again.
+the next synchronization: its releases and catalog entries are soft-deleted, and each archive of it
+no configured source's release shares is deleted, so `/marketplace/archives/<sha256>.zip` stops
+serving it. controlplane logs `catalog retired a release of a removed source` and `catalog removed
+an archive only a removed source referenced` for each. A Work with a Plugin of a removed source
+takes up the current release by slug at its next start, Resume or Restart, or skips that Plugin
+where no source lists it. Nothing to do when upgrading: the first synchronization retires the
+sources removed before it, and adding a source back publishes it again.
 
 ### First-party plugins are published from their own version
 
