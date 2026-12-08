@@ -15,14 +15,15 @@ import (
 	"github.com/talgent-work/workbench/internal/pkg/runtimes"
 )
 
-// The Group starts every context's Relays, then the purge loops, and only
-// then the consumers, whatever order the modules provided them in; it shuts
-// them down in reverse, so the Relays run the events the consumers raised
-// until they stopped.
+// The Group starts every context's Relays, then the purge loops and the
+// contexts' background work, and only then the consumers, whatever order the
+// modules provided them in; it shuts them down in reverse, so the Relays run
+// the events the consumers raised until they stopped.
 func TestTheGroupStartsRuntimesByStageBeforeTheEntryPoints(t *testing.T) {
 	var journal journal
 	in := processRuntimes{
 		Runtimes: []runtimes.Runtime{
+			{Name: "computer.presence-sweep", Stage: runtimes.Background, Service: journal.service("computer.presence-sweep")},
 			{Name: "agent.outbox", Stage: runtimes.Relay, Service: journal.service("agent.outbox")},
 			{Name: "marketplace.inbox", Stage: runtimes.Retention, Service: journal.service("marketplace.inbox")},
 			{Name: "account.outbox", Stage: runtimes.Relay, Service: journal.service("account.outbox")},
@@ -39,10 +40,10 @@ func TestTheGroupStartsRuntimesByStageBeforeTheEntryPoints(t *testing.T) {
 
 	require.Equal(t, []string{
 		"start account.outbox", "start agent.outbox",
-		"start marketplace.inbox",
+		"start marketplace.inbox", "start computer.presence-sweep",
 		"start consumer",
 		"stop consumer",
-		"stop marketplace.inbox",
+		"stop computer.presence-sweep", "stop marketplace.inbox",
 		"stop agent.outbox", "stop account.outbox",
 	}, journal.entries())
 }
@@ -63,6 +64,25 @@ func TestARuntimeStoppingOnItsOwnShutsTheProcessDown(t *testing.T) {
 	require.NoError(t, group.Start(context.Background()))
 
 	close(stopped)
+	require.Eventually(t, shutdowner.failedExit, time.Second, 10*time.Millisecond)
+	require.NoError(t, group.Shutdown(context.Background()))
+}
+
+// Background work that ends on its own, such as Agent's sandbox observer
+// whose watch was refused, shuts the process down the same way.
+func TestBackgroundWorkEndingOnItsOwnShutsTheProcessDown(t *testing.T) {
+	shutdowner := &shutdowns{}
+	in := processRuntimes{
+		Runtimes: []runtimes.Runtime{runtimes.Until("agent.sandbox-observer", runtimes.Background, func(context.Context) error {
+			return errors.New("watch refused")
+		})},
+		Shutdowner: shutdowner,
+		Logger:     slog.New(slog.DiscardHandler),
+	}
+	group, err := newGroup(in)
+	require.NoError(t, err)
+	require.NoError(t, group.Start(context.Background()))
+
 	require.Eventually(t, shutdowner.failedExit, time.Second, 10*time.Millisecond)
 	require.NoError(t, group.Shutdown(context.Background()))
 }

@@ -76,14 +76,16 @@ a context that reads another's record does so through its own adapter.
 
 `pkg.Lifecycle` runs each process in one go-jimu `lifecycle.Group`. A process lists it after
 every context. It starts what the contexts run in the background first: each context's Outbox
-Relay, then the Inbox purge loops. Then it starts the entry points: the listener,
+Relay, then the Inbox purge loops, then each context's own background work, such as Computer's
+presence sweep and Agent's sandbox observer. Then it starts the entry points: the listener,
 the message consumers and the task lanes. The contexts composed in controlplane call each other's
 procedures over loopback, so the listener accepts calls before consumers and lanes start and until
 they drain; it reports ready only once they run. On stop, readiness is withdrawn first, then
 consumers and lanes finish what runs, then the listener drains and closes, and only then do the
 Relays stop. Connection pools and task enqueuers stay open until the process exits, so handlers
 still write, publish and enqueue. Anything in the Group that stops on its own, such as a consumer
-whose commit failed, shuts the process down with exit code 1, so it restarts.
+whose commit failed or a sandbox observer whose watch was refused, shuts the process down with exit
+code 1, so it restarts.
 
 A context's Outbox is its only Domain Event dispatcher. A use case saves its Aggregates and
 dispatches their events in one transaction of the context's database, and a dispatch error rolls

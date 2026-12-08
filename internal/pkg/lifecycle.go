@@ -45,12 +45,14 @@ type processRuntimes struct {
 //  1. Each context's Outbox Relay, which runs every Domain Event handler
 //     after the commit that raised the event.
 //  2. The purge loop of each context's Inbox.
-//  3. The listener. The contexts composed in one process call each other's
+//  3. Each context's own background work, such as Computer's presence sweep
+//     and Agent's sandbox observer.
+//  4. The listener. The contexts composed in one process call each other's
 //     procedures over loopback, so it accepts calls before the consumers and
 //     lanes start and until they drained.
-//  4. The entry points that take work: the message consumers, then the task
+//  5. The entry points that take work: the message consumers, then the task
 //     lanes.
-//  5. Readiness, reported only once every entry point runs and withdrawn
+//  6. Readiness, reported only once every entry point runs and withdrawn
 //     first, so load balancers route to the process only while they run.
 //
 // So on stop, readiness is withdrawn, the consumers and lanes finish what
@@ -58,7 +60,7 @@ type processRuntimes struct {
 // of events those raised that a Relay leaves run on its next start, here or
 // in another process. A runtime that stops serving on its own, such as a
 // consumer after a failed commit, shuts the process down with a failure exit
-// code.
+// code; so does background work that ends on its own.
 var Lifecycle = fx.Module("internal.pkg.lifecycle",
 	fx.Invoke(func(lc fx.Lifecycle, in processRuntimes) error {
 		group, err := newGroup(in)

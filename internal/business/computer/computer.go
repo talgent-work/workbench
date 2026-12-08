@@ -36,6 +36,7 @@ import (
 	"github.com/talgent-work/workbench/internal/pkg/connectrpc"
 	"github.com/talgent-work/workbench/internal/pkg/database"
 	"github.com/talgent-work/workbench/internal/pkg/eventbus"
+	"github.com/talgent-work/workbench/internal/pkg/runtimes"
 )
 
 // Database is the Workbench core's MySQL engine, holding Computers and Desks.
@@ -124,7 +125,8 @@ var Module = fx.Module("domain.computer",
 		infrastructure.NewGatewayConnections,
 		newApplication,
 	),
-	fx.Invoke(ensureCloud, sweepPresence, registerHandlers),
+	fx.Invoke(ensureCloud, registerHandlers),
+	fx.Provide(fx.Annotate(presenceSweeping, fx.ResultTags(runtimes.Tag))),
 )
 
 type dependencies struct {
@@ -169,37 +171,14 @@ func newApplication(deps dependencies) (*application.Application, error) {
 // connection ended without a report; any replica may sweep.
 const presenceSweep = 30 * time.Second
 
-// sweepPresence records the loss of reach a Gateway replica could not report.
-func sweepPresence(lc fx.Lifecycle, app *application.Application, logger *slog.Logger) {
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	lc.Append(fx.Hook{
-		OnStart: func(context.Context) error {
-			go func() {
-				defer close(done)
-				ticker := time.NewTicker(presenceSweep)
-				defer ticker.Stop()
-				for {
-					select {
-					case <-ctx.Done():
-						return
-					case <-ticker.C:
-						if lost, err := app.SweepPresence(ctx); err != nil && ctx.Err() == nil {
-							logger.WarnContext(ctx, "computer: presence sweep failed", "error", err, "lost", lost)
-						}
-					}
-				}
-			}()
-			return nil
-		},
-		OnStop: func(stop context.Context) error {
-			cancel()
-			select {
-			case <-done:
-			case <-stop.Done():
-			}
-			return nil
-		},
+// presenceSweeping records the loss of reach a Gateway replica could not
+// report, every presenceSweep, as one of Computer's runtimes; a failed sweep
+// is logged and the next one tries again.
+func presenceSweeping(app *application.Application, logger *slog.Logger) runtimes.Runtime {
+	return runtimes.Every("computer.presence-sweep", runtimes.Background, presenceSweep, func(ctx context.Context) {
+		if lost, err := app.SweepPresence(ctx); err != nil && ctx.Err() == nil {
+			logger.WarnContext(ctx, "computer: presence sweep failed", "error", err, "lost", lost)
+		}
 	})
 }
 

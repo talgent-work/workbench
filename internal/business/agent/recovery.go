@@ -15,6 +15,7 @@ import (
 	"github.com/talgent-work/workbench/internal/business/agent/infrastructure/execution"
 	"github.com/talgent-work/workbench/internal/business/agent/transport/taskhandler"
 	pkgkubernetes "github.com/talgent-work/workbench/internal/pkg/kubernetes"
+	"github.com/talgent-work/workbench/internal/pkg/runtimes"
 	pkgtaskqueue "github.com/talgent-work/workbench/internal/pkg/taskqueue"
 	"go.uber.org/fx"
 	"k8s.io/client-go/dynamic"
@@ -152,43 +153,18 @@ var environmentRecoveryOptions = fx.Options(
 		pkgkubernetes.NewDynamicClient,
 		fx.Annotate(execution.NewDispatcherStreams, fx.As(new(execution.StreamOwners))),
 	),
-	fx.Invoke(runSandboxObserver),
+	fx.Provide(fx.Annotate(sandboxObservation, fx.ResultTags(runtimes.Tag))),
 )
 
-// runSandboxObserver watches Talgent's sandboxes for the life of the process.
-func runSandboxObserver(lc fx.Lifecycle, client dynamic.Interface, cfg ExecutionConfig, db *jimuxorm.DB, recovery *application.Recovery, logger *slog.Logger) error {
+// sandboxObservation watches Talgent's sandboxes for the life of the
+// process, as one of Agent's runtimes: an observation that stops on its own
+// stops the process.
+func sandboxObservation(client dynamic.Interface, cfg ExecutionConfig, db *jimuxorm.DB, recovery *application.Recovery, logger *slog.Logger) (runtimes.Runtime, error) {
 	observer, err := execution.NewSandboxObserver(client, cfg.SandboxNamespace, db, recovery.WakeExecution, logger)
 	if err != nil {
-		return err
+		return runtimes.Runtime{}, err
 	}
-	var cancel context.CancelFunc
-	done := make(chan struct{})
-	lc.Append(fx.Hook{
-		OnStart: func(context.Context) error {
-			ctx, stop := context.WithCancel(context.Background())
-			cancel = stop
-			go func() {
-				defer close(done)
-				if err := observer.Run(ctx); err != nil {
-					logger.Error("sandbox observation stopped", slog.Any("error", err))
-				}
-			}()
-			return nil
-		},
-		OnStop: func(ctx context.Context) error {
-			if cancel == nil {
-				return nil
-			}
-			cancel()
-			select {
-			case <-done:
-				return nil
-			case <-ctx.Done():
-				return ctx.Err()
-			}
-		},
-	})
-	return nil
+	return runtimes.Until("agent.sandbox-observer", runtimes.Background, observer.Run), nil
 }
 
 // executionEnvironmentSources are what the execution environments are
