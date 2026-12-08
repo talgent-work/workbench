@@ -162,9 +162,12 @@ func (e InputSettled) Validate() error {
 
 // SettleInput names the settlement of one input delivered to the Work, which
 // occurred at at, for a settlement no change of the Work carries, such as one
-// of an exiting process or of an input a closing Work dropped.
+// of an exiting process or of an input a closing Work dropped. Its EventID
+// names the settlement by Work, input and outcome, so a retry that settles
+// the input again, such as after a buffer drop that failed, records the same
+// Domain Event, which its caller receives once.
 func SettleInput(workID, inputID string, outcome InputOutcome, at time.Time) (InputSettled, error) {
-	settled := InputSettled{Occurrence: occurrence.At(at), WorkID: workID, InputID: inputID, Outcome: outcome}
+	settled := InputSettled{Occurrence: occurrence.Of(at, string(EventKindInputSettled), workID, inputID, string(outcome)), WorkID: workID, InputID: inputID, Outcome: outcome}
 	return settled, settled.Validate()
 }
 

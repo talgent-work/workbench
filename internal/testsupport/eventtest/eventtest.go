@@ -13,7 +13,7 @@ import (
 )
 
 // Named fails unless every event carries an Occurrence naming it: a UUIDv7
-// EventID, distinct across events, and a non-zero OccurredAt in UTC. It
+// EventID, or the UUIDv5 of a fact (occurrence.Of), distinct across events, and a non-zero OccurredAt in UTC. It
 // returns the events with their Occurrence zeroed, to compare with literals.
 func Named[E any](t testing.TB, events []E) []E {
 	t.Helper()
@@ -29,7 +29,7 @@ func Named[E any](t testing.TB, events []E) []E {
 		require.True(t, ok, "%T embeds occurrence.Occurrence", event)
 		id, err := uuid.Parse(named.EventID)
 		require.NoError(t, err, "%T carries an EventID", event)
-		require.Equal(t, uuid.Version(7), id.Version(), "%T carries a UUIDv7 EventID", event)
+		require.Contains(t, []uuid.Version{5, 7}, id.Version(), "%T carries a UUIDv7 or a fact's UUIDv5 EventID", event)
 		require.False(t, seen[named.EventID], "%T carries its own EventID", event)
 		seen[named.EventID] = true
 		require.False(t, named.OccurredAt.IsZero(), "%T carries its OccurredAt", event)

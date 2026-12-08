@@ -44,6 +44,31 @@ func TestASettlementNamesItsInputAndAKnownOutcome(t *testing.T) {
 	require.Equal(t, domain.InputSettled{WorkID: s.ID, InputID: "input-1", Outcome: domain.InputDropped}, eventtest.One(t, settled))
 }
 
+// A settlement recorded again, such as by the retry of a buffer drop that
+// failed, is the same Domain Event, so its caller receives it once; another
+// input's or another outcome's is another.
+func TestASettlementRecordedAgainIsTheSameEvent(t *testing.T) {
+	at := time.Now()
+	first, err := domain.SettleInput("work-1", "input-1", domain.InputDropped, at)
+	require.NoError(t, err)
+	again, err := domain.SettleInput("work-1", "input-1", domain.InputDropped, at.Add(time.Minute))
+	require.NoError(t, err)
+	require.Equal(t, first.EventID, again.EventID)
+
+	s := newSession(t)
+	s.Events = domain.NewEventCollection()
+	require.NoError(t, s.RecordInputSettled("input-1", domain.InputCompleted, at))
+	recorded := s.Events.Drain()[0].(domain.InputSettled)
+	completed, err := domain.SettleInput(s.ID, "input-1", domain.InputCompleted, at)
+	require.NoError(t, err)
+	require.Equal(t, completed.EventID, recorded.EventID, "a Work's settlement is named alike")
+	for _, other := range []domain.InputOutcome{domain.InputDropped, domain.InputAbandoned} {
+		settled, err := domain.SettleInput(s.ID, "input-1", other, at)
+		require.NoError(t, err)
+		require.NotEqual(t, completed.EventID, settled.EventID)
+	}
+}
+
 // An execution's events keep their nested facts in the Outbox under stable
 // snake_case names, as their own fields are, so a record outlives a rename
 // of a Go field.
