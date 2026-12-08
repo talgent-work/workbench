@@ -32,13 +32,21 @@ type ComputerReachHandler struct {
 	places       presenceReads
 	logger       *slog.Logger
 	tx           Transactions
+	inbox        MessageInbox
 }
 
-func NewComputerReachHandler(now func() time.Time, sessions domain.AgentWorkRepository, computers ComputerPort, works query.ExecutionQueryRepository, executions domain.AgentExecutionRepository, coordination *ExecutionCoordination, buffer DispatcherPort, logger *slog.Logger, tx Transactions) *ComputerReachHandler {
+// The Inbox consumers of the reach messages, one per message handler.
+const (
+	ComputerUnreachableConsumer = "agent.computer-became-unreachable"
+	ComputerReturnConsumer      = "agent.computer-became-reachable"
+	ComputerRemovedConsumer     = "agent.computer-removed"
+)
+
+func NewComputerReachHandler(now func() time.Time, sessions domain.AgentWorkRepository, computers ComputerPort, works query.ExecutionQueryRepository, executions domain.AgentExecutionRepository, coordination *ExecutionCoordination, buffer DispatcherPort, logger *slog.Logger, tx Transactions, inbox MessageInbox) *ComputerReachHandler {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return &ComputerReachHandler{now: now, sessions: sessions, computers: computers, works: works, executions: executions, coordination: coordination, buffer: buffer, places: presenceReads{read: map[string]presenceRead{}}, logger: logger, tx: tx}
+	return &ComputerReachHandler{now: now, sessions: sessions, computers: computers, works: works, executions: executions, coordination: coordination, buffer: buffer, places: presenceReads{read: map[string]presenceRead{}}, logger: logger, tx: tx, inbox: inbox}
 }
 
 // presenceShared is how long one read of a Computer's Presence serves the
@@ -101,15 +109,24 @@ func (h *ComputerReachHandler) describe(ctx context.Context, computerID string, 
 	return place, nil
 }
 
-// reachAttempts bounds retries of a Work changed concurrently.
+// reachAttempts bounds retries of a Work changed concurrently, outside a
+// caller's transaction (conflictAttempts), and the Inbox transactions one
+// delivery of a reach message tries.
 const reachAttempts = 3
 
 // PresenceChanged applies a Managed Computer's current Presence to every Work
-// running on it. A Work that cannot be changed now does not hold back the
-// others, nor the fact: its failure is logged and its recovery applies the
-// Presence later. Only a Presence or listing that cannot be read is
+// running on it, for Computer Became Unreachable, whose message ID it is
+// given: the Works' changes commit with the message's Inbox record. A Work
+// that cannot be changed now does not hold back the others, nor the fact:
+// its failure is logged and its recovery applies the Presence later. A Work
+// changed concurrently rolls the whole message back, to be applied again on
+// fresh state; that, and a Presence or listing that cannot be read, is
 // returned, for the fact's retry.
-func (h *ComputerReachHandler) PresenceChanged(ctx context.Context, computerID string) error {
+func (h *ComputerReachHandler) PresenceChanged(ctx context.Context, messageID, computerID string) error {
+	return h.presenceChanged(ctx, ComputerUnreachableConsumer, messageID, computerID)
+}
+
+func (h *ComputerReachHandler) presenceChanged(ctx context.Context, consumer, messageID, computerID string) error {
 	// The change that woke it is read fresh, and the read then serves the
 	// recoveries that follow.
 	place, err := h.describe(ctx, computerID, true)
@@ -121,24 +138,30 @@ func (h *ComputerReachHandler) PresenceChanged(ctx context.Context, computerID s
 	if !place.Managed || place.Removed {
 		return nil
 	}
-	after := ""
-	for {
-		ids, err := h.works.ListRunningWorkIDs(ctx, computerID, after, computerWorksPage)
-		if err != nil || len(ids) == 0 {
-			return err
-		}
-		for _, id := range ids {
-			if err := h.applyTo(ctx, id, place); err != nil {
-				h.logger.WarnContext(ctx, "agent: Presence not applied to a Work; its recovery applies it", "computer_id", computerID, "work_id", id, "error", err)
+	return ApplyMessage(ctx, h.inbox, consumer, messageID, reachAttempts, func(ctx context.Context) error {
+		after := ""
+		for {
+			ids, err := h.works.ListRunningWorkIDs(ctx, computerID, after, computerWorksPage)
+			if err != nil || len(ids) == 0 {
+				return err
 			}
+			for _, id := range ids {
+				err := h.applyTo(ctx, id, place)
+				if errors.Is(err, domain.ErrConcurrentModification) {
+					return err
+				}
+				if err != nil {
+					h.logger.WarnContext(ctx, "agent: Presence not applied to a Work; its recovery applies it", "computer_id", computerID, "work_id", id, "error", err)
+				}
+			}
+			after = ids[len(ids)-1]
 		}
-		after = ids[len(ids)-1]
-	}
+	})
 }
 
 func (h *ComputerReachHandler) applyTo(ctx context.Context, workID string, place ComputerDescription) error {
 	var err error
-	for range reachAttempts {
+	for range conflictAttempts(ctx, reachAttempts) {
 		var work *domain.AgentWork
 		work, err = h.sessions.Get(ctx, workID)
 		if err != nil {

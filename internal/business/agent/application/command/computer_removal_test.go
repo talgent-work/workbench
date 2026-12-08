@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
 	"github.com/talgent-work/workbench/internal/business/agent/application/command"
@@ -22,22 +23,22 @@ func TestComputerRemovedLosesTheEnvironmentOfItsWorks(t *testing.T) {
 	place := &presencePlace{description: command.ComputerDescription{Managed: true, Reachable: true}}
 	reach := reachOver(w, time.Now, place)
 
-	require.NoError(t, reach.ComputerRemoved(ctx, sessions.session.ComputerID))
+	require.NoError(t, reach.ComputerRemoved(ctx, uuid.NewString(), sessions.session.ComputerID))
 	require.Equal(t, domain.WorkWorking, sessions.session.State, "a Computer that is not removed loses nothing")
 
 	place.description = command.ComputerDescription{Managed: true, Removed: true}
-	require.NoError(t, reach.ComputerRemoved(ctx, sessions.session.ComputerID))
+	require.NoError(t, reach.ComputerRemoved(ctx, uuid.NewString(), sessions.session.ComputerID))
 	require.Equal(t, domain.WorkFailed, sessions.session.State)
 	require.Equal(t, domain.ComputerRemovedReason, sessions.session.FailureReason)
 	saves := sessions.saves
-	require.NoError(t, reach.ComputerRemoved(ctx, sessions.session.ComputerID))
+	require.NoError(t, reach.ComputerRemoved(ctx, uuid.NewString(), sessions.session.ComputerID))
 	require.Equal(t, saves, sessions.saves, "a repeated fact changes nothing")
 	require.True(t, w.execution(t).Outcome.Lost, "the execution records the loss it reported")
 	require.Equal(t, domain.ComputerRemovedReason, w.execution(t).Outcome.LossReason)
 	require.Empty(t, w.environment.Deleted, "nothing is asked of the gone machine")
 
 	place.err = errors.New("computer unavailable")
-	require.Error(t, reach.ComputerRemoved(ctx, sessions.session.ComputerID), "the consumer retries a fact it could not apply")
+	require.Error(t, reach.ComputerRemoved(ctx, uuid.NewString(), sessions.session.ComputerID), "the consumer retries a fact it could not apply")
 }
 
 // A Computer Removed that never arrived is applied by the Work's recovery.

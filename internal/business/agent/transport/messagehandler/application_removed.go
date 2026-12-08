@@ -12,7 +12,7 @@ import (
 
 // RemovedApplications closes the Works of an Application Account removed.
 type RemovedApplications interface {
-	ApplicationRemoved(ctx context.Context, applicationID string) error
+	ApplicationRemoved(ctx context.Context, messageID, applicationID string) error
 }
 
 // ApplicationRemovedHandler receives Account's Application Removed. The
@@ -28,9 +28,9 @@ func NewApplicationRemovedHandler(removals RemovedApplications) *ApplicationRemo
 
 // Handle closes the Application's unclosed Works. A message that names no
 // Application breaks Account's contract and fails for good.
-func (h *ApplicationRemovedHandler) Handle(ctx context.Context, _ message.Message, removed *accountintegrationv1.ApplicationRemovedV1) error {
+func (h *ApplicationRemovedHandler) Handle(ctx context.Context, msg message.Message, removed *accountintegrationv1.ApplicationRemovedV1) error {
 	if strings.TrimSpace(removed.GetApplicationId()) == "" {
 		return fmt.Errorf("%w: agent: Application Removed names no Application", message.ErrPermanent)
 	}
-	return h.removals.ApplicationRemoved(ctx, removed.GetApplicationId())
+	return h.removals.ApplicationRemoved(ctx, msg.ID(), removed.GetApplicationId())
 }

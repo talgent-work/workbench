@@ -58,7 +58,7 @@ func recovery(t *testing.T, environments *observed) (*application.Recovery, stri
 	require.NoError(t, err)
 	repository := executions{execution: queued}
 	reconciliation := command.NewReconcileExecutionHandler(time.Now, domain.LeaseTerms{}, commandtest.CreationWaits, repository, environments, nil, unseated{}, nil, commandtest.NewTransactions())
-	return application.NewRecovery(&application.Application{}, nil, &commandtest.ObjectTasks{}, repository, nil, reconciliation, nil, nil), queued.ID
+	return application.NewRecovery(&application.Application{}, nil, &commandtest.ObjectTasks{}, repository, nil, reconciliation, nil, nil, &commandtest.Inbox{}), queued.ID
 }
 
 // lane records what is bound to it and runs it.

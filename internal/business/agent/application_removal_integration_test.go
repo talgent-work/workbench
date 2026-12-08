@@ -75,12 +75,16 @@ func TestARemovedApplicationsWorksAreClosed(t *testing.T) {
 	require.NoError(t, err, "the Application reads its Work's stream while it exists")
 
 	queued := &queuedTasks{}
-	recovery := application.NewRecovery(m.app, queued, &commandtest.ObjectTasks{}, nil, nil, nil, nil, nil)
+	recovery := application.NewRecovery(m.app, queued, &commandtest.ObjectTasks{}, nil, nil, nil, nil, nil, m.inbox)
 	payload := &accountintegrationv1.ApplicationRemovedV1{EventId: uuid.NewString(), ApplicationId: supportDesk}
 	fact, err := integrationmessage.New(integrationmessage.KindOf(payload), payload, integrationmessage.WithKey(supportDesk))
 	require.NoError(t, err)
 	handler := messagehandler.NewApplicationRemovedHandler(recovery)
 	require.NoError(t, handler.Handle(m.ctx, fact, payload))
+	require.NoError(t, handler.Handle(m.ctx, fact, payload), "a redelivered fact is applied once")
+	applied, err := m.db.Table("agent_inbox_records").Where("consumer = ? AND message_id = ?", application.ApplicationRemovedConsumer, fact.ID()).Count()
+	require.NoError(t, err)
+	require.EqualValues(t, 1, applied, "the removal commits with its Inbox record")
 
 	// Removed Application admits nothing: a stream it still holds is refused
 	// at its next re-admission, and so is every read and control.
@@ -115,7 +119,11 @@ func TestARemovedApplicationsWorksAreClosed(t *testing.T) {
 	}
 
 	queued.tasks, queued.retries = nil, nil
-	require.NoError(t, handler.Handle(m.ctx, fact, payload), "a repeated fact queues the closes of the Works still unclosed")
+	require.NoError(t, handler.Handle(m.ctx, fact, payload))
+	require.Empty(t, queued.tasks, "a redelivered message queues nothing again")
+	again, err := integrationmessage.New(integrationmessage.KindOf(payload), payload, integrationmessage.WithKey(supportDesk))
+	require.NoError(t, err)
+	require.NoError(t, handler.Handle(m.ctx, again, payload), "another message of the fact queues the closes of the Works still unclosed")
 	require.Len(t, queued.tasks, 1)
 	require.Equal(t, task.ID(), queued.tasks[0].ID(), "keyed by the Work, so the queued task absorbs it")
 }

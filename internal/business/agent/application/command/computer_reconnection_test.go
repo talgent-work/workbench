@@ -246,14 +246,14 @@ func TestAMailBufferedDuringTheGraceIsReadOnceAfterReconnection(t *testing.T) {
 	lost := time.Now()
 	place := &presencePlace{description: command.ComputerDescription{Managed: true, UnreachableSince: lost}}
 	clock := &testClock{at: lost}
-	reach := command.NewComputerReachHandler(clock.now, sessions, place, computerWorks{id: sessions.session.ID}, w.executions, w.coordination, w.harness, nil, commandtest.NewTransactions())
-	require.NoError(t, reach.PresenceChanged(ctx, sessions.session.ComputerID))
+	reach := command.NewComputerReachHandler(clock.now, sessions, place, computerWorks{id: sessions.session.ID}, w.executions, w.coordination, w.harness, nil, commandtest.NewTransactions(), &commandtest.Inbox{})
+	require.NoError(t, reach.PresenceChanged(ctx, uuid.NewString(), sessions.session.ComputerID))
 	require.True(t, sessions.session.Disconnected())
 	_, err := buffer.BufferInput(ctx, sessions.session.ID, command.ExecutionInput{ID: "message-1", Text: "a message during the grace"})
 	require.NoError(t, err)
 
 	clock.at = lost.Add(domain.DisconnectionTimeout)
-	require.NoError(t, reach.PresenceChanged(ctx, sessions.session.ComputerID))
+	require.NoError(t, reach.PresenceChanged(ctx, uuid.NewString(), sessions.session.ComputerID))
 	require.Equal(t, domain.WorkStopped, sessions.session.State)
 	require.True(t, sessions.session.ReachResumeDue, "the message awaits the machine's return")
 

@@ -8,7 +8,8 @@ import (
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
 )
 
-// coordinationAttempts bounds retries of a Root changed concurrently.
+// coordinationAttempts bounds retries of a Root changed concurrently, made
+// only outside a caller's transaction (conflictAttempts).
 const coordinationAttempts = 3
 
 // ExecutionCoordination carries the execution requests of a Work to its AgentExecution
@@ -61,7 +62,7 @@ func (c *ExecutionCoordination) BeginExecution(ctx context.Context, workID strin
 	if !ok {
 		return nil
 	}
-	for range coordinationAttempts {
+	for range conflictAttempts(ctx, coordinationAttempts) {
 		err = c.begin(ctx, work, admitted)
 		if !errors.Is(err, domain.ErrConcurrentModification) && !errors.Is(err, domain.ErrExecutionAdmission) {
 			return err
@@ -154,7 +155,7 @@ func (c *ExecutionCoordination) RetireExecution(ctx context.Context, workID stri
 
 func (c *ExecutionCoordination) passRequest(ctx context.Context, workID string, pass func(*domain.AgentWork, *domain.AgentExecution) (bool, error)) error {
 	var err error
-	for range coordinationAttempts {
+	for range conflictAttempts(ctx, coordinationAttempts) {
 		var work *domain.AgentWork
 		if work, err = c.works.Get(ctx, workID); err != nil {
 			return err
@@ -200,7 +201,7 @@ const (
 
 func (c *ExecutionCoordination) applyExecution(ctx context.Context, workID string, facts executionFacts) error {
 	var err error
-	for range coordinationAttempts {
+	for range conflictAttempts(ctx, coordinationAttempts) {
 		var execution *domain.AgentExecution
 		if execution, err = c.latest(ctx, workID); err != nil || execution == nil {
 			return err

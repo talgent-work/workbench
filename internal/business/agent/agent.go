@@ -85,6 +85,7 @@ var Module = fx.Module("domain.agent",
 	// DeskAssignmentModule takes under InboxTag.
 	messagebus.Inbox(Context),
 	fx.Provide(fx.Annotate(func(ib *inbox.Inbox) *inbox.Inbox { return ib }, fx.ResultTags(InboxTag))),
+	fx.Provide(func(ib *inbox.Inbox) command.MessageInbox { return ib }),
 	fx.Invoke(fx.Annotate(RegisterRPCHandlers, fx.ParamTags(``, ``, ``, `optional:"true"`))),
 	fx.Invoke(RegisterStandaloneWorkHandlers),
 	fx.Provide(fx.Annotate(agentaccount.NewClient, fx.As(new(command.AccountPort)))),

@@ -76,17 +76,42 @@ func commitSettlements(ctx context.Context, tx Transactions, settled ...domain.I
 	return tx.Within(ctx, func(ctx context.Context) error { return tx.Dispatch(ctx, events...) })
 }
 
+// conflictAttempts is how many times a use case tries a change of one Root
+// that may lose a concurrent change: attempts on its own, each reloading
+// the Root, and once joined to a caller's transaction, whose snapshot would
+// only lose again, so the conflict goes back to the caller.
+func conflictAttempts(ctx context.Context, attempts int) int {
+	if transaction.InTransaction(ctx) {
+		return 1
+	}
+	return max(attempts, 1)
+}
+
+// ApplyMessage applies an Integration Message once per consumer, each
+// attempt in an Inbox transaction of its own: fn's changes, the Roots it
+// changes on the way included, commit together with the Inbox record, and a
+// message already applied runs nothing. An attempt that lost a concurrent
+// change rolls back whole and is tried again on what committed meanwhile, at
+// most attempts times; then the conflict is returned for the consumer to
+// retry the message.
+func ApplyMessage(ctx context.Context, inbox MessageInbox, consumer, messageID string, attempts int, fn func(context.Context) error) error {
+	var err error
+	for range max(attempts, 1) {
+		if _, err = inbox.Within(ctx, consumer, messageID, fn); !errors.Is(err, domain.ErrConcurrentModification) {
+			return err
+		}
+	}
+	return err
+}
+
 // RetryConflicts runs attempt, each run in a transaction of its own, until it
 // no longer loses a concurrent change of a Root, at most attempts times, and
 // returns the last result. Joined to a caller's transaction it runs attempt
 // once: a retry there would read the snapshot that lost, so the conflict goes
 // back to the caller, whose own retry begins a new transaction.
 func RetryConflicts(ctx context.Context, tx Transactions, attempts int, attempt func(context.Context) error) error {
-	if transaction.InTransaction(ctx) {
-		attempts = 1
-	}
 	var err error
-	for range max(attempts, 1) {
+	for range conflictAttempts(ctx, attempts) {
 		if err = tx.Within(ctx, attempt); !errors.Is(err, domain.ErrConcurrentModification) {
 			return err
 		}

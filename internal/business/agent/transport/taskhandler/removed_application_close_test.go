@@ -31,7 +31,7 @@ func TestARemovedApplicationsWorkCloseEndsAtItsCeilingAsAnObservableFailure(t *t
 		Definitions: oneDefinition{},
 		Commands:    application.Commands{CloseWork: command.NewCloseWorkHandler(nil, nil, nil, nil, commandtest.NewTransactions())},
 	}
-	recovery := application.NewRecovery(app, nil, &commandtest.ObjectTasks{}, nil, nil, nil, nil, nil)
+	recovery := application.NewRecovery(app, nil, &commandtest.ObjectTasks{}, nil, nil, nil, nil, nil, &commandtest.Inbox{})
 	recoveryLane, _ := lanes(t, recovery)
 	task, err := agenttask.NewCloseRemovedApplicationWork("work-1", "app-1")
 	require.NoError(t, err)

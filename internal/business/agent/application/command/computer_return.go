@@ -19,8 +19,11 @@ func NewComputerReturnHandler(reach *ComputerReachHandler, reconnection *Compute
 	return &ComputerReturnHandler{reach: reach, reconnection: reconnection}
 }
 
-// Returned applies both steps, each regardless of the other's outcome, and
-// returns their failures together.
-func (h *ComputerReturnHandler) Returned(ctx context.Context, computerID string) error {
-	return errors.Join(h.reach.PresenceChanged(ctx, computerID), h.reconnection.Reconnected(ctx, computerID))
+// Returned applies both steps for Computer Became Reachable, whose message ID
+// it is given, each regardless of the other's outcome, and returns their
+// failures together. The Presence commits with the message's Inbox record;
+// the reconciliation and Resumes, which call other services, follow on
+// every delivery.
+func (h *ComputerReturnHandler) Returned(ctx context.Context, messageID, computerID string) error {
+	return errors.Join(h.reach.presenceChanged(ctx, ComputerReturnConsumer, messageID, computerID), h.reconnection.Reconnected(ctx, computerID))
 }

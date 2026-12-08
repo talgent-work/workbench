@@ -11,6 +11,7 @@ import (
 	"time"
 
 	componenttask "github.com/go-jimu/components/task"
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	agenttaskv1 "github.com/talgent-work/workbench/gen/agent/task/v1"
 	"github.com/talgent-work/workbench/internal/business/agent/application"
@@ -96,13 +97,15 @@ type recoveryFixture struct {
 	executions  *commandtest.Executions
 	environment *commandtest.Environment
 	enqueuer    *recordingEnqueuer
+	inbox       *commandtest.Inbox
 	recovery    *application.Recovery
 }
 
 func newRecoveryFixture(app *application.Application, lookups executionLookups, storage command.StoragePort) *recoveryFixture {
-	f := &recoveryFixture{executions: &commandtest.Executions{}, environment: &commandtest.Environment{}, enqueuer: &recordingEnqueuer{}}
-	reconciliation := command.NewReconcileExecutionHandler(time.Now, domain.LeaseTerms{}, commandtest.CreationWaits, f.executions, f.environment, commandtest.NewHarness(), &commandtest.Computers{}, commandtest.Supplies(&commandtest.Storage{}, &commandtest.Accounts{}), commandtest.NewTransactions())
-	f.recovery = application.NewRecovery(app, f.enqueuer, f.enqueuer, f.executions, lookups, reconciliation, storage, nil)
+	tx := commandtest.NewTransactionsInMemory()
+	f := &recoveryFixture{executions: &commandtest.Executions{}, environment: &commandtest.Environment{}, enqueuer: &recordingEnqueuer{}, inbox: &commandtest.Inbox{Tx: tx}}
+	reconciliation := command.NewReconcileExecutionHandler(time.Now, domain.LeaseTerms{}, commandtest.CreationWaits, f.executions, f.environment, commandtest.NewHarness(), &commandtest.Computers{}, commandtest.Supplies(&commandtest.Storage{}, &commandtest.Accounts{}), tx)
+	f.recovery = application.NewRecovery(app, f.enqueuer, f.enqueuer, f.executions, lookups, reconciliation, storage, nil, f.inbox)
 	return f
 }
 
@@ -333,7 +336,7 @@ func (unavailableQueue) Run(ctx context.Context, _ string, run, _ func(context.C
 }
 
 func TestUnavailableQueueFailsTheWake(t *testing.T) {
-	recovery := application.NewRecovery(&application.Application{}, nil, unavailableQueue{}, &commandtest.Executions{}, executionLookups{}, nil, nil, nil)
+	recovery := application.NewRecovery(&application.Application{}, nil, unavailableQueue{}, &commandtest.Executions{}, executionLookups{}, nil, nil, nil, &commandtest.Inbox{})
 	require.Error(t, recovery.WakeExecution(context.Background(), "allocation-1"))
 	_, err := agenttask.NewReconcileExecution("allocation-1")
 	require.NoError(t, err)
@@ -348,14 +351,20 @@ func TestCredentialChangeReachesTheReconciliationOfItsWorks(t *testing.T) {
 	second := f.execution(t, "work-2", domain.RealizationCloud, bound(t))
 	undelivered := f.execution(t, "work-3", domain.RealizationCloud, nil)
 	using["authorization-1"] = []string{first, second, undelivered}
-	require.NoError(t, f.recovery.CredentialChanged(context.Background(), "authorization-1"))
+	require.NoError(t, f.recovery.CredentialChanged(context.Background(), uuid.NewString(), "authorization-1"))
 	require.Equal(t, []string{first, second}, f.enqueuer.reconciliations(t))
 	delivered, err := f.executions.Get(context.Background(), first)
 	require.NoError(t, err)
 	require.True(t, delivered.Credentials.ExpiresAt.Before(time.Now()), "the delivered credentials are due at once")
-	require.NoError(t, f.recovery.CredentialChanged(context.Background(), "authorization-unused"))
+	require.NoError(t, f.recovery.CredentialChanged(context.Background(), uuid.NewString(), "authorization-unused"))
 	require.Len(t, f.enqueuer.keys, 2)
-	require.Error(t, f.recovery.CredentialChanged(context.Background(), " "))
+	require.Error(t, f.recovery.CredentialChanged(context.Background(), uuid.NewString(), " "))
+
+	runs := f.inbox.Runs
+	require.NoError(t, f.recovery.CredentialChanged(context.Background(), "changed", "authorization-1"))
+	require.Equal(t, runs+1, f.inbox.Runs)
+	require.NoError(t, f.recovery.CredentialChanged(context.Background(), "changed", "authorization-1"))
+	require.Equal(t, runs+1, f.inbox.Runs, "a message applied is not applied again")
 
 	f.environment.Observation = domain.EnvironmentObservation{Environments: []domain.ObservedEnvironment{{ID: "environment", Running: true}}, Attached: true}
 	f.change(t, first, func(execution *domain.AgentExecution) bool {
@@ -400,4 +409,27 @@ func TestQueuedWorkReclamationIsSentToStorage(t *testing.T) {
 	f := newRecoveryFixture(&application.Application{}, executionLookups{}, storage)
 	require.NoError(t, f.recovery.SendWorkReclamation(context.Background(), "work-1"))
 	require.Equal(t, []string{"work-1"}, storage.Reclaimed)
+}
+
+// A credential change marks its executions in one Inbox transaction: an
+// execution changed concurrently is not retried inside it, but rolls the
+// message back to be applied whole in a new one.
+func TestACredentialChangeThatLosesAConcurrentChangeIsAppliedAgainWhole(t *testing.T) {
+	using := map[string][]string{}
+	f := newRecoveryFixture(&application.Application{}, executionLookups{using: using}, nil)
+	delivered := f.execution(t, "work-1", domain.RealizationCloud, bound(t))
+	using["authorization-1"] = []string{delivered}
+	saves := f.executions.Saves
+	f.executions.Conflicts = 1
+
+	require.NoError(t, f.recovery.CredentialChanged(context.Background(), "changed", "authorization-1"))
+	require.Equal(t, 2, f.inbox.Runs, "the lost attempt is rolled back and the message applied again")
+	require.Equal(t, saves+1, f.executions.Saves)
+	marked, err := f.executions.Get(context.Background(), delivered)
+	require.NoError(t, err)
+	require.True(t, marked.Credentials.ExpiresAt.Before(time.Now()))
+	require.Equal(t, []string{delivered}, f.enqueuer.reconciliations(t), "the marked execution's reconciliation is woken after commit")
+
+	f.executions.Conflicts = 10
+	require.ErrorIs(t, f.recovery.CredentialChanged(context.Background(), "again", "authorization-1"), domain.ErrConcurrentModification)
 }

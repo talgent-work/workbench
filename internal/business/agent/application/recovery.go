@@ -33,6 +33,9 @@ type Recovery struct {
 	// Managed Computer is reachable; nil where no Managed Computer is
 	// reached.
 	reconnection OwedResumes
+	// inbox applies each Integration Message Recovery follows once, its
+	// changes committing with the message's Inbox record.
+	inbox command.MessageInbox
 }
 
 // ObjectTasks queues and runs tasks that each recover one object from its
@@ -53,8 +56,8 @@ type OwedResumes interface {
 	RetryOwedResume(ctx context.Context, workID string) error
 }
 
-func NewRecovery(app *Application, enqueuer componenttask.Enqueuer, objects ObjectTasks, executions domain.AgentExecutionRepository, lookups query.ExecutionQueryRepository, reconciliation *command.ReconcileExecutionHandler, storage command.StoragePort, reconnection OwedResumes) *Recovery {
-	return &Recovery{app: app, enqueuer: enqueuer, objects: objects, executions: executions, lookups: lookups, reconciliation: reconciliation, storage: storage, reconnection: reconnection}
+func NewRecovery(app *Application, enqueuer componenttask.Enqueuer, objects ObjectTasks, executions domain.AgentExecutionRepository, lookups query.ExecutionQueryRepository, reconciliation *command.ReconcileExecutionHandler, storage command.StoragePort, reconnection OwedResumes, inbox command.MessageInbox) *Recovery {
+	return &Recovery{app: app, enqueuer: enqueuer, objects: objects, executions: executions, lookups: lookups, reconciliation: reconciliation, storage: storage, reconnection: reconnection, inbox: inbox}
 }
 
 // RequestWorkReclamation queues the Work Reclamation Request of a Cloud Work
@@ -178,22 +181,39 @@ func (r *Recovery) RunLongExecutionStep(ctx context.Context, executionID string)
 	}, func(ctx context.Context) error { return r.wakeLongStep(ctx, executionID) })
 }
 
+// CredentialChangedConsumer names the Inbox records of Credential Changed.
+const CredentialChangedConsumer = "agent.credential-changed"
+
+// credentialAttempts bounds the Inbox transactions one delivery of
+// Credential Changed tries when an execution changed concurrently.
+const credentialAttempts = 3
+
 // CredentialChanged follows Marketplace's fact that an authorization's
 // credential changed: every delivered execution using it receives the
 // current credentials, so Works sharing the authorization change together;
-// each marked execution's reconciliation delivers them.
-// Agent never polls authorizations. Repeated or reordered facts lead to the
-// same delivery of whatever Marketplace supplies now.
-func (r *Recovery) CredentialChanged(ctx context.Context, authorizationID string) error {
+// each marked execution's reconciliation delivers them. The marks commit
+// with the message's Inbox record, whose message ID it is given, so an
+// execution changed concurrently rolls them back together, to be marked
+// again on fresh state. Agent never polls authorizations. Repeated or
+// reordered facts lead to the same delivery of whatever Marketplace
+// supplies now.
+func (r *Recovery) CredentialChanged(ctx context.Context, messageID, authorizationID string) error {
 	if strings.TrimSpace(authorizationID) == "" {
 		return domain.ErrInvalidWork
 	}
-	ids, err := r.lookups.ListExecutionsUsingAuthorization(ctx, authorizationID)
+	var marked []string
+	err := command.ApplyMessage(ctx, r.inbox, CredentialChangedConsumer, messageID, credentialAttempts, func(ctx context.Context) error {
+		ids, err := r.lookups.ListExecutionsUsingAuthorization(ctx, authorizationID)
+		if err != nil {
+			return err
+		}
+		marked, err = r.reconciliation.MarkCredentialsChanged(ctx, ids)
+		return err
+	})
 	if err != nil {
 		return err
 	}
-	marked, err := r.reconciliation.MarkCredentialsChanged(ctx, ids)
-	failures := []error{err}
+	failures := make([]error, 0, len(marked))
 	for _, id := range marked {
 		failures = append(failures, r.WakeExecution(ctx, id))
 	}

@@ -35,7 +35,7 @@ func attempt(retried int) context.Context {
 // under the task's ID, which names the Work.
 func TestAReclamationRequestEndsAtItsCeilingAsAnObservableFailure(t *testing.T) {
 	storage := &refusingStorage{}
-	recovery := application.NewRecovery(&application.Application{}, nil, &commandtest.ObjectTasks{}, nil, nil, nil, storage, nil)
+	recovery := application.NewRecovery(&application.Application{}, nil, &commandtest.ObjectTasks{}, nil, nil, nil, storage, nil, &commandtest.Inbox{})
 	recoveryLane, _ := lanes(t, recovery)
 	task, err := agenttask.NewRequestWorkReclamation("work-1")
 	require.NoError(t, err)

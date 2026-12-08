@@ -40,7 +40,7 @@ type inputChanges struct {
 
 func newInputChanges(m *lifecycleModule, logger *slog.Logger) *inputChanges {
 	queued := &queuedTasks{}
-	recovery := application.NewRecovery(m.app, queued, &commandtest.ObjectTasks{}, nil, m.app.ExecutionQueries, nil, nil, nil)
+	recovery := application.NewRecovery(m.app, queued, &commandtest.ObjectTasks{}, nil, m.app.ExecutionQueries, nil, nil, nil, &commandtest.Inbox{})
 	changes := &inputChanges{m: m, queued: queued, handler: messagehandler.NewFileChangedHandler(recovery)}
 	changes.deliver = recoveryTask(m.t, recovery, agenttask.DeliverInputChangeNotice.Kind)
 	return changes

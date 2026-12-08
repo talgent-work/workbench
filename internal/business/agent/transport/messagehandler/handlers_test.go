@@ -23,7 +23,9 @@ import (
 // with err.
 type delegations struct {
 	calls []any
-	err   error
+	// messages are the message IDs the use cases were given.
+	messages []string
+	err      error
 }
 
 func (d *delegations) call(args ...any) error {
@@ -31,14 +33,25 @@ func (d *delegations) call(args ...any) error {
 	return d.err
 }
 
-func (d *delegations) ApplicationRemoved(_ context.Context, id string) error { return d.call(id) }
-func (d *delegations) CredentialChanged(_ context.Context, id string) error  { return d.call(id) }
-func (d *delegations) PresenceChanged(_ context.Context, id string) error {
-	return d.call("presence", id)
+func (d *delegations) of(messageID string, args ...any) error {
+	d.messages = append(d.messages, messageID)
+	return d.call(args...)
 }
-func (d *delegations) Returned(_ context.Context, id string) error { return d.call("returned", id) }
-func (d *delegations) ComputerRemoved(_ context.Context, id string) error {
-	return d.call("removed", id)
+
+func (d *delegations) ApplicationRemoved(_ context.Context, messageID, id string) error {
+	return d.of(messageID, id)
+}
+func (d *delegations) CredentialChanged(_ context.Context, messageID, id string) error {
+	return d.of(messageID, id)
+}
+func (d *delegations) PresenceChanged(_ context.Context, messageID, id string) error {
+	return d.of(messageID, "presence", id)
+}
+func (d *delegations) Returned(_ context.Context, messageID, id string) error {
+	return d.of(messageID, "returned", id)
+}
+func (d *delegations) ComputerRemoved(_ context.Context, messageID, id string) error {
+	return d.of(messageID, "removed", id)
 }
 func (d *delegations) DeskAssigned(_ context.Context, seated command.DeskSeated) error {
 	return d.call(seated)
@@ -52,12 +65,17 @@ func messageOf[P proto.Message](t *testing.T, payload P) (message.Message, P) {
 }
 
 // handle runs one handler on a real message of payload, returning what it
-// delegated and its disposition.
+// delegated and its disposition; a use case applying the message in an
+// Inbox is given the message's ID.
 func handle[P proto.Message](t *testing.T, fn func(*delegations) func(context.Context, message.Message, P) error, payload P, err error) ([]any, error) {
 	t.Helper()
 	d := &delegations{err: err}
 	msg, payload := messageOf(t, payload)
-	return d.calls, fn(d)(context.Background(), msg, payload)
+	handled := fn(d)(context.Background(), msg, payload)
+	for _, id := range d.messages {
+		require.Equal(t, msg.ID(), id, "the use case is given the message's ID")
+	}
+	return d.calls, handled
 }
 
 func TestEachMessageDelegatesToItsUseCaseOnce(t *testing.T) {

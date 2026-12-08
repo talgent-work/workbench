@@ -7,12 +7,14 @@ import (
 
 // Inbox stands in for Agent's message Inbox: it runs a message's effect once
 // per consumer and message ID, recording the pair only when the effect
-// succeeds, as a rolled-back transaction would.
+// succeeds, as a rolled-back transaction would. With Tx set, each effect
+// runs in a transaction of it, as the real Inbox's does.
 type Inbox struct {
 	mu      sync.Mutex
 	applied map[[2]string]bool
 	// Runs counts the effects run, duplicates excluded.
 	Runs int
+	Tx   *Transactions
 }
 
 func (i *Inbox) Within(ctx context.Context, consumer, messageID string, fn func(context.Context) error) (bool, error) {
@@ -23,7 +25,11 @@ func (i *Inbox) Within(ctx context.Context, consumer, messageID string, fn func(
 		return true, nil
 	}
 	i.Runs++
-	if err := fn(ctx); err != nil {
+	run := fn
+	if i.Tx != nil {
+		run = func(ctx context.Context) error { return i.Tx.Within(ctx, fn) }
+	}
+	if err := run(ctx); err != nil {
 		return false, err
 	}
 	if i.applied == nil {

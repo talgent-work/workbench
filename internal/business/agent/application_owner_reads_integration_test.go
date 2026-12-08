@@ -116,7 +116,7 @@ func TestTheApplicationOwnerReadsButNeverDrivesTheApplicationsWork(t *testing.T)
 	_, err = files.ListWorkFiles(stranger.ctx, &agentpublicv1.ListWorkFilesRequest{WorkId: work})
 	denied(err)
 
-	recovery := application.NewRecovery(m.app, &queuedTasks{}, &commandtest.ObjectTasks{}, nil, nil, nil, nil, nil)
+	recovery := application.NewRecovery(m.app, &queuedTasks{}, &commandtest.ObjectTasks{}, nil, nil, nil, nil, nil, m.inbox)
 	payload := &accountintegrationv1.ApplicationRemovedV1{EventId: uuid.NewString(), ApplicationId: supportDesk}
 	fact, err := integrationmessage.New(integrationmessage.KindOf(payload), payload, integrationmessage.WithKey(supportDesk))
 	require.NoError(t, err)

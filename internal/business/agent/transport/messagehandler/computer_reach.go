@@ -21,19 +21,19 @@ import (
 // ComputerPresence applies a Managed Computer's current Presence to the Works
 // on it.
 type ComputerPresence interface {
-	PresenceChanged(ctx context.Context, computerID string) error
+	PresenceChanged(ctx context.Context, messageID, computerID string) error
 }
 
 // ComputerReturns applies a Managed Computer's return of reach: its current
 // Presence, its reconciliation and the Resumes its unreachability refused.
 type ComputerReturns interface {
-	Returned(ctx context.Context, computerID string) error
+	Returned(ctx context.Context, messageID, computerID string) error
 }
 
 // ComputerRemovals loses the execution environment of every Work on a
 // removed Managed Computer.
 type ComputerRemovals interface {
-	ComputerRemoved(ctx context.Context, computerID string) error
+	ComputerRemoved(ctx context.Context, messageID, computerID string) error
 }
 
 // ComputerBecameUnreachableHandler receives Computer Became Unreachable.
@@ -44,11 +44,11 @@ func NewComputerBecameUnreachableHandler(presence ComputerPresence) *ComputerBec
 }
 
 // Handle records the Disconnection of the Works on the Computer.
-func (h *ComputerBecameUnreachableHandler) Handle(ctx context.Context, _ message.Message, lost *computerintegrationv1.ComputerBecameUnreachableV1) error {
+func (h *ComputerBecameUnreachableHandler) Handle(ctx context.Context, msg message.Message, lost *computerintegrationv1.ComputerBecameUnreachableV1) error {
 	if err := namesComputer(lost.GetComputerId()); err != nil {
 		return err
 	}
-	return unusable(h.presence.PresenceChanged(ctx, lost.GetComputerId()))
+	return unusable(h.presence.PresenceChanged(ctx, msg.ID(), lost.GetComputerId()))
 }
 
 // ComputerBecameReachableHandler receives Computer Became Reachable.
@@ -60,11 +60,11 @@ func NewComputerBecameReachableHandler(returns ComputerReturns) *ComputerBecameR
 
 // Handle ends the Disconnection of the Works on the Computer, reconciles it
 // and retries the Resumes they are owed.
-func (h *ComputerBecameReachableHandler) Handle(ctx context.Context, _ message.Message, back *computerintegrationv1.ComputerBecameReachableV1) error {
+func (h *ComputerBecameReachableHandler) Handle(ctx context.Context, msg message.Message, back *computerintegrationv1.ComputerBecameReachableV1) error {
 	if err := namesComputer(back.GetComputerId()); err != nil {
 		return err
 	}
-	return unusable(h.returns.Returned(ctx, back.GetComputerId()))
+	return unusable(h.returns.Returned(ctx, msg.ID(), back.GetComputerId()))
 }
 
 // ComputerRemovedHandler receives Computer Removed.
@@ -75,11 +75,11 @@ func NewComputerRemovedHandler(removals ComputerRemovals) *ComputerRemovedHandle
 }
 
 // Handle loses the execution environments of the Works on the Computer.
-func (h *ComputerRemovedHandler) Handle(ctx context.Context, _ message.Message, removed *computerintegrationv1.ComputerRemovedV1) error {
+func (h *ComputerRemovedHandler) Handle(ctx context.Context, msg message.Message, removed *computerintegrationv1.ComputerRemovedV1) error {
 	if err := namesComputer(removed.GetComputerId()); err != nil {
 		return err
 	}
-	return unusable(h.removals.ComputerRemoved(ctx, removed.GetComputerId()))
+	return unusable(h.removals.ComputerRemoved(ctx, msg.ID(), removed.GetComputerId()))
 }
 
 // namesComputer refuses for good a message that breaks Computer's contract by

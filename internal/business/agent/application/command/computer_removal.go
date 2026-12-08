@@ -13,10 +13,12 @@ import (
 // execution environments are lost (Agent model: Computer removal). It
 // applies what Computer says now, never the fact that woke it, so a fact
 // about a Computer that is not removed changes nothing and a repeated one
-// finds nothing left to change. A Work that cannot be changed now does not
-// hold back the others; its recovery applies the removal later, and the
-// failures are returned.
-func (h *ComputerReachHandler) ComputerRemoved(ctx context.Context, computerID string) error {
+// finds nothing left to change. The Works' changes commit with the message's
+// Inbox record, whose message ID it is given, so a Work that cannot be
+// changed now fails the message whole: the failures are returned and the
+// message is applied again, the Works its recovery changed meanwhile having
+// nothing left to change.
+func (h *ComputerReachHandler) ComputerRemoved(ctx context.Context, messageID, computerID string) error {
 	place, err := h.describe(ctx, computerID, true)
 	if err != nil {
 		return err
@@ -24,23 +26,25 @@ func (h *ComputerReachHandler) ComputerRemoved(ctx context.Context, computerID s
 	if !place.Managed || !place.Removed {
 		return nil
 	}
-	var failures []error
-	after := ""
-	for {
-		ids, err := h.works.ListHeldWorkIDs(ctx, computerID, after, computerWorksPage)
-		if err != nil {
-			return errors.Join(append(failures, err)...)
-		}
-		if len(ids) == 0 {
-			return errors.Join(failures...)
-		}
-		for _, id := range ids {
-			if err := h.loseEnvironment(ctx, id); err != nil {
-				failures = append(failures, fmt.Errorf("work %s: %w", id, err))
+	return ApplyMessage(ctx, h.inbox, ComputerRemovedConsumer, messageID, reachAttempts, func(ctx context.Context) error {
+		var failures []error
+		after := ""
+		for {
+			ids, err := h.works.ListHeldWorkIDs(ctx, computerID, after, computerWorksPage)
+			if err != nil {
+				return errors.Join(append(failures, err)...)
 			}
+			if len(ids) == 0 {
+				return errors.Join(failures...)
+			}
+			for _, id := range ids {
+				if err := h.loseEnvironment(ctx, id); err != nil {
+					failures = append(failures, fmt.Errorf("work %s: %w", id, err))
+				}
+			}
+			after = ids[len(ids)-1]
 		}
-		after = ids[len(ids)-1]
-	}
+	})
 }
 
 // loseEnvironment lets the Work's current execution report its environment
@@ -51,7 +55,7 @@ func (h *ComputerReachHandler) loseEnvironment(ctx context.Context, workID strin
 		return err
 	}
 	var err error
-	for range reachAttempts {
+	for range conflictAttempts(ctx, reachAttempts) {
 		var execution *domain.AgentExecution
 		if execution, err = h.executions.Latest(ctx, workID); errors.Is(err, domain.ErrExecutionNotFound) {
 			return nil

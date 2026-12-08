@@ -14,7 +14,7 @@ import (
 
 // CredentialChanges follows a credential change of a Provider Authorization.
 type CredentialChanges interface {
-	CredentialChanged(ctx context.Context, authorizationID string) error
+	CredentialChanged(ctx context.Context, messageID, authorizationID string) error
 }
 
 // CredentialChangedHandler receives Marketplace's Credential Changed. Every
@@ -32,9 +32,9 @@ func NewCredentialChangedHandler(changes CredentialChanges) *CredentialChangedHa
 // Handle delivers the authorization's current credentials to the Works using
 // it. A message that names no authorization breaks Marketplace's contract and
 // fails for good.
-func (h *CredentialChangedHandler) Handle(ctx context.Context, _ message.Message, changed *marketplaceintegrationv1.CredentialChangedV1) error {
+func (h *CredentialChangedHandler) Handle(ctx context.Context, msg message.Message, changed *marketplaceintegrationv1.CredentialChangedV1) error {
 	if strings.TrimSpace(changed.GetAuthorizationId()) == "" {
 		return fmt.Errorf("%w: agent: Credential Changed names no authorization", message.ErrPermanent)
 	}
-	return h.changes.CredentialChanged(ctx, changed.GetAuthorizationId())
+	return h.changes.CredentialChanged(ctx, msg.ID(), changed.GetAuthorizationId())
 }

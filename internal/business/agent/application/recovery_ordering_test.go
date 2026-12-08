@@ -98,7 +98,7 @@ func abandonedStart(t *testing.T) *recoveryWorld {
 		ApplyExecutionFeedback: command.NewApplyExecutionFeedbackHandler(time.Now, w.works, executions, coordination, w.harness, commandtest.NewTransactions()),
 		CloseWork:              command.NewCloseWorkHandler(w.works, nil, executions, w.harness.InputBuffer, commandtest.NewTransactions()),
 	}}
-	w.recovery = application.NewRecovery(app, nil, &commandtest.ObjectTasks{}, executions, nil, nil, nil, nil)
+	w.recovery = application.NewRecovery(app, nil, &commandtest.ObjectTasks{}, executions, nil, nil, nil, nil, &commandtest.Inbox{})
 	return w
 }
 

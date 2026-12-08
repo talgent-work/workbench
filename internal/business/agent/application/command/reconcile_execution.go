@@ -204,7 +204,8 @@ func (h *ReconcileExecutionHandler) confirmRelease(ctx context.Context, executio
 }
 
 // recordAttempts bounds the reloads of an outcome whose save lost a
-// concurrent change of the execution.
+// concurrent change of the execution; joined to a caller's transaction the
+// conflict goes back to the caller instead (conflictAttempts).
 const recordAttempts = 3
 
 // record applies one step's outcome to the execution as it is now and saves
@@ -219,7 +220,7 @@ func (h *ReconcileExecutionHandler) record(ctx context.Context, executionID stri
 // execution.
 func (h *ReconcileExecutionHandler) recorded(ctx context.Context, executionID string, apply func(*domain.AgentExecution) (bool, error)) (bool, error) {
 	var err error
-	for range recordAttempts {
+	for range conflictAttempts(ctx, recordAttempts) {
 		var execution *domain.AgentExecution
 		if execution, err = h.executions.Get(ctx, executionID); err != nil {
 			return false, err

@@ -52,7 +52,9 @@ type lifecycleModule struct {
 	feedback agentprivatev1connect.ExecutionFeedbackServiceClient
 	recovery *command.RecoverWorkHandler
 	app      *application.Application
-	stop     func()
+	// inbox is the module's Inbox, in which its Message Handlers apply.
+	inbox command.MessageInbox
+	stop  func()
 	// public reaches the module's public APIs as the entry forwards them.
 	public *http.Client
 	url    string
@@ -99,8 +101,8 @@ func (m *lifecycleModule) start() *lifecycleModule {
 		fx.Provide(func() kubernetes.Interface { return m.capacity }),
 		fx.Provide(func() command.DispatcherPort { return m.port }),
 		m.runs.option(),
-		fx.Invoke(func(recovery *command.RecoverWorkHandler, app *application.Application) {
-			m.recovery, m.app = recovery, app
+		fx.Invoke(func(recovery *command.RecoverWorkHandler, app *application.Application, inbox command.MessageInbox) {
+			m.recovery, m.app, m.inbox = recovery, app, inbox
 		}),
 		fx.Options(m.options...),
 		runtimetest.Option(),
