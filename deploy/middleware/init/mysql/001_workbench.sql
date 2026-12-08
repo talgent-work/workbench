@@ -588,11 +588,15 @@ CREATE TABLE IF NOT EXISTS `marketplace_sync_run` (
   UNIQUE KEY `uniq_slot` (`slot`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Latest platform synchronization operation';
 
--- Each context's own records, in its own database: the Outbox records of
--- its must-run handlers and the Inbox records of the messages its handlers
--- applied. Each is <context>_outbox_records or <context>_inbox_records, so
--- contexts sharing a database never read each other's. The statements are the go-jimu contrib xorm stores' own
--- Schema(), unchanged; internal/pkg/records_schema_test.go keeps them equal.
+-- Each context's own records: the Outbox records of its must-run handlers
+-- and the Inbox records of the messages its handlers applied. Each is
+-- <context>_outbox_records or <context>_inbox_records, and a context writes
+-- them only in its own database, so contexts sharing a database never read
+-- each other's. Like every table here, they are created in every database
+-- this schema bootstraps; the migrations of a database that already exists
+-- create only its own contexts' (deploy/middleware/migrations). The
+-- statements are the go-jimu contrib xorm stores' own Schema(), unchanged;
+-- internal/pkg/records_schema_test.go keeps them equal.
 
 CREATE TABLE IF NOT EXISTS `account_outbox_records` (
   id              VARCHAR(64)  NOT NULL,

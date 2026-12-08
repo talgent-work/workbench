@@ -7,10 +7,13 @@ GitHub release page.
 
 ## The release that gives every context its own Outbox and Inbox records
 
-Apply
-[`20261208-context-records.sql`](../deploy/middleware/migrations/20261208-context-records.sql)
-to each of the databases named by `ACCOUNT_MYSQL_DATABASE`, `AGENT_MYSQL_DATABASE` and
-`WORKBENCH_MYSQL_DATABASE`, then deploy `controlplane` of this release; an earlier `controlplane`
+Apply each context's records to its own database:
+[`20261208-context-records-account.sql`](../deploy/middleware/migrations/20261208-context-records-account.sql)
+to the database named by `ACCOUNT_MYSQL_DATABASE`,
+[`20261208-context-records-agent.sql`](../deploy/middleware/migrations/20261208-context-records-agent.sql)
+to `AGENT_MYSQL_DATABASE`, and
+[`20261208-context-records-workbench.sql`](../deploy/middleware/migrations/20261208-context-records-workbench.sql)
+to `WORKBENCH_MYSQL_DATABASE`. Then deploy `controlplane` of this release; an earlier `controlplane`
 keeps running against the new tables. The optional `outbox` and `inbox` sections of
 the controlplane configuration set their policies; every field left out takes its default. The
 Outbox owner defaults to the hostname, the pod name in Kubernetes.

@@ -49,3 +49,35 @@ func TestTheSchemaHoldsEachContextsRecordTablesAsTheirStoresDefineThem(t *testin
 		require.True(t, strings.Contains(string(schema), statement+";"), "001_workbench.sql lacks, unchanged:\n%s", statement)
 	}
 }
+
+// Each context's records are created by the migration of its own database
+// only, exactly as its stores define them: a database holds no other
+// context's record tables.
+func TestEachDatabasesMigrationCreatesOnlyItsContextsRecordTables(t *testing.T) {
+	_, source, _, ok := runtime.Caller(0)
+	require.True(t, ok)
+	engine, err := xorm.NewEngine("mysql", "schema:check@tcp(127.0.0.1:1)/none")
+	require.NoError(t, err)
+	db, err := jimuxorm.New(engine)
+	require.NoError(t, err)
+	outboxOf := func(context string) string {
+		store, err := outboxxorm.New(db, outboxxorm.WithTable(eventbus.OutboxTable(context)))
+		require.NoError(t, err)
+		return store.Schema()
+	}
+	inbox, err := inboxxorm.New(db, inboxxorm.WithTable(messagebus.InboxTable(agent.Context)))
+	require.NoError(t, err)
+
+	for file, statements := range map[string][]string{
+		"20261208-context-records-account.sql":   {outboxOf(account.Context)},
+		"20261208-context-records-agent.sql":     {outboxOf(agent.Context), inbox.Schema()},
+		"20261208-context-records-workbench.sql": {outboxOf(computer.Context), outboxOf(marketplace.Context), outboxOf(storage.Context)},
+	} {
+		migration, err := os.ReadFile(filepath.Join(filepath.Dir(source), "../../deploy/middleware/migrations", file))
+		require.NoError(t, err)
+		for _, statement := range statements {
+			require.Contains(t, string(migration), statement+";", "%s lacks, unchanged:\n%s", file, statement)
+		}
+		require.Equal(t, len(statements), strings.Count(string(migration), "CREATE TABLE"), "%s creates only its database's tables", file)
+	}
+}
