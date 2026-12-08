@@ -6,6 +6,7 @@ import (
 
 	"github.com/go-jimu/components/logging"
 	jimukafka "github.com/go-jimu/contrib/message/kafka"
+	"github.com/twmb/franz-go/pkg/kgo"
 )
 
 // failurePolicy decides each failed message of a consumer. A failure that a
@@ -30,10 +31,32 @@ func failurePolicy(logger *slog.Logger) jimukafka.FailurePolicy {
 				slog.Int64("kafka_offset", record.Offset),
 				slog.String("message_key", string(record.Key)))
 		}
-		if kind := failure.Message.Kind(); kind != "" {
-			attrs = append(attrs, slog.String("message_kind", string(kind)), slog.String("message_id", failure.Message.ID()))
+		kind, id := string(failure.Message.Kind()), failure.Message.ID()
+		if kind == "" && failure.Record != nil {
+			// A record that did not decode carries its kind and ID in its
+			// headers.
+			kind, id = header(failure.Record, headerNames.MessageKind), header(failure.Record, headerNames.MessageID)
 		}
+		attrs = append(attrs, slog.String("message_kind", kind), slog.String("message_id", id))
 		logger.LogAttrs(ctx, slog.LevelError, "messagebus message dropped", append(attrs, logging.Error(failure.Err))...)
 		return jimukafka.FailureActionDrop
 	})
+}
+
+// headerNames are the record headers that carry a message's metadata, the
+// adapter's own names, set on the publisher and every consumer so the
+// failure policy reads the headers they write.
+var headerNames = jimukafka.HeaderNames{
+	MessageID:   "jimu-message-id",
+	MessageKind: "jimu-message-kind",
+	OccurredAt:  "jimu-message-occurred-at",
+}
+
+func header(record *kgo.Record, key string) string {
+	for _, h := range record.Headers {
+		if h.Key == key {
+			return string(h.Value)
+		}
+	}
+	return ""
 }

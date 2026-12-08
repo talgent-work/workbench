@@ -95,7 +95,7 @@ func NewPublisher(option Option, logger *slog.Logger) (message.Publisher, error)
 	if err != nil {
 		return nil, fmt.Errorf("messagebus publisher: %w", err)
 	}
-	return jimukafka.NewPublisher(client, jimukafka.WithPublishRetry(publisherAttempts, retry.BackoffFunc(func(attempt int) time.Duration {
+	return jimukafka.NewPublisher(client, jimukafka.WithHeaderNames(headerNames), jimukafka.WithPublishRetry(publisherAttempts, retry.BackoffFunc(func(attempt int) time.Duration {
 		return time.Duration(max(attempt, 1)) * publisherBackoff
 	}))), nil
 }
@@ -135,6 +135,7 @@ func NewConsumer(option Option, group string, payloads *message.PayloadRegistry,
 		failurePolicy(logger.With(slog.String("consumer_group", group))),
 		jimukafka.WithRetryBackoff(consumerRetryBackoff),
 		jimukafka.WithPayloadResolver(payloads),
+		jimukafka.WithHeaderNames(headerNames),
 		jimukafka.WithHandlerTimeout(handlerTimeout),
 		jimukafka.WithLogger(logger),
 		jimukafka.WithCloseClient(true),
