@@ -3,6 +3,7 @@
 package storage
 
 import (
+	"context"
 	"net/http"
 	"testing"
 
@@ -36,9 +37,10 @@ func TestAFileChangeIsPublishedOnceTheBrokerAcceptsIt(t *testing.T) {
 }
 
 // Storage's files are their own record, so a change that is carried out
-// stands even when its event cannot be recorded; the writer learns of it,
-// and nothing is published for it.
-func TestAChangeWhoseEventIsNotRecordedStandsAndFails(t *testing.T) {
+// stands even when its event cannot be recorded, and a retry could not carry
+// it out again: the writer succeeds, the lost message is logged at Error
+// naming the file, and nothing is published for it.
+func TestAChangeWhoseEventIsNotRecordedStandsAndSucceeds(t *testing.T) {
 	f := newFixture(t)
 	token := f.open(fileSpace(caseInputs))
 	require.Equal(t, http.StatusOK, f.upload(caseInputs, token, "a.md", "a", false).StatusCode)
@@ -46,12 +48,33 @@ func TestAChangeWhoseEventIsNotRecordedStandsAndFails(t *testing.T) {
 
 	f.events.failing.Store(true)
 	_, err := f.app.RenameFile(t.Context(), at(caseInputs, "a.md"), token, "b.md", domain.Actor{UserID: "user-1"})
-	require.Error(t, err)
+	require.NoError(t, err)
 	f.events.failing.Store(false)
 
 	require.Contains(t, f.files(caseInputs), "b.md", "the rename stands")
 	require.Equal(t, 1, f.outboxRecords(), "only the upload is recorded")
 	require.Len(t, f.published.Messages(), 1)
+	require.Contains(t, f.logs.String(), `"level":"ERROR","msg":"storage file change not recorded; its message is lost"`)
+	require.Contains(t, f.logs.String(), `"file":"b.md"`)
+	require.Contains(t, f.logs.String(), `"operation":"renamed"`)
+}
+
+// A writer whose request ends as its change is recorded still has the
+// change recorded: the change stands either way.
+func TestAChangeIsRecordedAfterItsWriterLeft(t *testing.T) {
+	f := newFixture(t)
+	token := f.open(fileSpace(caseInputs))
+	require.Equal(t, http.StatusOK, f.upload(caseInputs, token, "a.md", "a", false).StatusCode)
+	f.published.Await(t, 1)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	f.events.cancelCaller.Store(&cancel)
+	_, err := f.app.RenameFile(ctx, at(caseInputs, "a.md"), token, "b.md", domain.Actor{UserID: "user-1"})
+	f.events.cancelCaller.Store(nil)
+	require.NoError(t, err)
+
+	require.Equal(t, 2, f.outboxRecords(), "the rename is recorded")
+	require.Len(t, f.published.Await(t, 2), 2)
 }
 
 // outboxRecords counts the records in Storage's Outbox table.

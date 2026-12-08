@@ -216,9 +216,7 @@ func (a *Application) Upload(ctx context.Context, token string, content io.Reade
 	if err != nil {
 		return DirectoryFile{}, err
 	}
-	if err := a.fileChanged(ctx, directory.ID, grant.Position.Name, "", domain.WrittenOperation(grant.Replace), writer); err != nil {
-		return DirectoryFile{}, err
-	}
+	a.fileChanged(ctx, directory.ID, grant.Position.Name, "", domain.WrittenOperation(grant.Replace), writer)
 	return a.directoryFile(directory, stored), nil
 }
 
@@ -311,9 +309,7 @@ func (a *Application) RenameFile(ctx context.Context, at Position, token, newNam
 	if err != nil {
 		return DirectoryFile{}, err
 	}
-	if err := a.fileChanged(ctx, from.Directory, to.Name, from.Name, domain.FileRenamed, writer); err != nil {
-		return DirectoryFile{}, err
-	}
+	a.fileChanged(ctx, from.Directory, to.Name, from.Name, domain.FileRenamed, writer)
 	return a.directoryFile(renamed, stored), nil
 }
 
@@ -351,7 +347,8 @@ func (a *Application) deleteFile(ctx context.Context, backend DirectoryBackendPo
 		}
 		// Recorded under the Directory's lock, so its changes are recorded
 		// in the order they were carried out.
-		return a.fileChanged(ctx, position.Directory, position.Name, "", domain.FileDeleted, writer)
+		a.fileChanged(ctx, position.Directory, position.Name, "", domain.FileDeleted, writer)
+		return nil
 	})
 }
 

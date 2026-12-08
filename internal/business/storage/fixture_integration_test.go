@@ -3,6 +3,7 @@
 package storage
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -68,6 +69,27 @@ type fixture struct {
 	// Storage's Outbox, whose dispatch a test can make fail.
 	published *relaytest.Published
 	events    *interruptibleEvents
+	// logs are the application's logs, as JSON lines.
+	logs *lockedBuffer
+}
+
+// lockedBuffer is a buffer the application's goroutines write logs to while
+// a test reads them.
+type lockedBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *lockedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
 }
 
 // fixtureMaxUploadBytes bounds one upload in these tests.
@@ -109,7 +131,8 @@ func newFixtureWith(t *testing.T, configure func(*Config)) *fixture {
 	ports := mechanisms(config, infrastructure.NewDirectoryQueries(db), application.TaskLanes{Renderings: f.queue, Maintenance: f.queue}, application.Ports{Transactor: db.Manager(), Events: f.events}, slog.Default())
 	f.nas = &interruptibleBackend{DirectoryBackendPort: ports.Backends[domain.BackendNAS]}
 	ports.Backends[domain.BackendNAS] = f.nas
-	f.app = assembleWith(config, f.directories, ports, slog.Default())
+	f.logs = &lockedBuffer{}
+	f.app = assembleWith(config, f.directories, ports, slog.New(slog.NewJSONHandler(io.MultiWriter(f.logs, os.Stderr), nil)))
 	storagehttp.Register(mux, f.app, fixtureMaxUploadBytes)
 	content, err := config.contentCallers()
 	require.NoError(t, err)
@@ -380,9 +403,15 @@ func (f *fixture) removals() {
 type interruptibleEvents struct {
 	*outbox.Outbox
 	failing atomic.Bool
+	// cancelCaller, when set, ends the writer's request as its change is
+	// recorded.
+	cancelCaller atomic.Pointer[context.CancelFunc]
 }
 
 func (e *interruptibleEvents) DispatchAll(ctx context.Context, events []event.Event) error {
+	if cancel := e.cancelCaller.Load(); cancel != nil {
+		(*cancel)()
+	}
 	if err := e.Outbox.DispatchAll(ctx, events); err != nil {
 		return err
 	}
