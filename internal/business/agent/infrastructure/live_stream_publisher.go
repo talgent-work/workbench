@@ -5,7 +5,9 @@ import (
 	"errors"
 	"slices"
 
+	"github.com/nats-io/nats.go"
 	streamgatewaypublicv1 "github.com/talgent-work/contracts/gen/go/streamgateway/public/v1"
+	"github.com/talgent-work/workbench/internal/business/agent/application/command"
 	"github.com/talgent-work/workbench/internal/business/agent/application/eventhandler"
 	"github.com/talgent-work/workbench/internal/business/agent/application/query"
 	pkgnats "github.com/talgent-work/workbench/internal/pkg/nats"
@@ -23,7 +25,10 @@ type LiveStreamPublisher struct {
 	workState func(query.WorkView) *streamgatewaypublicv1.WorkStateFrame
 }
 
-var _ eventhandler.LiveStreamPort = (*LiveStreamPublisher)(nil)
+var (
+	_ eventhandler.LiveStreamPort = (*LiveStreamPublisher)(nil)
+	_ command.StreamAccessPort    = (*LiveStreamPublisher)(nil)
+)
 
 func NewLiveStreamPublisher(conn *pkgnats.LazyConn, workState func(query.WorkView) *streamgatewaypublicv1.WorkStateFrame) (*LiveStreamPublisher, error) {
 	if conn == nil || workState == nil {
@@ -37,17 +42,24 @@ func (p *LiveStreamPublisher) PublishWorkState(_ context.Context, state query.Wo
 	return p.publish(pkgnats.WorkSubject(frame.GetAgentWorkId(), pkgnats.WorkStateFrames), frame)
 }
 
-func (p *LiveStreamPublisher) PublishWorkAccessWithdrawal(_ context.Context, withdrawal eventhandler.WorkAccessWithdrawal) error {
+// PublishWorkAccessWithdrawal sends the withdrawal under its ID as the NATS
+// message ID, so a repeat of it is recognizably the same frame.
+func (p *LiveStreamPublisher) PublishWorkAccessWithdrawal(_ context.Context, withdrawal command.WorkAccessWithdrawal) error {
 	frame := &streamgatewaypublicv1.WorkAccessFrame{AgentWorkId: withdrawal.WorkID}
 	if withdrawal.MadePrivate {
 		frame.Change = &streamgatewaypublicv1.WorkAccessFrame_MadePrivate{MadePrivate: &streamgatewaypublicv1.RetainedWorkReaders{ReaderIds: slices.Clone(withdrawal.RetainedReaderIDs)}}
 	} else {
 		frame.Change = &streamgatewaypublicv1.WorkAccessFrame_RevokedReaderId{RevokedReaderId: withdrawal.RevokedReaderID}
 	}
-	return p.publish(pkgnats.WorkSubject(withdrawal.WorkID, pkgnats.WorkAccessFrames), frame)
+	return p.publishAs(withdrawal.ID, pkgnats.WorkSubject(withdrawal.WorkID, pkgnats.WorkAccessFrames), frame)
 }
 
 func (p *LiveStreamPublisher) publish(subject string, frame proto.Message) error {
+	return p.publishAs("", subject, frame)
+}
+
+// publishAs sends frame on subject, under id as its message ID when given.
+func (p *LiveStreamPublisher) publishAs(id, subject string, frame proto.Message) error {
 	nc, err := p.conn.Conn()
 	if err != nil {
 		return err
@@ -56,5 +68,10 @@ func (p *LiveStreamPublisher) publish(subject string, frame proto.Message) error
 	if err != nil {
 		return err
 	}
-	return nc.Publish(subject, payload)
+	msg := nats.NewMsg(subject)
+	msg.Data = payload
+	if id != "" {
+		msg.Header.Set(nats.MsgIdHdr, id)
+	}
+	return nc.PublishMsg(msg)
 }

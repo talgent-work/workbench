@@ -5,6 +5,8 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/talgent-work/workbench/internal/testsupport/eventtest"
 )
 
 func successorOf(now time.Time, secret string) Credential {
@@ -109,7 +111,7 @@ func TestRemovalRevokesEveryCredentialForGood(t *testing.T) {
 	require.ErrorIs(t, computer.RotateCredential("next", successorOf(now, "again"), now), ErrComputerRemoved)
 	_, err = computer.ConfirmCredential("saved", now)
 	require.ErrorIs(t, err, ErrComputerRemoved)
-	require.ErrorIs(t, computer.RegainReach(), ErrComputerRemoved)
+	require.ErrorIs(t, computer.RegainReach(now), ErrComputerRemoved)
 
 	desk, rejection, err := computer.AdmitRun(RunAdmission{DeskID: "d", WorkID: "w", WorkOwnerID: "person", StarterID: "person", Demand: Room{Desks: 1}, Now: now})
 	require.NoError(t, err)
@@ -117,8 +119,8 @@ func TestRemovalRevokesEveryCredentialForGood(t *testing.T) {
 	require.Equal(t, RejectedRemoved, rejection, "a removed Computer rejects every run")
 
 	events := computer.Events.Drain()
-	require.Len(t, events, 1)
-	require.Equal(t, ComputerRemoved{ComputerID: computer.ID, At: now.UTC()}, events[0])
+	require.Equal(t, []Event{ComputerRemoved{ComputerID: computer.ID}}, eventtest.Named(t, events))
+	require.Equal(t, now.UTC(), events[0].(ComputerRemoved).OccurredAt)
 
 	cloud, err := NewCloud("01a19bc3-075a-7c57-b42b-7fdf73b611ed", "Cloud", Room{MilliCPU: 1000, MemoryBytes: 1, Desks: 1}, AdmissionReject)
 	require.NoError(t, err)

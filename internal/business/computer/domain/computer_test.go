@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/talgent-work/workbench/internal/business/computer/domain"
+	"github.com/talgent-work/workbench/internal/testsupport/eventtest"
 )
 
 var now = time.Date(2026, 11, 2, 9, 0, 0, 0, time.UTC)
@@ -85,7 +86,7 @@ func TestCloudSeatsNothingBeyondALoweredQuota(t *testing.T) {
 	require.Equal(t, domain.RejectedFull, rejection, "the old Capacity still has room, the quota has none")
 	require.Equal(t, domain.Room{MilliCPU: 1800, MemoryBytes: 3 << 30, Desks: 3}, computer.Capacity, "Capacity never drops below occupied room")
 
-	first.Leave()
+	first.Leave(now)
 	require.NoError(t, computer.FreeDesk(lastVacated(t, first)))
 	lowered.DeskID = uuid.NewString()
 	_, rejection, err = computer.AdmitRun(lowered)
@@ -93,7 +94,7 @@ func TestCloudSeatsNothingBeyondALoweredQuota(t *testing.T) {
 	require.Equal(t, domain.RejectedFull, rejection)
 	require.Equal(t, oneRun, computer.Capacity, "the lower Capacity is taken once the room fits")
 
-	second.Leave()
+	second.Leave(now)
 	require.NoError(t, computer.FreeDesk(lastVacated(t, second)))
 	lowered.DeskID = uuid.NewString()
 	desk, rejection, err = computer.AdmitRun(lowered)
@@ -114,16 +115,16 @@ func TestFullQueueingComputerSeatsTheHeadWhenADeskLeaves(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, computer.WaitingLine, 2)
 
-	seated.Leave()
+	seated.Leave(now)
 	require.NoError(t, computer.FreeDesk(lastVacated(t, seated)))
 	require.Equal(t, []domain.WaitingDesk{{DeskID: second.ID, Demand: oneRun}}, computer.WaitingLine)
 	require.Equal(t, oneRun, computer.Occupied)
 	assigned := computer.Events.Drain()
-	require.Len(t, assigned, 1)
-	require.Equal(t, domain.DeskAssigned{ComputerID: computer.ID, DeskID: first.ID}, assigned[0])
+	require.Equal(t, []domain.Event{domain.DeskAssigned{ComputerID: computer.ID, DeskID: first.ID}}, eventtest.Named(t, assigned))
+	require.Equal(t, now.UTC(), assigned[0].(domain.DeskAssigned).OccurredAt, "room is assigned when the Desk that freed it left")
 
 	// A withdrawn waiting Desk gives up its place without freeing room.
-	second.Leave()
+	second.Leave(now)
 	require.NoError(t, computer.FreeDesk(lastVacated(t, second)))
 	require.Empty(t, computer.WaitingLine)
 	require.Equal(t, oneRun, computer.Occupied)
@@ -133,8 +134,8 @@ func TestDeskLeavesOnce(t *testing.T) {
 	computer := cloud(t, domain.Room{MilliCPU: 1200, MemoryBytes: 2 << 30, Desks: 2}, domain.AdmissionReject)
 	desk, _, err := computer.AdmitRun(cloudRun(computer, oneRun))
 	require.NoError(t, err)
-	desk.Leave()
-	desk.Leave()
+	desk.Leave(now)
+	desk.Leave(now)
 	vacated := 0
 	for _, event := range desk.Events.Drain() {
 		if _, ok := event.(domain.DeskVacated); ok {
@@ -149,8 +150,8 @@ func TestCapacityNeverDropsBelowOccupied(t *testing.T) {
 	computer := cloud(t, domain.Room{MilliCPU: 1200, MemoryBytes: 2 << 30, Desks: 2}, domain.AdmissionReject)
 	_, _, err := computer.AdmitRun(cloudRun(computer, oneRun))
 	require.NoError(t, err)
-	require.ErrorIs(t, computer.SetRoomRules(domain.Room{MilliCPU: 100, MemoryBytes: 2 << 30, Desks: 2}, domain.AdmissionReject), domain.ErrCapacityBelowOccupied)
-	require.NoError(t, computer.SetRoomRules(domain.Room{MilliCPU: 600, MemoryBytes: 1 << 30, Desks: 1}, domain.AdmissionQueue))
+	require.ErrorIs(t, computer.SetRoomRules(domain.Room{MilliCPU: 100, MemoryBytes: 2 << 30, Desks: 2}, domain.AdmissionReject, now), domain.ErrCapacityBelowOccupied)
+	require.NoError(t, computer.SetRoomRules(domain.Room{MilliCPU: 600, MemoryBytes: 1 << 30, Desks: 1}, domain.AdmissionQueue, now))
 }
 
 func TestManagedComputerServesOnlyItsOwnerAndRefusesWhenAway(t *testing.T) {
@@ -189,4 +190,24 @@ func TestComputerRefusesToFreeRoomItDoesNotHold(t *testing.T) {
 	err := computer.FreeDesk(domain.DeskVacated{DeskID: "desk", ComputerID: computer.ID, Demand: oneRun, Seated: true})
 	require.ErrorIs(t, err, domain.ErrInvalidComputer)
 	require.Equal(t, domain.Room{}, computer.Occupied)
+}
+
+// A waiting Desk that takes its assigned room records DeskSeated, when it was
+// seated; taking its seat again records nothing.
+func TestAWaitingDeskTakingItsSeatRecordsDeskSeated(t *testing.T) {
+	computer := cloud(t, domain.Room{MilliCPU: 600, MemoryBytes: 1 << 30, Desks: 1}, domain.AdmissionQueue)
+	_, _, err := computer.AdmitRun(cloudRun(computer, oneRun))
+	require.NoError(t, err)
+	waiting, _, err := computer.AdmitRun(cloudRun(computer, oneRun))
+	require.NoError(t, err)
+	require.Equal(t, domain.DeskStateWaiting, waiting.State)
+	waiting.Events.Drain()
+
+	seatedAt := now.Add(time.Minute)
+	require.NoError(t, waiting.TakeSeat(seatedAt))
+	require.NoError(t, waiting.TakeSeat(seatedAt.Add(time.Minute)))
+	events := waiting.Events.Drain()
+	require.Equal(t, []domain.Event{domain.DeskSeated{DeskID: waiting.ID, ComputerID: computer.ID, WorkID: waiting.WorkID}}, eventtest.Named(t, events))
+	require.Equal(t, seatedAt, events[0].(domain.DeskSeated).OccurredAt)
+	require.Equal(t, seatedAt, waiting.Since)
 }

@@ -99,9 +99,9 @@ var feedbackKinds = map[agentprivatev1.FeedbackKind]command.ExecutionFeedbackKin
 
 // inputOutcomes are the outcomes a caller's input settles with; a reply's
 // closed interaction is no input's outcome.
-var inputOutcomes = map[agentprivatev1.InputOutcome]command.InputOutcome{
-	agentprivatev1.InputOutcome_INPUT_OUTCOME_COMPLETED: command.InputCompleted,
-	agentprivatev1.InputOutcome_INPUT_OUTCOME_ABANDONED: command.InputAbandoned,
+var inputOutcomes = map[agentprivatev1.InputOutcome]domain.InputOutcome{
+	agentprivatev1.InputOutcome_INPUT_OUTCOME_COMPLETED: domain.InputCompleted,
+	agentprivatev1.InputOutcome_INPUT_OUTCOME_ABANDONED: domain.InputAbandoned,
 }
 
 func mapFeedbackError(err error) error {

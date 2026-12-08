@@ -16,7 +16,8 @@ import (
 	"time"
 
 	"connectrpc.com/connect/v2"
-	integrationmessage "github.com/go-jimu/components/message"
+	"github.com/go-jimu/components/event"
+	"github.com/go-jimu/components/transaction"
 	jimuxorm "github.com/go-jimu/contrib/transaction/xorm"
 	"go.uber.org/fx"
 
@@ -25,6 +26,7 @@ import (
 	"github.com/talgent-work/workbench/internal/business/account/application"
 	"github.com/talgent-work/workbench/internal/business/account/domain"
 	"github.com/talgent-work/workbench/internal/business/account/infrastructure"
+	"github.com/talgent-work/workbench/internal/business/account/infrastructure/publication"
 	accountconnect "github.com/talgent-work/workbench/internal/business/account/transport/connectrpc"
 	accounthttp "github.com/talgent-work/workbench/internal/business/account/transport/http"
 	"github.com/talgent-work/workbench/internal/pkg/authn"
@@ -229,19 +231,13 @@ type applicationDependencies struct {
 	SessionSealKey sessionSealKey
 	Keys           *infrastructure.SigningKeys
 	GitHub         *infrastructure.GitHubIdentity
-	// Bus publishes Application Removed; without it Agent never learns of a
-	// removal, and the removed Application's Works stop at their idle
-	// timeout.
-	Bus    integrationmessage.Publisher `optional:"true"`
-	Logger *slog.Logger
+	Transactor     transaction.Transactor
+	Events         event.Dispatcher
+	Logger         *slog.Logger
 }
 
 func newApplication(deps applicationDependencies) (*application.Application, error) {
 	db, p, keys, github := deps.DB, deps.Policy, deps.Keys, deps.GitHub
-	var publisher application.AccountPublisherPort
-	if deps.Bus != nil {
-		publisher = infrastructure.NewAccountPublisher(deps.Bus)
-	}
 	sessions, err := infrastructure.NewLoginSessionRepository(db, deps.SessionSealKey)
 	if err != nil {
 		return nil, err
@@ -261,7 +257,8 @@ func newApplication(deps applicationDependencies) (*application.Application, err
 		SecretUses:               infrastructure.NewClientSecretUses(db),
 		ApplicationTokenLifetime: p.applicationToken,
 		SecretOverlap:            p.secretOverlap,
-		Publisher:                publisher,
+		Transactor:               deps.Transactor,
+		Events:                   deps.Events,
 		Logger:                   deps.Logger,
 	}), nil
 }
@@ -303,6 +300,8 @@ func register(r registration) {
 var Module = fx.Module("domain.account",
 	database.Bind(Database),
 	eventbus.Outbox(Context),
+	// Every message Account publishes leaves through its Outbox.
+	fx.Invoke(publication.Bind),
 	idempotency.Guard(Context),
 	fx.Provide(newRuntime, fx.Private),
 	fx.Provide(infrastructure.NewSigningKeys, fx.Private),

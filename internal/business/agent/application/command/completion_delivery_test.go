@@ -99,7 +99,7 @@ func TestCloseDropsTheBufferedInputOfAFailedWork(t *testing.T) {
 	require.Empty(t, buffer.Inputs, "the buffered input is dropped")
 	require.Len(t, settlements.Reported, 1)
 	require.Equal(t, input.ID, settlements.Reported[0].InputID)
-	require.Equal(t, command.InputDropped, settlements.Reported[0].Outcome)
+	require.Equal(t, domain.InputDropped, settlements.Reported[0].Outcome)
 }
 
 // Input is accepted once Dispatcher has buffered it: a failed hand-off changes

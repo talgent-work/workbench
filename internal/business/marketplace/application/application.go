@@ -4,6 +4,9 @@ import (
 	"errors"
 	"log/slog"
 
+	domainevent "github.com/go-jimu/components/event"
+	"github.com/go-jimu/components/transaction"
+
 	"github.com/talgent-work/workbench/internal/business/marketplace/application/query"
 	"github.com/talgent-work/workbench/internal/business/marketplace/domain"
 )
@@ -28,6 +31,8 @@ type Application struct {
 	installedQueries    query.InstalledConnectorQueryRepository
 	publishers          PublisherDirectory
 	platformNames       []string
+	transactions        transaction.Transactor
+	events              domainevent.Dispatcher
 	logger              *slog.Logger
 }
 
@@ -43,7 +48,13 @@ type ConnectorDependencies struct {
 	// PlatformNames are the deployment's Platform Connector names, which no
 	// owner adds (Reserved platform names).
 	PlatformNames []string
-	Logger        *slog.Logger
+	// Transactor runs a Connector's deletion and the dispatch of its events
+	// in one transaction of Marketplace's database.
+	Transactor transaction.Transactor
+	// Events is Marketplace's Outbox, which records the events a Connector
+	// change dispatches in its transaction.
+	Events domainevent.Dispatcher
+	Logger *slog.Logger
 }
 
 func NewApplication(installations domain.InstalledPluginRepository, queries query.InstalledPluginQueryRepository, catalog PluginCatalogQueryRepository, authorizations query.ProviderAuthorizationQueryRepository, connections *PersonalConnections, connectors ConnectorDependencies) *Application {
@@ -53,5 +64,5 @@ func NewApplication(installations domain.InstalledPluginRepository, queries quer
 	}
 	return &Application{PersonalConnections: connections, installations: installations, queries: queries, catalog: catalog, authorizations: authorizations,
 		connectors: connectors.Catalog, installedConnectors: connectors.Installed, connectorQueries: connectors.CatalogQueries, installedQueries: connectors.InstalledQueries,
-		publishers: connectors.Publishers, platformNames: connectors.PlatformNames, logger: logger}
+		publishers: connectors.Publishers, platformNames: connectors.PlatformNames, transactions: connectors.Transactor, events: connectors.Events, logger: logger}
 }

@@ -4,6 +4,8 @@ import (
 	"time"
 
 	domainevent "github.com/go-jimu/components/event"
+
+	"github.com/talgent-work/workbench/internal/pkg/occurrence"
 )
 
 type EventKind = domainevent.Kind
@@ -12,9 +14,14 @@ type EventCollection = domainevent.Collection
 
 func NewEventCollection() EventCollection { return domainevent.NewCollection() }
 
+// Occurrence names an event: its EventID, a UUIDv7 given when the Aggregate
+// records it, and its OccurredAt. A publication reads both from the event.
+type Occurrence = occurrence.Occurrence
+
 const (
 	EventKindDeskAssigned EventKind = "computer.desk.assigned"
 	EventKindDeskOccupied EventKind = "computer.desk.occupied"
+	EventKindDeskSeated   EventKind = "computer.desk.seated"
 	EventKindDeskVacated  EventKind = "computer.desk.vacated"
 
 	EventKindComputerBecameUnreachable EventKind = "computer.became_unreachable"
@@ -24,20 +31,22 @@ const (
 
 // ComputerRemoved records that its owner removed a Managed Computer: its
 // credential is revoked for good, every Desk on it leaves, and the
-// execution environment of every Work on it is lost.
+// execution environment of every Work on it is lost. It occurred when it
+// was removed.
 type ComputerRemoved struct {
-	ComputerID string
-	At         time.Time
+	Occurrence
+	ComputerID string `json:"computer_id"`
 }
 
 func (ComputerRemoved) Kind() EventKind { return EventKindComputerRemoved }
 func (e ComputerRemoved) Key() string   { return e.ComputerID }
 
 // ComputerBecameUnreachable records that the platform lost reach of a
-// Managed Computer.
+// Managed Computer: since when, and when that loss was recorded.
 type ComputerBecameUnreachable struct {
-	ComputerID string
-	Since      time.Time
+	Occurrence
+	ComputerID string    `json:"computer_id"`
+	Since      time.Time `json:"since"`
 }
 
 func (ComputerBecameUnreachable) Kind() EventKind { return EventKindComputerBecameUnreachable }
@@ -46,7 +55,8 @@ func (e ComputerBecameUnreachable) Key() string   { return e.ComputerID }
 // ComputerBecameReachable records that the platform reaches a Managed
 // Computer again.
 type ComputerBecameReachable struct {
-	ComputerID string
+	Occurrence
+	ComputerID string `json:"computer_id"`
 }
 
 func (ComputerBecameReachable) Kind() EventKind { return EventKindComputerBecameReachable }
@@ -55,32 +65,49 @@ func (e ComputerBecameReachable) Key() string   { return e.ComputerID }
 // DeskAssigned records that a Computer assigned room to the head of its
 // Waiting Line; that Desk seats the run it was waiting for.
 type DeskAssigned struct {
-	ComputerID string
-	DeskID     string
+	Occurrence
+	ComputerID string `json:"computer_id"`
+	DeskID     string `json:"desk_id"`
 }
 
 func (DeskAssigned) Kind() EventKind { return EventKindDeskAssigned }
 func (e DeskAssigned) Key() string   { return e.DeskID }
 
-// DeskOccupied records that a Desk holds room and its run may proceed.
+// DeskOccupied records that a Desk opened holding room, so its run may
+// proceed at once.
 type DeskOccupied struct {
-	DeskID string
-	WorkID string
+	Occurrence
+	DeskID string `json:"desk_id"`
+	WorkID string `json:"work_id"`
 }
 
 func (DeskOccupied) Kind() EventKind { return EventKindDeskOccupied }
 func (e DeskOccupied) Key() string   { return e.DeskID }
 
+// DeskSeated records that a waiting Desk took the room its Computer assigned
+// to it, so the run it waited for may start; it occurred when it was seated.
+// Computer publishes it as Desk Assigned.
+type DeskSeated struct {
+	Occurrence
+	DeskID     string `json:"desk_id"`
+	ComputerID string `json:"computer_id"`
+	WorkID     string `json:"work_id"`
+}
+
+func (DeskSeated) Kind() EventKind { return EventKindDeskSeated }
+func (e DeskSeated) Key() string   { return e.DeskID }
+
 // DeskVacated records that a Desk left; its Computer frees its room or its
 // place in line.
 type DeskVacated struct {
-	DeskID     string
-	ComputerID string
-	WorkID     string
-	Demand     Room
+	Occurrence
+	DeskID     string `json:"desk_id"`
+	ComputerID string `json:"computer_id"`
+	WorkID     string `json:"work_id"`
+	Demand     Room   `json:"demand"`
 	// Seated reports that the Desk held room when it left, rather than
 	// waiting in line.
-	Seated bool
+	Seated bool `json:"seated"`
 }
 
 func (DeskVacated) Kind() EventKind { return EventKindDeskVacated }

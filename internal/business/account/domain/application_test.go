@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/talgent-work/workbench/internal/testsupport/eventtest"
 )
 
 const applicationLifetime = 15 * time.Minute
@@ -259,7 +261,9 @@ func TestRemoveEndsEverySecretAndIssuesNothingAgain(t *testing.T) {
 
 	require.NoError(t, application.Remove(application.ApplicationOwner, now.Add(time.Minute)))
 
-	require.Equal(t, []Event{ApplicationRemovedEvent{ApplicationID: application.ID, OccurredAt: now.Add(time.Minute)}}, application.Events.Drain())
+	drained := application.Events.Drain()
+	require.Equal(t, []Event{ApplicationRemovedEvent{ApplicationID: application.ID}}, eventtest.Named(t, drained))
+	require.Equal(t, now.Add(time.Minute).UTC(), drained[0].(ApplicationRemovedEvent).OccurredAt)
 	require.Equal(t, ApplicationRemoved, application.State)
 	require.NoError(t, application.Validate(), "a removed Application holds no valid secret")
 	require.Empty(t, application.ValidSecrets(now.Add(time.Minute)))

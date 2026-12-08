@@ -205,5 +205,5 @@ func TestRenamesAndDeletionsLeaveNoLinkReachingTheWrongFile(t *testing.T) {
 	require.Empty(t, f.files(caseInputs)["b.md"].ShareLinks)
 
 	// Two uploads, the rename, the deletion and the last upload published.
-	require.Eventually(t, func() bool { return len(f.published.all()) == 5 }, 5*time.Second, 10*time.Millisecond)
+	require.Eventually(t, func() bool { return len(f.published.Messages()) == 5 }, 5*time.Second, 10*time.Millisecond)
 }

@@ -8,10 +8,13 @@ import (
 	"time"
 
 	"connectrpc.com/connect/v2"
+	"github.com/go-jimu/components/message"
 	"github.com/stretchr/testify/require"
 
+	accountintegrationv1 "github.com/talgent-work/contracts/gen/go/account/integration/v1"
 	accountpublicv1 "github.com/talgent-work/contracts/gen/go/account/public/v1"
-	"github.com/talgent-work/workbench/internal/business/account/domain"
+	"github.com/talgent-work/workbench/internal/business/account"
+	"github.com/talgent-work/workbench/internal/pkg/eventbus"
 )
 
 func TestRemovalRevokesEverySecretAtOnceAndPublishesIt(t *testing.T) {
@@ -57,7 +60,22 @@ func TestRemovalRevokesEverySecretAtOnceAndPublishesIt(t *testing.T) {
 	_, err = service.RotateClientSecret(as("user", owner), &accountpublicv1.RotateClientSecretRequest{ApplicationId: id})
 	require.Equal(t, connect.CodeNotFound, connect.CodeOf(err), "a removed Application is read, never managed")
 
-	require.Equal(t, []domain.ApplicationRemovedEvent{{ApplicationID: domain.ApplicationID(id), OccurredAt: h.clock.Now()}}, h.removals.published())
+	removed := removalsOf(t, h.published.Await(t, 1))
+	require.Len(t, removed, 1)
+	require.Equal(t, id, removed[0].GetApplicationId())
+	require.Equal(t, h.clock.Now(), removed[0].GetOccurredAt().AsTime())
+}
+
+// removalsOf returns the Application Removed payloads of messages.
+func removalsOf(t *testing.T, messages []message.Message) []*accountintegrationv1.ApplicationRemovedV1 {
+	t.Helper()
+	var removed []*accountintegrationv1.ApplicationRemovedV1
+	for _, msg := range messages {
+		payload, ok := msg.Payload().(*accountintegrationv1.ApplicationRemovedV1)
+		require.True(t, ok, "Account publishes only Application Removed")
+		removed = append(removed, payload)
+	}
+	return removed
 }
 
 func TestRemovalIsFinalAndTheOwnersAlone(t *testing.T) {
@@ -72,7 +90,7 @@ func TestRemovalIsFinalAndTheOwnersAlone(t *testing.T) {
 	require.Equal(t, connect.CodeNotFound, connect.CodeOf(err), "another person learns nothing about it")
 	status, _ := h.grant(id, registered.GetClientSecret())
 	require.Equal(t, http.StatusOK, status)
-	require.Empty(t, h.removals.published())
+	require.Empty(t, h.published.Messages())
 
 	_, err = service.RemoveApplication(as("application", id), &accountpublicv1.RemoveApplicationRequest{ApplicationId: id})
 	require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err), "an Application never removes itself")
@@ -81,12 +99,16 @@ func TestRemovalIsFinalAndTheOwnersAlone(t *testing.T) {
 	require.NoError(t, err)
 	_, err = service.RemoveApplication(as("user", owner), &accountpublicv1.RemoveApplicationRequest{ApplicationId: id})
 	require.Equal(t, connect.CodeNotFound, connect.CodeOf(err), "a removed Application never returns")
-	require.Len(t, h.removals.published(), 1)
+	require.Len(t, h.published.Await(t, 1), 1)
+	require.Equal(t, 1, h.outboxRecords(), "the refused repeat records nothing")
 }
 
-func TestRemovalStandsWhenItsPublicationFails(t *testing.T) {
+// The removal and the record of Application Removed commit together; the
+// Relay publishes it until the broker accepts it, so a broker that is down
+// delays the fact and never loses it.
+func TestRemovalIsPublishedOnceTheBrokerAcceptsIt(t *testing.T) {
 	h := newHarness(t)
-	h.removals.fail = true
+	h.published.Fail(true)
 	service := h.applicationService()
 	owner := newPerson()
 	registered, err := service.RegisterApplication(as("user", owner), &accountpublicv1.RegisterApplicationRequest{Name: "Support Desk"})
@@ -94,8 +116,45 @@ func TestRemovalStandsWhenItsPublicationFails(t *testing.T) {
 	id := registered.GetApplication().GetId()
 
 	_, err = service.RemoveApplication(as("user", owner), &accountpublicv1.RemoveApplicationRequest{ApplicationId: id})
-	require.NoError(t, err, "the removal is committed; the fact is best effort")
+	require.NoError(t, err, "the removal does not wait for the broker")
 	status, _ := h.grant(id, registered.GetClientSecret())
 	require.Equal(t, http.StatusUnauthorized, status)
-	require.Len(t, h.removals.published(), 1)
+	require.Equal(t, 1, h.outboxRecords(), "the fact is recorded with the removal")
+	h.published.Never(t)
+
+	h.published.Fail(false)
+	removed := removalsOf(t, h.published.Await(t, 1))
+	require.Equal(t, id, removed[0].GetApplicationId())
+}
+
+// A removal whose events cannot be recorded rolls back: the Application
+// stays, its secrets still match, and nothing is published.
+func TestRemovalRollsBackWhenItsEventsAreNotRecorded(t *testing.T) {
+	h := newHarness(t)
+	service := h.applicationService()
+	owner := newPerson()
+	registered, err := service.RegisterApplication(as("user", owner), &accountpublicv1.RegisterApplicationRequest{Name: "Support Desk"})
+	require.NoError(t, err)
+	id := registered.GetApplication().GetId()
+
+	h.events.failing.Store(true)
+	_, err = service.RemoveApplication(as("user", owner), &accountpublicv1.RemoveApplicationRequest{ApplicationId: id})
+	require.Error(t, err)
+	h.events.failing.Store(false)
+
+	status, _ := h.grant(id, registered.GetClientSecret())
+	require.Equal(t, http.StatusOK, status, "the removal rolled back")
+	read, err := service.GetApplication(as("user", owner), &accountpublicv1.GetApplicationRequest{ApplicationId: id})
+	require.NoError(t, err)
+	require.False(t, read.GetApplication().GetRemoved())
+	require.Zero(t, h.outboxRecords(), "the record rolled back with it")
+	h.published.Never(t)
+}
+
+// outboxRecords counts the records in Account's Outbox table.
+func (h *harness) outboxRecords() int {
+	h.t.Helper()
+	count, err := h.engine.Table(eventbus.OutboxTable(account.Context)).Count()
+	require.NoError(h.t, err)
+	return int(count)
 }

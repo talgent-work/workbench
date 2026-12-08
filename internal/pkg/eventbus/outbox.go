@@ -8,7 +8,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/go-jimu/components/event/inmem"
+	"github.com/go-jimu/components/event"
 	"github.com/go-jimu/components/event/outbox"
 	"github.com/go-jimu/components/lifecycle"
 	jimulogging "github.com/go-jimu/components/logging"
@@ -110,36 +110,24 @@ type outboxIn struct {
 	fx.In
 	Option OutboxOption `optional:"true"`
 	DB     *jimuxorm.DB
-	// BestEffort is the context's in-memory dispatcher, when it has one: the
-	// Outbox hands it every event of each committed transaction.
-	BestEffort *inmem.Dispatcher `optional:"true"`
-	Logger     *slog.Logger
+	Logger *slog.Logger
 }
 
 // Outbox provides, inside the module of the bounded context named name,
-// that context's Outbox on the one database the module binds, and runs its
-// Relay in pkg.Lifecycle. The context's use cases dispatch to it inside
-// their transaction, and it hands every committed event to the context's
-// best-effort dispatcher when the module provides one. The context binds its
-// must-run handlers, such as its publications, to the *outbox.Outbox, which
-// stays private to the module.
+// that context's Outbox on the one database the module binds, as the
+// module's event.Dispatcher, and runs its Relay in pkg.Lifecycle. A use case
+// saves its Aggregates and dispatches their drained events in one Within of
+// that database, and returns the dispatch error, so a change and the records
+// of its events commit or roll back together. The context binds every
+// handler of its events, its publications included, to the *outbox.Outbox;
+// both stay private to the module.
 func Outbox(name string) fx.Option {
 	component := name + ".outbox"
 	return fx.Options(
 		fx.Provide(fx.Private, func(in outboxIn) (*outbox.Outbox, error) {
-			if err := in.Option.Validate(); err != nil {
-				return nil, err
-			}
-			store, err := outboxxorm.New(in.DB, outboxxorm.WithTable(OutboxTable(name)))
-			if err != nil {
-				return nil, err
-			}
-			options := append(in.Option.options(), outbox.WithLogger(in.Logger.With(slog.String("component", component))))
-			if in.BestEffort != nil {
-				options = append(options, outbox.WithBestEffort(in.BestEffort))
-			}
-			return outbox.New(store, outbox.NewRegistry(), options...)
+			return NewOutbox(name, in.Option, in.DB, in.Logger)
 		}),
+		fx.Provide(fx.Private, func(ob *outbox.Outbox) event.Dispatcher { return ob }),
 		fx.Provide(fx.Annotate(func(ob *outbox.Outbox, logger *slog.Logger) runtimes.Runtime {
 			logger = logger.With(slog.String("component", component))
 			// Run's ctx carries values only: Shutdown stops the Relay.
@@ -148,6 +136,20 @@ func Outbox(name string) fx.Option {
 			}))
 		}, fx.ResultTags(runtimes.Tag))),
 	)
+}
+
+// NewOutbox builds the Outbox of the bounded context named name on its
+// database, as Outbox provides it.
+func NewOutbox(name string, option OutboxOption, db *jimuxorm.DB, logger *slog.Logger) (*outbox.Outbox, error) {
+	if err := option.Validate(); err != nil {
+		return nil, err
+	}
+	store, err := outboxxorm.New(db, outboxxorm.WithTable(OutboxTable(name)))
+	if err != nil {
+		return nil, err
+	}
+	options := append(option.options(), outbox.WithLogger(logger.With(slog.String("component", name+".outbox"))))
+	return outbox.New(store, outbox.NewRegistry(), options...)
 }
 
 func orDefault(value, fallback time.Duration) time.Duration {

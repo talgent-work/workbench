@@ -26,124 +26,146 @@ const (
 // WorkStartAdmitted records an admitted start: its Desk on the Work's
 // Computer, seated or waiting in its line. Its AgentExecution begins.
 type WorkStartAdmitted struct {
-	WorkID          string
-	StartAdmittedAt time.Time
-	DeskID          string
-	Waiting         bool
+	Occurrence
+	WorkID          string    `json:"work_id"`
+	StartAdmittedAt time.Time `json:"start_admitted_at"`
+	DeskID          string    `json:"desk_id"`
+	Waiting         bool      `json:"waiting"`
 }
 
-func (WorkStartAdmitted) Kind() EventKind { return EventKindWorkStartAdmitted }
-func (e WorkStartAdmitted) Key() string   { return e.WorkID }
+func (WorkStartAdmitted) Kind() EventKind            { return EventKindWorkStartAdmitted }
+func (e WorkStartAdmitted) Key() string              { return e.WorkID }
+func (e WorkStartAdmitted) named(o Occurrence) Event { e.Occurrence = o; return e }
 
 // WorkStopRequested records that the Work asks its Harness process to exit
 // under its stop identity, with a Waiting Turn cancelled first when asked.
 type WorkStopRequested struct {
-	WorkID            string
-	StartAdmittedAt   time.Time
-	StopRequestID     string
-	CancelWaitingTurn bool
+	Occurrence
+	WorkID            string    `json:"work_id"`
+	StartAdmittedAt   time.Time `json:"start_admitted_at"`
+	StopRequestID     string    `json:"stop_request_id"`
+	CancelWaitingTurn bool      `json:"cancel_waiting_turn"`
 }
 
-func (WorkStopRequested) Kind() EventKind { return EventKindWorkStopRequested }
-func (e WorkStopRequested) Key() string   { return e.WorkID }
+func (WorkStopRequested) Kind() EventKind            { return EventKindWorkStopRequested }
+func (e WorkStopRequested) Key() string              { return e.WorkID }
+func (e WorkStopRequested) named(o Occurrence) Event { e.Occurrence = o; return e }
 
 // WorkComputeReleaseRequested records that the Work's execution ended by
 // Cause, so its AgentExecution retires and releases what it owns.
 type WorkComputeReleaseRequested struct {
-	WorkID          string
-	StartAdmittedAt time.Time
-	Cause           RetirementCause
+	Occurrence
+	WorkID          string          `json:"work_id"`
+	StartAdmittedAt time.Time       `json:"start_admitted_at"`
+	Cause           RetirementCause `json:"cause"`
 }
 
-func (WorkComputeReleaseRequested) Kind() EventKind { return EventKindWorkComputeReleaseRequested }
-func (e WorkComputeReleaseRequested) Key() string   { return e.WorkID }
+func (WorkComputeReleaseRequested) Kind() EventKind            { return EventKindWorkComputeReleaseRequested }
+func (e WorkComputeReleaseRequested) Key() string              { return e.WorkID }
+func (e WorkComputeReleaseRequested) named(o Occurrence) Event { e.Occurrence = o; return e }
 
 // ExecutionReady reports that the run became ready before its Startup
 // Deadline.
 type ExecutionReady struct {
-	WorkID          string
-	StartAdmittedAt time.Time
+	Occurrence
+	WorkID          string    `json:"work_id"`
+	StartAdmittedAt time.Time `json:"start_admitted_at"`
 }
 
-func (ExecutionReady) Kind() EventKind { return EventKindExecutionReady }
-func (e ExecutionReady) Key() string   { return e.WorkID }
+func (ExecutionReady) Kind() EventKind            { return EventKindExecutionReady }
+func (e ExecutionReady) Key() string              { return e.WorkID }
+func (e ExecutionReady) named(o Occurrence) Event { e.Occurrence = o; return e }
 
 // ExecutionStartFailed reports that the start missed its Startup Deadline;
 // Reason names the earliest incomplete Required Startup Step.
 type ExecutionStartFailed struct {
-	WorkID          string
-	StartAdmittedAt time.Time
-	Reason          string
+	Occurrence
+	WorkID          string    `json:"work_id"`
+	StartAdmittedAt time.Time `json:"start_admitted_at"`
+	Reason          string    `json:"reason"`
 }
 
-func (ExecutionStartFailed) Kind() EventKind { return EventKindExecutionStartFailed }
-func (e ExecutionStartFailed) Key() string   { return e.WorkID }
+func (ExecutionStartFailed) Kind() EventKind            { return EventKindExecutionStartFailed }
+func (e ExecutionStartFailed) Key() string              { return e.WorkID }
+func (e ExecutionStartFailed) named(o Occurrence) Event { e.Occurrence = o; return e }
 
 // ExecutionStartRejected reports that the environment's creation was
 // definitely refused or failed while nothing was bound; Reason names the
 // cause when it is known.
 type ExecutionStartRejected struct {
-	WorkID          string
-	StartAdmittedAt time.Time
-	Reason          string
+	Occurrence
+	WorkID          string    `json:"work_id"`
+	StartAdmittedAt time.Time `json:"start_admitted_at"`
+	Reason          string    `json:"reason"`
 }
 
-func (ExecutionStartRejected) Kind() EventKind { return EventKindExecutionStartRejected }
-func (e ExecutionStartRejected) Key() string   { return e.WorkID }
+func (ExecutionStartRejected) Kind() EventKind            { return EventKindExecutionStartRejected }
+func (e ExecutionStartRejected) Key() string              { return e.WorkID }
+func (e ExecutionStartRejected) named(o Occurrence) Event { e.Occurrence = o; return e }
 
 // ExecutionStartAbandoned reports that the start never launched a Harness
 // process and no longer can.
 type ExecutionStartAbandoned struct {
-	WorkID          string
-	StartAdmittedAt time.Time
+	Occurrence
+	WorkID          string    `json:"work_id"`
+	StartAdmittedAt time.Time `json:"start_admitted_at"`
 }
 
-func (ExecutionStartAbandoned) Kind() EventKind { return EventKindExecutionStartAbandoned }
-func (e ExecutionStartAbandoned) Key() string   { return e.WorkID }
+func (ExecutionStartAbandoned) Kind() EventKind            { return EventKindExecutionStartAbandoned }
+func (e ExecutionStartAbandoned) Key() string              { return e.WorkID }
+func (e ExecutionStartAbandoned) named(o Occurrence) Event { e.Occurrence = o; return e }
 
 // ExecutionEnvironmentLost reports that the bound environment is no longer
 // observed; Reason explains it when the environment authority knows why.
 type ExecutionEnvironmentLost struct {
-	WorkID          string
-	StartAdmittedAt time.Time
-	Reason          string
+	Occurrence
+	WorkID          string    `json:"work_id"`
+	StartAdmittedAt time.Time `json:"start_admitted_at"`
+	Reason          string    `json:"reason"`
 }
 
-func (ExecutionEnvironmentLost) Kind() EventKind { return EventKindExecutionEnvironmentLost }
-func (e ExecutionEnvironmentLost) Key() string   { return e.WorkID }
+func (ExecutionEnvironmentLost) Kind() EventKind            { return EventKindExecutionEnvironmentLost }
+func (e ExecutionEnvironmentLost) Key() string              { return e.WorkID }
+func (e ExecutionEnvironmentLost) named(o Occurrence) Event { e.Occurrence = o; return e }
 
 // ExecutionExited reports the acknowledged exit of the launched process;
 // Ready tells whether the run had become ready.
 type ExecutionExited struct {
-	WorkID          string
-	StartAdmittedAt time.Time
-	Exit            HarnessExit
-	Ready           bool
+	Occurrence
+	WorkID          string      `json:"work_id"`
+	StartAdmittedAt time.Time   `json:"start_admitted_at"`
+	Exit            HarnessExit `json:"exit"`
+	Ready           bool        `json:"ready"`
 }
 
-func (ExecutionExited) Kind() EventKind { return EventKindExecutionExited }
-func (e ExecutionExited) Key() string   { return e.WorkID }
+func (ExecutionExited) Kind() EventKind            { return EventKindExecutionExited }
+func (e ExecutionExited) Key() string              { return e.WorkID }
+func (e ExecutionExited) named(o Occurrence) Event { e.Occurrence = o; return e }
 
 // ExecutionCheckoutsEnded reports that the run's checkout ended, with the
 // outcome of each repository it checked out.
 type ExecutionCheckoutsEnded struct {
-	WorkID          string
-	StartAdmittedAt time.Time
-	Checkouts       []RepositoryCheckout
+	Occurrence
+	WorkID          string               `json:"work_id"`
+	StartAdmittedAt time.Time            `json:"start_admitted_at"`
+	Checkouts       []RepositoryCheckout `json:"checkouts"`
 }
 
-func (ExecutionCheckoutsEnded) Kind() EventKind { return EventKindExecutionCheckoutsEnded }
-func (e ExecutionCheckoutsEnded) Key() string   { return e.WorkID }
+func (ExecutionCheckoutsEnded) Kind() EventKind            { return EventKindExecutionCheckoutsEnded }
+func (e ExecutionCheckoutsEnded) Key() string              { return e.WorkID }
+func (e ExecutionCheckoutsEnded) named(o Occurrence) Event { e.Occurrence = o; return e }
 
 // ExecutionReleasedEvent is the ExecutionReleased Domain Event: nothing the
 // execution owned remains. The type is named apart from the Released state.
 type ExecutionReleasedEvent struct {
-	WorkID          string
-	StartAdmittedAt time.Time
+	Occurrence
+	WorkID          string    `json:"work_id"`
+	StartAdmittedAt time.Time `json:"start_admitted_at"`
 }
 
-func (ExecutionReleasedEvent) Kind() EventKind { return EventKindExecutionReleased }
-func (e ExecutionReleasedEvent) Key() string   { return e.WorkID }
+func (ExecutionReleasedEvent) Kind() EventKind            { return EventKindExecutionReleased }
+func (e ExecutionReleasedEvent) Key() string              { return e.WorkID }
+func (e ExecutionReleasedEvent) named(o Occurrence) Event { e.Occurrence = o; return e }
 
 // Reports rebuilds, from its facts, every report the execution made, in the
 // order it made them, so a Work that missed one applies it again (Apply

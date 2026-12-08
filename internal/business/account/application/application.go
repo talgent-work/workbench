@@ -4,6 +4,9 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/go-jimu/components/event"
+	"github.com/go-jimu/components/transaction"
+
 	"github.com/talgent-work/workbench/internal/business/account/application/query"
 	"github.com/talgent-work/workbench/internal/business/account/domain"
 )
@@ -29,7 +32,8 @@ type Application struct {
 	secretUses               ClientSecretUses
 	applicationTokenLifetime time.Duration
 	secretOverlap            time.Duration
-	publisher                AccountPublisherPort
+	transactions             transaction.Transactor
+	events                   event.Dispatcher
 	logger                   *slog.Logger
 }
 
@@ -57,8 +61,12 @@ type Dependencies struct {
 	// SecretOverlap is how long a replaced Client Secret keeps matching after
 	// rotation (Rotation overlap).
 	SecretOverlap time.Duration
-	// Publisher publishes Account's Published Facts; nil publishes nothing.
-	Publisher AccountPublisherPort
+	// Transactor runs a change of an Application and the dispatch of its
+	// events in one transaction of Account's database.
+	Transactor transaction.Transactor
+	// Events is Account's Outbox, which records the events an Application
+	// change dispatches in its transaction; its publications publish them.
+	Events event.Dispatcher
 	// Logger defaults to slog's default logger.
 	Logger *slog.Logger
 	// Now defaults to the wall clock.
@@ -69,10 +77,6 @@ func NewApplication(deps Dependencies) *Application {
 	now := deps.Now
 	if now == nil {
 		now = time.Now
-	}
-	var publisher AccountPublisherPort = noPublisher{}
-	if deps.Publisher != nil {
-		publisher = deps.Publisher
 	}
 	logger := deps.Logger
 	if logger == nil {
@@ -95,7 +99,8 @@ func NewApplication(deps Dependencies) *Application {
 		secretUses:               deps.SecretUses,
 		applicationTokenLifetime: deps.ApplicationTokenLifetime,
 		secretOverlap:            deps.SecretOverlap,
-		publisher:                publisher,
+		transactions:             deps.Transactor,
+		events:                   deps.Events,
 		logger:                   logger,
 	}
 }

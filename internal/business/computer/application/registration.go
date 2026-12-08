@@ -184,7 +184,7 @@ func (a *Application) RedeemRegistration(ctx context.Context, deviceCode string)
 	if err != nil {
 		return Redemption{}, err
 	}
-	if err := a.computers.Save(ctx, computer); err != nil {
+	if err := a.saveComputer(ctx, computer); err != nil {
 		if errors.Is(err, domain.ErrConcurrentModification) {
 			return Redemption{}, ErrRegistrationNotFound
 		}

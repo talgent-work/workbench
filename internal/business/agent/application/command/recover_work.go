@@ -17,10 +17,10 @@ type RecoverWorkHandler struct {
 	sessions    domain.AgentWorkRepository
 	buffer      DispatcherPort
 	inputs      WorkInputs
-	settlements AgentPublisherPort
+	settlements SettledInputs
 }
 
-func NewRecoverWorkHandler(now func() time.Time, sessions domain.AgentWorkRepository, buffer DispatcherPort, inputs WorkInputs, settlements AgentPublisherPort, reach *ComputerReachHandler) *RecoverWorkHandler {
+func NewRecoverWorkHandler(now func() time.Time, sessions domain.AgentWorkRepository, buffer DispatcherPort, inputs WorkInputs, settlements SettledInputs, reach *ComputerReachHandler) *RecoverWorkHandler {
 	return &RecoverWorkHandler{reach: reach, now: now, sessions: sessions, buffer: buffer, inputs: inputs, settlements: settlements}
 }
 
@@ -123,16 +123,25 @@ func (h *RecoverWorkHandler) reconcileIdleness(ctx context.Context, work *domain
 	return work.Idle(), nil
 }
 
-// dropBuffer reports each input a closing Work's buffer holds as dropped and
-// then empties it: a failed report keeps the buffer, so the retry reports
-// again, and a drop already made finds nothing more to report.
+// dropBuffer reports each input a closing Work's buffer holds as dropped,
+// committing their settlements together, and then empties it: a failed
+// commit keeps the buffer, so the retry reports again, and a drop already
+// made finds nothing more to report.
 func (h *RecoverWorkHandler) dropBuffer(ctx context.Context, workID string) error {
 	buffered, err := h.buffer.ReadBuffer(ctx, workID)
 	if err != nil {
 		return err
 	}
+	dropped := make([]domain.InputSettled, 0, len(buffered.InputIDs))
 	for _, inputID := range buffered.InputIDs {
-		if err := publishInputSettlement(ctx, h.settlements, InputSettlement{WorkID: workID, InputID: inputID, Outcome: InputDropped, At: h.now()}); err != nil {
+		settled, err := domain.SettleInput(workID, inputID, domain.InputDropped, h.now())
+		if err != nil {
+			return err
+		}
+		dropped = append(dropped, settled)
+	}
+	if len(dropped) > 0 {
+		if err := h.settlements.Commit(ctx, dropped...); err != nil {
 			return err
 		}
 	}

@@ -4,7 +4,6 @@ package persistence
 
 import (
 	"context"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -72,7 +71,7 @@ func TestAnApplicationOwnerManagesTheApplicationsAuthorizations(t *testing.T) {
 	own := newProviderAuthorizationForTest(t, owner)
 	require.NoError(t, repo.Save(ctx, own))
 	port := &cancellationAuthority{entered: make(chan struct{}, 2), confirm: make(chan bool, 2)}
-	store := application.NewCredentialChangeDispatch(repo, &credentialChanges{}, slog.Default())
+	store, _ := credentialChangesOn(t, jdb, repo)
 	connections := declaredConnections(store, NewProviderAuthorizationQueries(jdb), testGitHub{access: unobservableAccess{}, authority: &reauthorizationAuthority{}}, nil, port)
 	app := application.NewApplication(nil, nil, nil, NewProviderAuthorizationQueries(jdb), connections, application.ConnectorDependencies{})
 	owners := application.NewOwners(knownApplications{

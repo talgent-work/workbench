@@ -6,9 +6,9 @@ import "fmt"
 // Managed Computer. A Managed Computer's room is counted in Desks alone, so
 // its compute dimensions stay zero.
 type Room struct {
-	MilliCPU    int64
-	MemoryBytes int64
-	Desks       int64
+	MilliCPU    int64 `json:"milli_cpu"`
+	MemoryBytes int64 `json:"memory_bytes"`
+	Desks       int64 `json:"desks"`
 }
 
 // Validate refuses a negative amount.

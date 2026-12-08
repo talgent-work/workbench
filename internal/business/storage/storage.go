@@ -12,8 +12,9 @@ import (
 	"time"
 
 	"connectrpc.com/connect/v2"
-	integrationmessage "github.com/go-jimu/components/message"
+	"github.com/go-jimu/components/event"
 	componenttask "github.com/go-jimu/components/task"
+	"github.com/go-jimu/components/transaction"
 	jimuxorm "github.com/go-jimu/contrib/transaction/xorm"
 	"go.uber.org/fx"
 
@@ -24,6 +25,7 @@ import (
 	applicationtask "github.com/talgent-work/workbench/internal/business/storage/application/task"
 	"github.com/talgent-work/workbench/internal/business/storage/domain"
 	"github.com/talgent-work/workbench/internal/business/storage/infrastructure"
+	"github.com/talgent-work/workbench/internal/business/storage/infrastructure/publication"
 	storageconnect "github.com/talgent-work/workbench/internal/business/storage/transport/connectrpc"
 	storagehttp "github.com/talgent-work/workbench/internal/business/storage/transport/http"
 	"github.com/talgent-work/workbench/internal/business/storage/transport/taskprocessor"
@@ -198,6 +200,8 @@ var Module = fx.Module(
 	// Storage's records share the Workbench database with Marketplace's and
 	// Computer's, each in its own tables.
 	eventbus.Outbox(Context),
+	// Every message Storage publishes leaves through its Outbox.
+	fx.Invoke(publication.Bind),
 	idempotency.Guard(Context),
 	// Each lane's tasks go through that lane's own client.
 	fx.Provide(fx.Annotate(newApplication, fx.ParamTags(``, ``, pkgtaskqueue.EnqueuerTag(PreviewQueue), pkgtaskqueue.EnqueuerTag(MaintenanceQueue)))),
@@ -221,9 +225,10 @@ const PreviewQueue = applicationtask.Queue
 // and lapsed Preview Copies and repairs the Mapped View on.
 const MaintenanceQueue = applicationtask.MaintenanceQueue
 
-func newApplication(config Config, db *jimuxorm.DB, renderings, maintenance componenttask.Enqueuer, bus integrationmessage.Publisher, logger *slog.Logger) (*application.Application, error) {
+func newApplication(config Config, db *jimuxorm.DB, renderings, maintenance componenttask.Enqueuer, transactor transaction.Transactor, events event.Dispatcher, logger *slog.Logger) (*application.Application, error) {
 	tasks := application.TaskLanes{Renderings: renderings, Maintenance: maintenance}
-	return assemble(config, infrastructure.NewDirectoryRepository(db), infrastructure.NewDirectoryQueries(db), tasks, bus, logger)
+	records := application.Ports{Transactor: transactor, Events: events}
+	return assemble(config, infrastructure.NewDirectoryRepository(db), infrastructure.NewDirectoryQueries(db), tasks, records, logger)
 }
 
 // prepareMappedView creates the standing paths' folders at start, which the
@@ -259,11 +264,11 @@ const (
 
 // assemble builds Storage's application over its mechanisms; unset link
 // lifetimes and preview settings take the application's defaults.
-func assemble(config Config, directories domain.DirectoryRepository, queries query.DirectoryQueryRepository, tasks application.TaskLanes, bus integrationmessage.Publisher, logger *slog.Logger) (*application.Application, error) {
+func assemble(config Config, directories domain.DirectoryRepository, queries query.DirectoryQueryRepository, tasks application.TaskLanes, records application.Ports, logger *slog.Logger) (*application.Application, error) {
 	if err := config.Validate(); err != nil {
 		return nil, err
 	}
-	return assembleWith(config, directories, mechanisms(config, queries, tasks, bus, logger), logger), nil
+	return assembleWith(config, directories, mechanisms(config, queries, tasks, records, logger), logger), nil
 }
 
 // assembleWith builds the application of a validated configuration over the
@@ -276,8 +281,9 @@ func assembleWith(config Config, directories domain.DirectoryRepository, ports a
 }
 
 // mechanisms are Storage's mechanisms over its configured file systems,
-// link signing, converter, publisher and task queue.
-func mechanisms(config Config, queries query.DirectoryQueryRepository, tasks application.TaskLanes, bus integrationmessage.Publisher, logger *slog.Logger) application.Ports {
+// link signing, converter and task queue, with the Transactor and Outbox of
+// records, which record the events of carried out changes.
+func mechanisms(config Config, queries query.DirectoryQueryRepository, tasks application.TaskLanes, records application.Ports, logger *slog.Logger) application.Ports {
 	uid := config.SandboxUID
 	if uid == 0 {
 		uid = nativeSandboxUID
@@ -302,7 +308,8 @@ func mechanisms(config Config, queries query.DirectoryQueryRepository, tasks app
 		}),
 		Inspection: infrastructure.ContentInspector{},
 		Converter:  infrastructure.NewGotenberg(config.Preview.GotenbergAddress, config.Preview.clientTimeout(), logger),
-		Publisher:  bus,
+		Transactor: records.Transactor,
+		Events:     records.Events,
 		Tasks:      tasks,
 	}
 }

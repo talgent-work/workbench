@@ -75,16 +75,22 @@ A context's own contracts stay in the context, including records it publishes in
 a context that reads another's record does so through its own adapter.
 
 `pkg.Lifecycle` runs each process in one go-jimu `lifecycle.Group`. A process lists it after
-every context. It starts what the contexts run in the background first: each context's best-effort
-Domain Event dispatcher, then each context's Outbox Relay, then the Inbox and idempotency purge
-loops. Then it starts the entry points: the listener, the message consumers and the task lanes.
-The contexts composed in controlplane call each other's procedures over loopback, so the listener
-accepts calls before consumers and lanes start and until they drain; it reports ready only once
-they run. On stop, readiness is withdrawn first, then consumers and lanes finish what runs, then
-the listener drains and closes, and only then do the Relays and dispatchers stop. Connection pools
-and task enqueuers stay open until the process exits, so their handlers still write, publish and
-enqueue. Anything in the Group that stops on its own, such as a consumer whose commit failed,
-shuts the process down with exit code 1, so it restarts.
+every context. It starts what the contexts run in the background first: each context's Outbox
+Relay, then the Inbox and idempotency purge loops. Then it starts the entry points: the listener,
+the message consumers and the task lanes. The contexts composed in controlplane call each other's
+procedures over loopback, so the listener accepts calls before consumers and lanes start and until
+they drain; it reports ready only once they run. On stop, readiness is withdrawn first, then
+consumers and lanes finish what runs, then the listener drains and closes, and only then do the
+Relays stop. Connection pools and task enqueuers stay open until the process exits, so handlers
+still write, publish and enqueue. Anything in the Group that stops on its own, such as a consumer
+whose commit failed, shuts the process down with exit code 1, so it restarts.
+
+A context's Outbox is its only Domain Event dispatcher. A use case saves its Aggregates and
+dispatches their events in one transaction of the context's database, and a dispatch error rolls
+the change back. Every handler of a Domain Event, an Integration Message publication included, is
+bound to the Outbox under a stable `<context>.<handler>` name; the Relay runs it after commit until
+it succeeds, so each handler is idempotent and reads its event's `EventID` and `OccurredAt`, never
+the clock. Agent's recovery sweep stays as the last resort for what a handler has not done yet.
 
 Every context keeps its own records in its own database, in tables named for it:
 `<context>_outbox_records`, `<context>_inbox_records` and `<context>_idempotency_records`

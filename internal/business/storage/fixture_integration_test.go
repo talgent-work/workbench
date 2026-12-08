@@ -18,7 +18,8 @@ import (
 
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
-	"github.com/go-jimu/components/message"
+	"github.com/go-jimu/components/event"
+	"github.com/go-jimu/components/event/outbox"
 	componenttask "github.com/go-jimu/components/task"
 	jimuxorm "github.com/go-jimu/contrib/transaction/xorm"
 	"github.com/stretchr/testify/require"
@@ -29,17 +30,20 @@ import (
 	applicationtask "github.com/talgent-work/workbench/internal/business/storage/application/task"
 	"github.com/talgent-work/workbench/internal/business/storage/domain"
 	"github.com/talgent-work/workbench/internal/business/storage/infrastructure"
+	"github.com/talgent-work/workbench/internal/business/storage/infrastructure/publication"
 	storageconnect "github.com/talgent-work/workbench/internal/business/storage/transport/connectrpc"
 	storagehttp "github.com/talgent-work/workbench/internal/business/storage/transport/http"
 	"github.com/talgent-work/workbench/internal/pkg/connectrpc"
 	"github.com/talgent-work/workbench/internal/testsupport/connecttest"
 	"github.com/talgent-work/workbench/internal/testsupport/mysqltest"
+	"github.com/talgent-work/workbench/internal/testsupport/relaytest"
 )
 
 // fixture is Storage over two real directories standing for JuiceFS and the
 // NAS, with Directories in a real MySQL schema and links served over HTTP.
 type fixture struct {
 	t          *testing.T
+	engine     *xorm.Engine
 	app        *application.Application
 	server     *httptest.Server
 	persistent string
@@ -59,7 +63,10 @@ type fixture struct {
 	// converter stands for Gotenberg; queue for the task lanes.
 	converter *fakeConverter
 	queue     *fakeQueue
-	published *recordedMessages
+	// published are the messages Storage's Relay published; events is
+	// Storage's Outbox, whose dispatch a test can make fail.
+	published *relaytest.Published
+	events    *interruptibleEvents
 }
 
 // fixtureMaxUploadBytes bounds one upload in these tests.
@@ -78,7 +85,7 @@ func newFixtureWith(t *testing.T, configure func(*Config)) *fixture {
 	t.Cleanup(func() { _ = engine.Close() })
 	db, err := jimuxorm.New(engine)
 	require.NoError(t, err)
-	f := &fixture{t: t, persistent: t.TempDir(), working: t.TempDir(), sandboxUID: os.Getuid()}
+	f := &fixture{t: t, engine: engine, persistent: t.TempDir(), working: t.TempDir(), sandboxUID: os.Getuid()}
 	if f.sandboxUID == 0 {
 		f.sandboxUID = nativeSandboxUID
 	}
@@ -86,7 +93,9 @@ func newFixtureWith(t *testing.T, configure func(*Config)) *fixture {
 	f.server = httptest.NewServer(mux)
 	t.Cleanup(f.server.Close)
 	f.directories = &interruptibleDirectories{DirectoryRepository: infrastructure.NewDirectoryRepository(db)}
-	f.converter, f.queue, f.published = newFakeConverter(t), newFakeQueue(), &recordedMessages{}
+	f.converter, f.queue = newFakeConverter(t), newFakeQueue()
+	ob, published := relaytest.Start(t, db, Context, publication.Bind)
+	f.published, f.events = published, &interruptibleEvents{Outbox: ob}
 	config := Config{
 		PersistentRoot: f.persistent, WorkingRoot: f.working, SandboxUID: f.sandboxUID,
 		PublicBaseURL: f.server.URL, LinkSecret: "link-secret",
@@ -96,7 +105,7 @@ func newFixtureWith(t *testing.T, configure func(*Config)) *fixture {
 	}
 	configure(&config)
 	require.NoError(t, config.Validate())
-	ports := mechanisms(config, infrastructure.NewDirectoryQueries(db), application.TaskLanes{Renderings: f.queue, Maintenance: f.queue}, f.published, slog.Default())
+	ports := mechanisms(config, infrastructure.NewDirectoryQueries(db), application.TaskLanes{Renderings: f.queue, Maintenance: f.queue}, application.Ports{Transactor: db.Manager(), Events: f.events}, slog.Default())
 	f.nas = &interruptibleBackend{DirectoryBackendPort: ports.Backends[domain.BackendNAS]}
 	ports.Backends[domain.BackendNAS] = f.nas
 	f.app = assembleWith(config, f.directories, ports, slog.Default())
@@ -361,23 +370,21 @@ func (f *fixture) removals() {
 	}, func(err error) bool { return errors.Is(err, application.ErrPublicationInProgress) })
 }
 
-// recordedMessages keeps every published message.
-type recordedMessages struct {
-	mu       sync.Mutex
-	messages []message.Message
+// interruptibleEvents is Storage's Outbox, unless a test makes the dispatch
+// fail after it ran, as an Outbox that cannot record the events does.
+type interruptibleEvents struct {
+	*outbox.Outbox
+	failing atomic.Bool
 }
 
-func (r *recordedMessages) Publish(_ context.Context, msg message.Message) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.messages = append(r.messages, msg)
+func (e *interruptibleEvents) DispatchAll(ctx context.Context, events []event.Event) error {
+	if err := e.Outbox.DispatchAll(ctx, events); err != nil {
+		return err
+	}
+	if e.failing.Load() {
+		return errors.New("events not recorded")
+	}
 	return nil
-}
-
-func (r *recordedMessages) all() []message.Message {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return append([]message.Message(nil), r.messages...)
 }
 
 func fixtureFile(t *testing.T, name string) string {

@@ -57,6 +57,23 @@ func NewRecovery(app *Application, enqueuer componenttask.Enqueuer, objects Obje
 	return &Recovery{app: app, enqueuer: enqueuer, objects: objects, executions: executions, lookups: lookups, reconciliation: reconciliation, storage: storage, reconnection: reconnection}
 }
 
+// RequestWorkReclamation queues the Work Reclamation Request of a Cloud Work
+// that reached Closed (Request Work reclamation); a Work on a Managed
+// Computer mounted no Work Directories. The task is keyed by the Work, so a
+// repeated request collapses into the task already queued; it is retried, up
+// to its ceiling, until Storage accepts the request, and a request that
+// exhausts them ends as a reclamation failure its processor logs.
+func (r *Recovery) RequestWorkReclamation(ctx context.Context, closed domain.WorkClosedEvent) error {
+	if !closed.Cloud {
+		return nil
+	}
+	task, err := agenttask.NewRequestWorkReclamation(closed.WorkID)
+	if err != nil {
+		return err
+	}
+	return r.enqueuer.Enqueue(ctx, task, agenttask.Reclamation()...)
+}
+
 // SendWorkReclamation delivers a queued Work Reclamation Request through
 // Storage's contract, naming only the Work.
 func (r *Recovery) SendWorkReclamation(ctx context.Context, workID string) error {

@@ -7,13 +7,13 @@ import (
 	"time"
 
 	"connectrpc.com/connect/v2"
-	"github.com/go-jimu/components/event/inmem"
+	"github.com/go-jimu/components/event"
 	componenttask "github.com/go-jimu/components/task"
+	"github.com/go-jimu/components/transaction"
 	"go.uber.org/fx"
 
 	"github.com/talgent-work/contracts/gen/go/marketplace/private/v1/marketplaceprivatev1connect"
 	"github.com/talgent-work/workbench/internal/business/marketplace/application"
-	"github.com/talgent-work/workbench/internal/business/marketplace/application/messagepublisher"
 	"github.com/talgent-work/workbench/internal/business/marketplace/application/query"
 	"github.com/talgent-work/workbench/internal/business/marketplace/application/scopemaintenance"
 	"github.com/talgent-work/workbench/internal/business/marketplace/application/tokenmaintenance"
@@ -26,7 +26,6 @@ import (
 	marketplacehttp "github.com/talgent-work/workbench/internal/business/marketplace/transport/http"
 	"github.com/talgent-work/workbench/internal/pkg/connectrpc"
 	"github.com/talgent-work/workbench/internal/pkg/database"
-	"github.com/talgent-work/workbench/internal/pkg/eventbus"
 )
 
 type ConnectionConfig struct {
@@ -66,17 +65,14 @@ var ConnectionsModule = fx.Module(
 	}),
 	fx.Provide(persistence.NewProviderAuthorizations),
 	// Every save of an authorization goes through the store that dispatches
-	// its recorded credential changes.
+	// its recorded credential changes to Marketplace's Outbox in the save's
+	// transaction.
 	fx.Provide(fx.Annotate(
-		func(repository *persistence.ProviderAuthorizations, events *inmem.Dispatcher, logger *slog.Logger) *application.CredentialChangeDispatch {
-			return application.NewCredentialChangeDispatch(repository, events, logger)
+		func(repository *persistence.ProviderAuthorizations, transactions transaction.Transactor, events event.Dispatcher) *application.CredentialChangeDispatch {
+			return application.NewCredentialChangeDispatch(repository, transactions, events)
 		},
 		fx.As(new(domain.ProviderAuthorizationRepository)), fx.As(new(application.AuthorizationStore)),
 	)),
-	fx.Provide(messagepublisher.NewCredentialChangePublisher),
-	fx.Invoke(func(events *inmem.Dispatcher, publisher *messagepublisher.CredentialChangePublisher, logger *slog.Logger) error {
-		return events.Subscribe(eventbus.Logging(logger, publisher))
-	}),
 	fx.Provide(func(catalog *providerCatalog, cfg scmgithub.Config, cipher application.CredentialCipher, httpClient *http.Client) (application.ProviderAuthorizationPorts, error) {
 		ports := providerPorts{}
 		if cfg.Enabled {

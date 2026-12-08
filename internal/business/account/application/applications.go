@@ -34,7 +34,7 @@ func (a *Application) RegisterApplication(ctx context.Context, cmd RegisterAppli
 	if err != nil {
 		return RegisteredApplication{}, err
 	}
-	if err := a.applications.Save(ctx, registered); err != nil {
+	if err := a.saveApplication(ctx, registered); err != nil {
 		return RegisteredApplication{}, err
 	}
 	return RegisteredApplication{Application: assembleOwnedApplication(registered, nil, a.now(), a.secretOverlap), ClientSecret: string(secret)}, nil
@@ -102,7 +102,7 @@ func (a *Application) RotateClientSecret(ctx context.Context, cmd RotateClientSe
 		if err != nil {
 			return err
 		}
-		if err := a.applications.Save(ctx, found); err != nil {
+		if err := a.saveApplication(ctx, found); err != nil {
 			return err
 		}
 		rotated = RotatedClientSecret{Application: assembleOwnedApplication(found, lastUses, now, a.secretOverlap), ClientSecret: string(secret)}
@@ -130,7 +130,7 @@ func (a *Application) RevokeClientSecret(ctx context.Context, cmd RevokeClientSe
 		if err := found.RevokeSecret(owner, cmd.ClientSecretID, now); err != nil {
 			return err
 		}
-		if err := a.applications.Save(ctx, found); err != nil {
+		if err := a.saveApplication(ctx, found); err != nil {
 			return err
 		}
 		revoked = assembleOwnedApplication(found, lastUses, now, a.secretOverlap)
@@ -159,7 +159,7 @@ func (a *Application) RenameApplication(ctx context.Context, cmd RenameApplicati
 			return err
 		}
 		if changed {
-			if err := a.applications.Save(ctx, found); err != nil {
+			if err := a.saveApplication(ctx, found); err != nil {
 				return err
 			}
 		}

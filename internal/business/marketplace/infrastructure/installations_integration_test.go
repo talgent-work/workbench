@@ -17,15 +17,18 @@ import (
 	"github.com/talgent-work/contracts/gen/go/marketplace/private/v1/marketplaceprivatev1connect"
 	marketplacepublicv1 "github.com/talgent-work/contracts/gen/go/marketplace/public/v1"
 	"github.com/talgent-work/contracts/gen/go/marketplace/public/v1/marketplacepublicv1connect"
+	"github.com/talgent-work/workbench/internal/business/marketplace"
 	"github.com/talgent-work/workbench/internal/business/marketplace/application"
 	"github.com/talgent-work/workbench/internal/business/marketplace/domain"
 	"github.com/talgent-work/workbench/internal/business/marketplace/infrastructure"
 	"github.com/talgent-work/workbench/internal/business/marketplace/infrastructure/persistence"
+	"github.com/talgent-work/workbench/internal/business/marketplace/infrastructure/publication"
 	transport "github.com/talgent-work/workbench/internal/business/marketplace/transport/connectrpc"
 	"github.com/talgent-work/workbench/internal/pkg/authn"
 	"github.com/talgent-work/workbench/internal/testsupport/connecttest"
 	"github.com/talgent-work/workbench/internal/testsupport/mysqltest"
 	"github.com/talgent-work/workbench/internal/testsupport/providertest"
+	"github.com/talgent-work/workbench/internal/testsupport/relaytest"
 	"google.golang.org/protobuf/types/known/structpb"
 	"xorm.io/xorm"
 )
@@ -69,7 +72,7 @@ func setupWithCatalog(t *testing.T, catalog application.PluginCatalogQueryReposi
 	jdb, err := jimuxorm.New(db)
 	require.NoError(t, err)
 	repository := infrastructure.NewInstalledPluginRepository(jdb)
-	app := application.NewApplication(repository, repository, catalog, persistence.NewProviderAuthorizationQueries(jdb), declaredConnections(jdb), connectorDependencies(jdb))
+	app := application.NewApplication(repository, repository, catalog, persistence.NewProviderAuthorizationQueries(jdb), declaredConnections(jdb), connectorDependencies(t, jdb))
 	path, handler := "/"+marketplacepublicv1connect.MarketplaceServiceName+"/", connecttest.Handler(func(s *connect.Server) {
 		marketplacepublicv1connect.RegisterMarketplaceServiceHandler(s, transport.NewHandler(app, application.NewOwners(nil)))
 	}, authn.NewPrincipalInterceptor())
@@ -205,12 +208,15 @@ func TestPersonalInstallationConcurrencyAndPagination(t *testing.T) {
 
 // declaredConnections declares github and an enterprise identity provider
 // whose target credentials never expire, as a deployment does.
-// connectorDependencies reach the real Connector tables; the deployment's
-// Platform Connectors are talgent and github.
-func connectorDependencies(db *jimuxorm.DB) application.ConnectorDependencies {
+// connectorDependencies reach the real Connector tables and Marketplace's
+// Outbox on them; the deployment's Platform Connectors are talgent and
+// github.
+func connectorDependencies(t *testing.T, db *jimuxorm.DB) application.ConnectorDependencies {
+	t.Helper()
 	connectors, installed := infrastructure.NewConnectorRepository(db), infrastructure.NewInstalledConnectorRepository(db)
+	ob, _ := relaytest.Start(t, db, marketplace.Context, publication.Bind)
 	return application.ConnectorDependencies{Catalog: connectors, Installed: installed, CatalogQueries: connectors, InstalledQueries: installed,
-		Publishers: publisherNames{}, PlatformNames: []string{"github", "talgent"}}
+		Publishers: publisherNames{}, PlatformNames: []string{"github", "talgent"}, Transactor: db.Manager(), Events: ob}
 }
 
 // publisherNames is Account's answer for the people and Applications the

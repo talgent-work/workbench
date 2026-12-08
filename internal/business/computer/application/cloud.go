@@ -30,6 +30,6 @@ func (a *Application) EnsureCloud(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		return a.computers.Save(ctx, computer)
+		return a.saveComputer(ctx, computer)
 	})
 }

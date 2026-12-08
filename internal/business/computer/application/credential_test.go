@@ -10,6 +10,7 @@ import (
 
 	"github.com/talgent-work/workbench/internal/business/computer/application"
 	"github.com/talgent-work/workbench/internal/business/computer/domain"
+	"github.com/talgent-work/workbench/internal/testsupport/eventtest"
 )
 
 // Once the credential is due, its connection rotates it: the successor
@@ -67,12 +68,12 @@ func TestConnectingWithTheSuccessorConfirmsTheRotation(t *testing.T) {
 }
 
 // Removal revokes the credential for good, every Desk on the Computer leaves
-// in the same commit, and Computer Removed is published once.
+// in the same commit, and Computer Removed is dispatched with it once.
 func TestRemovalRevokesTheCredentialAndVacatesEveryDesk(t *testing.T) {
 	f := newManaged(t)
-	removals := &removals{}
+	events := &dispatched{}
 	f.app = application.NewApplication(application.Dependencies{Computers: f.memory, Desks: desks{f.memory}, Transactions: inline{}, CloudCapacity: &quota{room: oneRun}, Queries: queries{f.memory},
-		Removals: removals, Now: func() time.Time { return f.now }})
+		Events: events, Now: func() time.Time { return f.now }})
 	ctx := context.Background()
 	laptop := domain.Computer{ID: uuid.NewString(), Kind: domain.KindManaged, OwnerID: "person", Name: "Laptop", Capacity: domain.Room{Desks: 1}, Policy: domain.AdmissionQueue,
 		Presence: domain.Presence{Reachable: true}, Versions: domain.ReportedVersions{TalgentComputer: "1.0.0"}, State: domain.StateActive,
@@ -89,13 +90,16 @@ func TestRemovalRevokesTheCredentialAndVacatesEveryDesk(t *testing.T) {
 	require.ErrorIs(t, f.app.RemoveComputer(ctx, "someone-else", laptop.ID), domain.ErrComputerNotFound)
 	require.NoError(t, f.app.RemoveComputer(ctx, "person", laptop.ID))
 	require.NoError(t, f.app.RemoveComputer(ctx, "person", laptop.ID), "removing again changes nothing")
-	require.Len(t, removals.published, 1)
-	require.Equal(t, laptop.ID, removals.published[0].ComputerID)
+	removed := dispatchedOf[domain.ComputerRemoved](events)
+	require.Equal(t, []domain.ComputerRemoved{{ComputerID: laptop.ID}}, eventtest.Named(t, removed))
+	require.Equal(t, f.now.UTC(), removed[0].OccurredAt)
+	require.Len(t, dispatchedOf[domain.DeskVacated](events), 2, "both Desks leave in the removal's commit")
+	require.Empty(t, dispatchedOf[domain.DeskSeated](events), "a removed Computer seats no waiting Desk")
 
-	removed := f.memory.computers[laptop.ID]
-	require.Equal(t, domain.StateRemoved, removed.State)
-	require.Equal(t, domain.Room{}, removed.Occupied)
-	require.Empty(t, removed.WaitingLine)
+	stored := f.memory.computers[laptop.ID]
+	require.Equal(t, domain.StateRemoved, stored.State)
+	require.Equal(t, domain.Room{}, stored.Occupied)
+	require.Empty(t, stored.WaitingLine)
 	for _, desk := range f.memory.desks {
 		require.Equal(t, domain.DeskStateVacated, desk.State)
 	}
@@ -106,10 +110,4 @@ func TestRemovalRevokesTheCredentialAndVacatesEveryDesk(t *testing.T) {
 	require.Equal(t, domain.RejectedRemoved, rejected.Rejection)
 	_, err = f.app.RotateCredential(ctx, laptop.ID, "secret")
 	require.ErrorIs(t, err, domain.ErrComputerRemoved)
-}
-
-type removals struct{ published []application.RemovedComputer }
-
-func (r *removals) Publish(_ context.Context, removed application.RemovedComputer) {
-	r.published = append(r.published, removed)
 }

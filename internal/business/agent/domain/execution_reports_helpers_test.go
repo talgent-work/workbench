@@ -6,6 +6,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
+	"github.com/talgent-work/workbench/internal/testsupport/eventtest"
 )
 
 // These helpers stand in for the AgentExecution of a Work's current start:
@@ -97,7 +98,7 @@ func stopRequest(work *domain.AgentWork) string {
 // recorded drains the Work's events and lists those of type T.
 func recorded[T domain.Event](work *domain.AgentWork) []T {
 	var found []T
-	for _, event := range work.Events.Drain() {
+	for _, event := range eventtest.Stripped(work.Events.Drain()) {
 		if typed, ok := event.(T); ok {
 			found = append(found, typed)
 		}

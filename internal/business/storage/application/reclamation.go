@@ -99,7 +99,7 @@ func (a *Application) endMappings(ctx context.Context, backend DirectoryBackendP
 
 // requestRemoval queues the removal of a reclaimed Directory's content.
 func (a *Application) requestRemoval(ctx context.Context, id domain.DirectoryID) error {
-	return task.RequestContentRemoval(ctx, a.tasks.Maintenance, task.RemoveReclaimedContent{Directory: id}, directoryKey(id))
+	return task.RequestContentRemoval(ctx, a.tasks.Maintenance, task.RemoveReclaimedContent{Directory: id}, id.Key())
 }
 
 // RemoveReclaimedContent removes a reclaimed Directory's content once no

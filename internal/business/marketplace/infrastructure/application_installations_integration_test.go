@@ -56,7 +56,7 @@ func setupApplications(t *testing.T) (*application.Application, marketplacepubli
 	jdb, err := jimuxorm.New(db)
 	require.NoError(t, err)
 	repository := infrastructure.NewInstalledPluginRepository(jdb)
-	app := application.NewApplication(repository, repository, catalogFixture{}, persistence.NewProviderAuthorizationQueries(jdb), declaredConnections(jdb), connectorDependencies(jdb))
+	app := application.NewApplication(repository, repository, catalogFixture{}, persistence.NewProviderAuthorizationQueries(jdb), declaredConnections(jdb), connectorDependencies(t, jdb))
 	owners := application.NewOwners(accountAnswers{
 		ownedApplication:   {ID: ownedApplication, OwnerID: applicationOwner},
 		removedApplication: {ID: removedApplication, OwnerID: applicationOwner, Removed: true},

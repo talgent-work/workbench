@@ -216,7 +216,9 @@ func (a *Application) Upload(ctx context.Context, token string, content io.Reade
 	if err != nil {
 		return DirectoryFile{}, err
 	}
-	a.fileChanged(ctx, FileChange{Directory: directory.ID, Name: grant.Position.Name, Operation: writtenOperation(grant.Replace), Writer: writer})
+	if err := a.fileChanged(ctx, directory.ID, grant.Position.Name, "", domain.WrittenOperation(grant.Replace), writer); err != nil {
+		return DirectoryFile{}, err
+	}
 	return a.directoryFile(directory, stored), nil
 }
 
@@ -309,7 +311,9 @@ func (a *Application) RenameFile(ctx context.Context, at Position, token, newNam
 	if err != nil {
 		return DirectoryFile{}, err
 	}
-	a.fileChanged(ctx, FileChange{Directory: from.Directory, Name: to.Name, PreviousName: from.Name, Operation: FileRenamed, Writer: writer})
+	if err := a.fileChanged(ctx, from.Directory, to.Name, from.Name, domain.FileRenamed, writer); err != nil {
+		return DirectoryFile{}, err
+	}
 	return a.directoryFile(renamed, stored), nil
 }
 
@@ -333,8 +337,8 @@ func (a *Application) DeleteFile(ctx context.Context, at Position, token string,
 }
 
 // deleteFile deletes the file, its links in the mapped paths first, and
-// publishes the deletion by writer; deleting an absent file changes nothing
-// and publishes nothing. Its Share Links stay as they are: no later file has
+// records the deletion by writer; deleting an absent file changes nothing
+// and records nothing. Its Share Links stay as they are: no later file has
 // its File ID, so reading through them answers that the file is gone.
 func (a *Application) deleteFile(ctx context.Context, backend DirectoryBackendPort, position domain.FilePosition, writer domain.FileWriter) error {
 	return a.fileChange(ctx, backend, position.Directory, func(directory *domain.Directory) error {
@@ -342,10 +346,12 @@ func (a *Application) deleteFile(ctx context.Context, backend DirectoryBackendPo
 		if err != nil {
 			return err
 		}
-		if removed {
-			a.fileChanged(ctx, FileChange{Directory: position.Directory, Name: position.Name, Operation: FileDeleted, Writer: writer})
+		if !removed {
+			return nil
 		}
-		return nil
+		// Recorded under the Directory's lock, so its changes are recorded
+		// in the order they were carried out.
+		return a.fileChanged(ctx, position.Directory, position.Name, "", domain.FileDeleted, writer)
 	})
 }
 

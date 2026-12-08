@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/go-jimu/components/event"
 	"github.com/go-jimu/components/transaction"
 
 	"github.com/talgent-work/workbench/internal/business/computer/domain"
@@ -46,9 +47,7 @@ type Application struct {
 	connections   Connections
 	cloud         Cloud
 	minimum       string
-	seatings      Seatings
-	presences     Presences
-	removals      Removals
+	events        event.Dispatcher
 	now           func() time.Time
 	logger        *slog.Logger
 }
@@ -69,14 +68,12 @@ type Dependencies struct {
 	// MinimumVersion is the oldest Talgent Computer release a Managed
 	// Computer may take a run on; empty admits every release.
 	MinimumVersion string
-	// Seatings publishes Desk Assigned; nil publishes nothing.
-	Seatings Seatings
-	// Presences publishes Presence changes; nil publishes nothing.
-	Presences Presences
-	// Removals publishes Computer Removed; nil publishes nothing.
-	Removals Removals
-	Now      func() time.Time
-	Logger   *slog.Logger
+	// Events is Computer's Outbox: each use case dispatches the events its
+	// Computers and Desks recorded in the transaction that saves them, and
+	// its publications publish them once that commits.
+	Events event.Dispatcher
+	Now    func() time.Time
+	Logger *slog.Logger
 }
 
 func NewApplication(deps Dependencies) *Application {
@@ -88,19 +85,7 @@ func NewApplication(deps Dependencies) *Application {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	seatings := deps.Seatings
-	if seatings == nil {
-		seatings = noSeatings{}
-	}
-	presences := deps.Presences
-	if presences == nil {
-		presences = noPresences{}
-	}
-	removals := deps.Removals
-	if removals == nil {
-		removals = noRemovals{}
-	}
-	return &Application{seatings: seatings, presences: presences, removals: removals, logger: logger, computers: deps.Computers, desks: deps.Desks, transactions: deps.Transactions, capacity: deps.CloudCapacity, queries: deps.Queries, registrations: deps.Registrations, connections: deps.Connections, cloud: deps.Cloud, minimum: deps.MinimumVersion, now: now}
+	return &Application{events: deps.Events, logger: logger, computers: deps.Computers, desks: deps.Desks, transactions: deps.Transactions, capacity: deps.CloudCapacity, queries: deps.Queries, registrations: deps.Registrations, connections: deps.Connections, cloud: deps.Cloud, minimum: deps.MinimumVersion, now: now}
 }
 
 // attempts bounds retries of a change that lost a concurrent update of the
@@ -119,6 +104,35 @@ func retryConcurrent(ctx context.Context, fn func() error) error {
 		}
 	}
 	return err
+}
+
+// recorded drains the events the Computers and Desks a use case changed
+// recorded, in the order they were recorded.
+func recorded(computers []*domain.Computer, desks []*domain.Desk) []domain.Event {
+	var events []domain.Event
+	for _, computer := range computers {
+		if computer != nil && computer.Events != nil {
+			events = append(events, computer.Events.Drain()...)
+		}
+	}
+	for _, desk := range desks {
+		if desk != nil && desk.Events != nil {
+			events = append(events, desk.Events.Drain()...)
+		}
+	}
+	return events
+}
+
+// saveComputer saves one Computer and dispatches the events it recorded in
+// one transaction, so the change and the records of its events commit or
+// roll back together; a dispatch error rolls the change back.
+func (a *Application) saveComputer(ctx context.Context, computer *domain.Computer) error {
+	return a.transactions.Within(ctx, func(ctx context.Context) error {
+		if err := a.computers.Save(ctx, computer); err != nil {
+			return err
+		}
+		return a.events.DispatchAll(ctx, recorded([]*domain.Computer{computer}, nil))
+	})
 }
 
 // MinimumVersion is the oldest Talgent Computer release a Managed Computer

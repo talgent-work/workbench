@@ -10,8 +10,9 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/go-jimu/components/message"
+	"github.com/go-jimu/components/event"
 	componenttask "github.com/go-jimu/components/task"
+	"github.com/go-jimu/components/transaction"
 
 	"github.com/talgent-work/workbench/internal/business/storage/application/query"
 	"github.com/talgent-work/workbench/internal/business/storage/application/task"
@@ -28,10 +29,12 @@ type Application struct {
 	links            LinkSigningPort
 	inspection       ContentInspectionPort
 	converter        ConverterPort
-	// publisher publishes committed file changes; nil publishes none.
-	publisher message.Publisher
-	tasks     TaskLanes
-	preview   PreviewSettings
+	// transactions and events record the events of a carried out change
+	// in Storage's Outbox.
+	transactions transaction.Transactor
+	events       event.Dispatcher
+	tasks        TaskLanes
+	preview      PreviewSettings
 	// workspaceListLimit bounds the entries one workspace directory lists.
 	workspaceListLimit int
 	// sentContentLimit bounds the content a Work without a Session
@@ -53,8 +56,12 @@ type Ports struct {
 	Links      LinkSigningPort
 	Inspection ContentInspectionPort
 	Converter  ConverterPort
-	// Publisher publishes committed file changes.
-	Publisher message.Publisher
+	// Transactor runs the transactions of Storage's database in which the
+	// events of carried out changes are recorded.
+	Transactor transaction.Transactor
+	// Events is Storage's Outbox: its publications publish the recorded
+	// events.
+	Events event.Dispatcher
 	// Tasks queues renderings and content removals, each on its own lane.
 	Tasks TaskLanes
 }
@@ -152,7 +159,7 @@ func NewApplication(directories domain.DirectoryRepository, ports Ports, lifetim
 	}
 	return &Application{
 		directories: directories, directoryQueries: ports.DirectoryQueries, previewCopies: ports.PreviewCopies, previewQueries: ports.PreviewQueries,
-		backends: ports.Backends, links: ports.Links, inspection: ports.Inspection, converter: ports.Converter, publisher: ports.Publisher, tasks: ports.Tasks,
+		backends: ports.Backends, links: ports.Links, inspection: ports.Inspection, converter: ports.Converter, transactions: ports.Transactor, events: ports.Events, tasks: ports.Tasks,
 		preview: preview.withDefaults(), workspaceListLimit: workspace.ListEntries, sentContentLimit: workspace.SentContentBytes,
 		linkTTL: lifetimes.Access, uploadTTL: lifetimes.Upload, now: time.Now, logger: logger.With("component", "storage.application"),
 	}

@@ -8,6 +8,7 @@ import (
 
 	"github.com/talgent-work/workbench/internal/business/agent/application/command/commandtest"
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
+	"github.com/talgent-work/workbench/internal/testsupport/eventtest"
 )
 
 // beginOf begins the AgentExecution of the Work's current start, as Begin
@@ -76,7 +77,7 @@ func launchedExecution(t *testing.T) (*domain.AgentWork, *domain.AgentExecution)
 
 // executionEvents drains the execution's events.
 func executionEvents(execution *domain.AgentExecution) []domain.Event {
-	return execution.Events.Drain()
+	return eventtest.Stripped(execution.Events.Drain())
 }
 
 // recordPreparation records that the execution's preparation ended with no

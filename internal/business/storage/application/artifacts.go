@@ -68,7 +68,9 @@ func (a *Application) PublishArtifact(ctx context.Context, source ArtifactSource
 	if err != nil {
 		return DirectoryFile{}, err
 	}
-	a.fileChanged(ctx, FileChange{Directory: directory.ID, Name: position.Name, Operation: writtenOperation(replace), Writer: writer})
+	if err := a.fileChanged(ctx, directory.ID, position.Name, "", domain.WrittenOperation(replace), writer); err != nil {
+		return DirectoryFile{}, err
+	}
 	return a.directoryFile(directory, stored), nil
 }
 

@@ -21,12 +21,10 @@ const Tag = `group:"runtimes"`
 type Stage int
 
 const (
-	// Dispatcher is a context's best-effort Domain Event dispatcher, which an
-	// Outbox hands every committed event, so it starts first and drains last.
-	Dispatcher Stage = iota + 1
 	// Relay is a context's Outbox Relay, which runs the records a commit
-	// hands it and those left by an earlier run.
-	Relay
+	// hands it and those left by an earlier run, so it starts first and
+	// stops last.
+	Relay Stage = iota + 1
 	// Retention is the purge loop of a context's Inbox or idempotency Guard.
 	Retention
 )

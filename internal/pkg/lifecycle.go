@@ -42,24 +42,23 @@ type processRuntimes struct {
 //
 // The Group starts, in this order, and shuts down in reverse:
 //
-//  1. Each context's best-effort Domain Event dispatcher, so the Outbox can
-//     hand it the events of the first commit.
-//  2. Each context's Outbox Relay, which runs the records the first commits
-//     hand it.
-//  3. The purge loops of each context's Inbox and idempotency Guard.
-//  4. The listener. The contexts composed in one process call each other's
+//  1. Each context's Outbox Relay, which runs every Domain Event handler
+//     after the commit that raised the event.
+//  2. The purge loops of each context's Inbox and idempotency Guard.
+//  3. The listener. The contexts composed in one process call each other's
 //     procedures over loopback, so it accepts calls before the consumers and
 //     lanes start and until they drained.
-//  5. The entry points that take work: the message consumers, then the task
+//  4. The entry points that take work: the message consumers, then the task
 //     lanes.
-//  6. Readiness, reported only once every entry point runs and withdrawn
+//  5. Readiness, reported only once every entry point runs and withdrawn
 //     first, so load balancers route to the process only while they run.
 //
 // So on stop, readiness is withdrawn, the consumers and lanes finish what
-// runs, the listener drains, and only then do the Relays and dispatchers
-// drain the events those raised; records a Relay leaves stay for the next
-// run. A runtime that stops serving on its own, such as a consumer after a
-// failed commit, shuts the process down with a failure exit code.
+// runs, the listener drains, and only then do the Relays stop; the records
+// of events those raised that a Relay leaves run on its next start, here or
+// in another process. A runtime that stops serving on its own, such as a
+// consumer after a failed commit, shuts the process down with a failure exit
+// code.
 var Lifecycle = fx.Module("internal.pkg.lifecycle",
 	fx.Invoke(func(lc fx.Lifecycle, in processRuntimes) error {
 		group, err := newGroup(in)

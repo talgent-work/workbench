@@ -6,6 +6,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 	"github.com/talgent-work/workbench/internal/business/marketplace/domain"
+	"github.com/talgent-work/workbench/internal/testsupport/eventtest"
 )
 
 const (
@@ -119,7 +120,8 @@ func TestConnectorLifecycleState(t *testing.T) {
 	require.NoError(t, private.Delete(alice, now))
 	events := private.Events()
 	require.Len(t, events, 1)
-	require.Equal(t, domain.PrivateConnectorDeleted{ConnectorID: private.ID, OwnerID: alice, OccurredAt: now.UTC()}, events[0])
+	require.Equal(t, domain.PrivateConnectorDeleted{ConnectorID: private.ID, OwnerID: alice}, eventtest.One(t, events[0]))
+	require.Equal(t, now.UTC(), events[0].(domain.PrivateConnectorDeleted).OccurredAt)
 	require.Empty(t, private.Events(), "events drain once")
 }
 

@@ -6,8 +6,10 @@ import (
 	"testing"
 	"time"
 
+	domainevent "github.com/go-jimu/components/event"
 	"github.com/stretchr/testify/require"
 	"github.com/talgent-work/workbench/internal/business/marketplace/domain"
+	"github.com/talgent-work/workbench/internal/testsupport/eventtest"
 )
 
 func changes(auth *domain.ProviderAuthorization) []domain.CredentialChange {
@@ -32,7 +34,9 @@ func TestCredentialChangesAreRecordedForConsumers(t *testing.T) {
 	auth := providerAuthorizationForTest(t, now.Add(time.Minute))
 	require.Empty(t, changes(auth), "a new authorization has no consumers to tell")
 	require.NoError(t, auth.RenewCredentials(ctx, now, 5*time.Minute, false, renewing))
-	require.Equal(t, []any{domain.CredentialChanged{AuthorizationID: auth.ID, Change: domain.CredentialRenewed, OccurredAt: now}}, []any{auth.Events()[0]})
+	recorded := auth.Events()
+	require.Equal(t, []domainevent.Event{domain.CredentialChanged{AuthorizationID: auth.ID, Change: domain.CredentialRenewed}}, eventtest.Named(t, recorded[:1]))
+	require.Equal(t, now, recorded[0].(domain.CredentialChanged).OccurredAt)
 	require.Empty(t, auth.Events(), "draining empties the record")
 	require.NoError(t, auth.RenewCredentials(ctx, now, 5*time.Minute, false, renewing))
 	require.Empty(t, changes(auth), "a credential still valid is not renewed again")

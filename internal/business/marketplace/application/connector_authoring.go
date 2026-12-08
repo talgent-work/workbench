@@ -121,8 +121,10 @@ func (a *Application) WithdrawConnectorAsOperator(ctx context.Context, id string
 	return connector.Name, a.connectors.Save(ctx, connector)
 }
 
-// DeleteConnector ends an owned Private Connector's existence; the Policy
-// Remove deleted Connector's installation follows in process.
+// DeleteConnector ends an owned Private Connector's existence and dispatches
+// its events in one transaction, so the deletion commits with their records;
+// the Policy Remove deleted Connector's installation follows in process once
+// it committed.
 func (a *Application) DeleteConnector(ctx context.Context, command ConnectorCommand) error {
 	connector, err := a.ownedConnector(ctx, command)
 	if err != nil {
@@ -131,10 +133,17 @@ func (a *Application) DeleteConnector(ctx context.Context, command ConnectorComm
 	if err := connector.Delete(command.OwnerID, time.Now()); err != nil {
 		return err
 	}
-	if err := a.connectors.Delete(ctx, connector); err != nil {
+	events := connector.Events()
+	err = a.transactions.Within(ctx, func(ctx context.Context) error {
+		if err := a.connectors.Delete(ctx, connector); err != nil {
+			return err
+		}
+		return a.events.DispatchAll(ctx, events)
+	})
+	if err != nil {
 		return err
 	}
-	for _, event := range connector.Events() {
+	for _, event := range events {
 		if deleted, ok := event.(domain.PrivateConnectorDeleted); ok {
 			a.removeDeletedConnectorInstallation(ctx, deleted)
 		}

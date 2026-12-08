@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/Masterminds/semver/v3"
+
+	"github.com/talgent-work/workbench/internal/pkg/occurrence"
 )
 
 // DeskState is a Desk's lifecycle state.
@@ -41,7 +43,7 @@ func openDesk(run RunAdmission, computerID string, state DeskState) (*Desk, erro
 		return nil, err
 	}
 	if state == DeskStateOccupied {
-		desk.record(DeskOccupied{DeskID: desk.ID, WorkID: desk.WorkID})
+		desk.record(DeskOccupied{Occurrence: occurrence.At(run.Now), DeskID: desk.ID, WorkID: desk.WorkID})
 	}
 	return desk, nil
 }
@@ -56,31 +58,31 @@ func (d *Desk) Validate() error {
 // Serves reports whether this Desk is the one opened for workID.
 func (d *Desk) Serves(workID string) bool { return d.WorkID == workID }
 
-// TakeSeat takes the room its Computer assigned to it. A Desk already seated
-// keeps its seat.
+// TakeSeat takes the room its Computer assigned to it, recording DeskSeated
+// at now. A Desk already seated keeps its seat.
 func (d *Desk) TakeSeat(now time.Time) error {
 	switch d.State {
 	case DeskStateOccupied:
 		return nil
 	case DeskStateWaiting:
 		d.State, d.Since = DeskStateOccupied, now.UTC()
-		d.record(DeskOccupied{DeskID: d.ID, WorkID: d.WorkID})
+		d.record(DeskSeated{Occurrence: occurrence.At(now), DeskID: d.ID, ComputerID: d.ComputerID, WorkID: d.WorkID})
 		return nil
 	default:
 		return fmt.Errorf("%w: a vacated Desk takes no seat", ErrInvalidDesk)
 	}
 }
 
-// Leave vacates the Desk once its run's process has ended and its compute is
-// released, its seated run can no longer start, or its waiting run is
-// withdrawn. Leaving again does nothing.
-func (d *Desk) Leave() {
+// Leave vacates the Desk at now once its run's process has ended and its
+// compute is released, its seated run can no longer start, or its waiting
+// run is withdrawn. Leaving again does nothing.
+func (d *Desk) Leave(now time.Time) {
 	if d.State == DeskStateVacated {
 		return
 	}
 	seated := d.State == DeskStateOccupied
 	d.State = DeskStateVacated
-	d.record(DeskVacated{DeskID: d.ID, ComputerID: d.ComputerID, WorkID: d.WorkID, Demand: d.Demand, Seated: seated})
+	d.record(DeskVacated{Occurrence: occurrence.At(now), DeskID: d.ID, ComputerID: d.ComputerID, WorkID: d.WorkID, Demand: d.Demand, Seated: seated})
 }
 
 func (d *Desk) record(event Event) {

@@ -2,6 +2,7 @@ package application_test
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 
@@ -78,6 +79,37 @@ func (d desks) ListOpen(_ context.Context, computerID string) ([]*domain.Desk, e
 
 type inline struct{}
 
+// dispatched records the events each use case dispatched to Computer's
+// Outbox, in dispatch order.
+type dispatched struct {
+	mu     sync.Mutex
+	events []domain.Event
+}
+
+func (d *dispatched) Dispatch(ctx context.Context, event domain.Event) error {
+	return d.DispatchAll(ctx, []domain.Event{event})
+}
+
+func (d *dispatched) DispatchAll(_ context.Context, events []domain.Event) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.events = append(d.events, events...)
+	return nil
+}
+
+// dispatchedOf returns the dispatched events of type E, in dispatch order.
+func dispatchedOf[E domain.Event](d *dispatched) []E {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	var of []E
+	for _, event := range d.events {
+		if e, ok := event.(E); ok {
+			of = append(of, e)
+		}
+	}
+	return of
+}
+
 func (inline) Within(ctx context.Context, fn func(context.Context) error) error { return fn(ctx) }
 
 // quota is the Cloud Capacity a test cluster's quota gives now.
@@ -91,7 +123,7 @@ func newApp(t *testing.T, capacity domain.Room) (*application.Application, *memo
 	t.Helper()
 	m := &memory{computers: map[string]domain.Computer{}, desks: map[string]domain.Desk{}}
 	q := &quota{room: capacity}
-	app := application.NewApplication(application.Dependencies{Computers: m, Desks: desks{m}, Transactions: inline{}, CloudCapacity: q,
+	app := application.NewApplication(application.Dependencies{Computers: m, Desks: desks{m}, Transactions: inline{}, CloudCapacity: q, Events: &dispatched{},
 		Cloud: application.Cloud{ID: cloudID, Name: "Cloud", RunDemand: oneRun}, Now: time.Now})
 	require.NoError(t, app.EnsureCloud(context.Background()))
 	return app, m, q
@@ -153,7 +185,7 @@ func TestRepeatedAdmissionOfADeskReturnsItsAnswer(t *testing.T) {
 // as outdated; one at it seats the run.
 func TestAManagedComputerBelowTheMinimumVersionTakesNoRun(t *testing.T) {
 	m := &memory{computers: map[string]domain.Computer{}, desks: map[string]domain.Desk{}}
-	app := application.NewApplication(application.Dependencies{Computers: m, Desks: desks{m}, Transactions: inline{}, CloudCapacity: &quota{room: oneRun},
+	app := application.NewApplication(application.Dependencies{Computers: m, Desks: desks{m}, Transactions: inline{}, CloudCapacity: &quota{room: oneRun}, Events: &dispatched{},
 		Cloud: application.Cloud{ID: cloudID, Name: "Cloud", RunDemand: oneRun}, MinimumVersion: "0.4.0", Now: time.Now})
 	require.Equal(t, "0.4.0", app.MinimumVersion(), "the machine is told the minimum admission uses")
 	laptop := domain.Computer{ID: uuid.NewString(), Kind: domain.KindManaged, OwnerID: "owner", Name: "Laptop", Capacity: domain.Room{Desks: 2}, Policy: domain.AdmissionReject,

@@ -15,18 +15,17 @@ import (
 	"github.com/talgent-work/workbench/internal/pkg/runtimes"
 )
 
-// The Group starts every context's dispatchers, then their Relays, then the
-// purge loops, and only then the consumers, whatever order the modules
-// provided them in; it shuts them down in reverse, so the events the
-// consumers raised are drained after they stopped.
+// The Group starts every context's Relays, then the purge loops, and only
+// then the consumers, whatever order the modules provided them in; it shuts
+// them down in reverse, so the Relays run the events the consumers raised
+// until they stopped.
 func TestTheGroupStartsRuntimesByStageBeforeTheEntryPoints(t *testing.T) {
 	var journal journal
 	in := processRuntimes{
 		Runtimes: []runtimes.Runtime{
 			{Name: "storage.idempotency", Stage: runtimes.Retention, Service: journal.service("storage.idempotency")},
 			{Name: "agent.outbox", Stage: runtimes.Relay, Service: journal.service("agent.outbox")},
-			{Name: "marketplace.eventbus", Stage: runtimes.Dispatcher, Service: journal.service("marketplace.eventbus")},
-			{Name: "agent.eventbus", Stage: runtimes.Dispatcher, Service: journal.service("agent.eventbus")},
+			{Name: "marketplace.inbox", Stage: runtimes.Retention, Service: journal.service("marketplace.inbox")},
 			{Name: "account.outbox", Stage: runtimes.Relay, Service: journal.service("account.outbox")},
 		},
 		Consumers:  []*messagebus.Consumer{{Group: "agent-desk-assignments", Service: journal.service("consumer")}},
@@ -40,14 +39,12 @@ func TestTheGroupStartsRuntimesByStageBeforeTheEntryPoints(t *testing.T) {
 	require.NoError(t, group.Shutdown(context.Background()))
 
 	require.Equal(t, []string{
-		"start agent.eventbus", "start marketplace.eventbus",
 		"start account.outbox", "start agent.outbox",
-		"start storage.idempotency",
+		"start marketplace.inbox", "start storage.idempotency",
 		"start consumer",
 		"stop consumer",
-		"stop storage.idempotency",
+		"stop storage.idempotency", "stop marketplace.inbox",
 		"stop agent.outbox", "stop account.outbox",
-		"stop marketplace.eventbus", "stop agent.eventbus",
 	}, journal.entries())
 }
 

@@ -13,7 +13,15 @@ to each of the databases named by `ACCOUNT_MYSQL_DATABASE`, `AGENT_MYSQL_DATABAS
 `WORKBENCH_MYSQL_DATABASE`, then deploy `controlplane` of this release; an earlier `controlplane`
 keeps running against the new tables. The optional `outbox`, `inbox` and `idempotency` sections of
 the controlplane configuration set their policies; every field left out takes its default. The
-Outbox owner defaults to the hostname, the pod name in Kubernetes. A rollback leaves the tables.
+Outbox owner defaults to the hostname, the pod name in Kubernetes.
+
+Every Integration Message now commits with the change it reports and is published until Kafka
+accepts it, so a broker outage delays a message and no longer loses it; consumers already
+deduplicate the repeats by the payload's `event_id`, now the same on every retry. Every reaction to
+a Domain Event runs the same way, after commit, until it succeeds. A message's time is now when its
+fact occurred, not when it was sent. A rollback leaves the tables; let each context's Relay drain
+its records (no row left with `status` 1 in any `*_outbox_records` table) before rolling back, since
+an earlier `controlplane` never publishes them.
 
 ## The release that gives a person's Works their Personal Variables
 

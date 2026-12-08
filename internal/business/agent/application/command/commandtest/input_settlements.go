@@ -5,23 +5,25 @@ import (
 	"sync"
 
 	"github.com/talgent-work/workbench/internal/business/agent/application/command"
+	"github.com/talgent-work/workbench/internal/business/agent/domain"
 )
 
-// InputSettlements records the Platform Input Settlements published.
+// InputSettlements records the settlements committed on their own; Err
+// fails the commit.
 type InputSettlements struct {
 	mu       sync.Mutex
-	Reported []command.InputSettlement
+	Reported []domain.InputSettled
 	Err      error
 }
 
-var _ command.AgentPublisherPort = (*InputSettlements)(nil)
+var _ command.SettledInputs = (*InputSettlements)(nil)
 
-func (s *InputSettlements) PublishInputSettled(_ context.Context, settlement command.InputSettlement) error {
+func (s *InputSettlements) Commit(_ context.Context, settled ...domain.InputSettled) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.Err != nil {
 		return s.Err
 	}
-	s.Reported = append(s.Reported, settlement)
+	s.Reported = append(s.Reported, settled...)
 	return nil
 }

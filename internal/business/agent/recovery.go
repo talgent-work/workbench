@@ -68,16 +68,16 @@ var RecoveryModule = fx.Module("agent.recovery",
 		// and for the recovery of each Work owed a Resume.
 		fx.Annotate(command.NewComputerReconnectionHandler, fx.As(fx.Self()), fx.As(new(application.OwedResumes))),
 		application.NewRecovery,
-		// A Closed Work's Work Reclamation Request is queued on the
-		// recovery queue, which delivers it to Storage, before its closure
-		// commits.
-		eventhandler.NewWorkReclamations,
+		// The consequences of closing a Work, and a Closed Work's Work
+		// Reclamation Request, are queued on the recovery queue by must-run
+		// handlers of the Work's events.
+		fx.Annotate(func(r *application.Recovery) *application.Recovery { return r }, fx.As(new(eventhandler.WorkRecovery))),
 		command.NewReconcileExecutionHandler,
 		fx.Annotate(taskprocessor.RecoveryProcessors, fx.ResultTags(pkgtaskqueue.ProcessorsTag(RecoveryQueue))),
 		fx.Annotate(taskprocessor.PreparationProcessors, fx.ResultTags(pkgtaskqueue.ProcessorsTag(PreparationQueue))),
 		fx.Annotate(newRecoverySweep, fx.ResultTags(pkgtaskqueue.PeriodicTaskTag(RecoveryQueue))),
 	),
-	fx.Invoke(wireRecoveryWakes, sweepOnStart),
+	fx.Invoke(wireRecoveryWakes, bindRecoveryHandlers, sweepOnStart),
 )
 
 func newRecoverySweep(cfg RecoveryConfig) (componenttask.Periodic, error) {
@@ -114,11 +114,9 @@ func sweepOnStart(lc fx.Lifecycle, cfg RecoveryConfig, recovery *application.Rec
 }
 
 // wireRecoveryWakes connects commits to recovery.
-func wireRecoveryWakes(recovery *application.Recovery, updates *workStateUpdates, works *committedWorks, reclamations *eventhandler.WorkReclamations, executions *committedExecutions, closures *eventhandler.WorkClosures, logger *slog.Logger) {
-	works.reclamations = reclamations
+func wireRecoveryWakes(recovery *application.Recovery, updates *workStateUpdates, executions *committedExecutions, logger *slog.Logger) {
 	updates.wakeWork = deferredWake(logger, "work", recovery.WakeWork)
 	executions.wake = deferredWake(logger, "execution", recovery.WakeExecution)
-	closures.Wake = deferredWake(logger, "work_closure", recovery.WakeWork)
 }
 
 // deferredWake never fails the committed change that triggers it: a failed wake

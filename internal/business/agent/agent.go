@@ -7,8 +7,6 @@ import (
 	"time"
 
 	"connectrpc.com/connect/v2"
-	domainevent "github.com/go-jimu/components/event"
-	"github.com/go-jimu/components/event/inmem"
 	"github.com/talgent-work/workbench/internal/pkg/connectrpc"
 	"github.com/talgent-work/workbench/internal/pkg/eventbus"
 	"github.com/talgent-work/workbench/internal/pkg/messagebus"
@@ -68,20 +66,19 @@ type RPCConfig struct {
 var Module = fx.Module("domain.agent",
 	pluginCatalogModule,
 	database.Bind("execution"),
-	// pkg.Lifecycle starts the dispatcher and the Relay before anything that
-	// raises Agent's Domain Events, and drains them after it all stopped.
-	eventbus.BestEffort(Context),
+	// Agent's Outbox is the dispatcher of its use cases; pkg.Lifecycle runs
+	// its Relay, which runs every handler of Agent's Domain Events after
+	// commit until it succeeds.
 	eventbus.Outbox(Context),
+	eventHandlers,
 	// Agent's Message Handlers apply each message once in its Inbox.
 	messagebus.Inbox(Context),
 	fx.Invoke(fx.Annotate(RegisterRPCHandlers, fx.ParamTags(``, ``, ``, `optional:"true"`))),
 	fx.Invoke(RegisterStandaloneWorkHandlers),
 	fx.Provide(fx.Annotate(agentaccount.NewClient, fx.As(new(command.AccountPort)))),
 	fx.Provide(standalonework.New, fx.Private),
-	fx.Provide(newLiveStreamPublisher, newWorkStateUpdates),
-	fx.Provide(func(d *inmem.Dispatcher) domainevent.Dispatcher { return d }, fx.Private),
-	fx.Provide(eventhandler.NewWorkAccessWithdrawals),
-	fx.Provide(eventhandler.NewWorkClosures),
+	fx.Provide(fx.Annotate(newLiveStreamPublisher, fx.As(new(eventhandler.LiveStreamPort)), fx.As(new(command.StreamAccessPort)))),
+	fx.Provide(newWorkStateUpdates),
 	// Every run of a Work takes a Desk on its Computer.
 	fx.Provide(fx.Annotate(newComputerClient, fx.As(new(command.ComputerPort)))),
 	// Each run of a Work is an AgentExecution; the Policies between the two
@@ -92,7 +89,6 @@ var Module = fx.Module("domain.agent",
 	fx.Provide(newPersonalVariableSealer, fx.Private),
 	fx.Provide(fx.Annotate(infrastructure.NewPersonalVariableSetRepository, fx.As(new(domain.PersonalVariableSetRepository)))),
 	fx.Provide(command.NewExecutionCoordination),
-	fx.Provide(eventhandler.NewBeginExecution, eventhandler.NewRequestProcessExit, eventhandler.NewRetireExecution, eventhandler.NewApplyExecutionReport, eventhandler.NewRecordCheckouts, eventhandler.NewConfirmComputeRelease),
 	// Storage owns every space a Work uses; the workspace reader reads a
 	// Cloud Work's Session Workspace through the same client.
 	fx.Provide(fx.Annotate(newStorageClient, fx.As(new(command.StoragePort)), fx.As(new(workspacereading.StorageViews)))),
@@ -104,11 +100,8 @@ var Module = fx.Module("domain.agent",
 		command.NewEnvironmentSupplies,
 	),
 	workspaceReading,
-	fx.Invoke(subscribeEventHandlers),
 	fx.Provide(application.NewRequiredResponseReader),
 	fx.Provide(fx.Annotate(command.NewInputAcceptance, fx.As(new(command.WorkInputs)))),
-	// Agent's Published Facts go out through the deployment's publisher.
-	fx.Provide(fx.Annotate(infrastructure.NewAgentPublisher, fx.As(new(command.AgentPublisherPort))), fx.Private),
 	fx.Provide(fx.Annotate(infrastructure.NewAgentDefinitionQueryRepository, fx.As(new(query.AgentDefinitionQueryRepository)))),
 	fx.Provide(func() func() time.Time { return time.Now }, fx.Private),
 	fx.Provide(BuiltInPluginsConfig.Plugins, fx.Private),
@@ -196,28 +189,4 @@ func RegisterStandaloneWorkHandlers(server connectrpc.Server, works *standalonew
 		agentpublicv2connect.RegisterWorkServiceHandler(s, transport.NewStandaloneWorkHandler(works))
 		agentpublicv1connect.RegisterWorkFileServiceHandler(s, transport.NewWorkFileHandler(works))
 	}, connectrpc.WithInterceptors(authn.NewPrincipalInterceptor()))
-}
-
-// eventSubscriptions are the handlers of Agent's domain events.
-type eventSubscriptions struct {
-	fx.In
-	Dispatcher  *inmem.Dispatcher
-	Withdrawals *eventhandler.WorkAccessWithdrawals
-	Closures    *eventhandler.WorkClosures
-	Begin       *eventhandler.BeginExecution
-	Exit        *eventhandler.RequestProcessExit
-	Retire      *eventhandler.RetireExecution
-	Reports     *eventhandler.ApplyExecutionReport
-	Checkouts   *eventhandler.RecordCheckouts
-	Releases    *eventhandler.ConfirmComputeRelease
-	Logger      *slog.Logger
-}
-
-func subscribeEventHandlers(in eventSubscriptions) error {
-	for _, handler := range []domainevent.Handler{in.Withdrawals, in.Closures, in.Begin, in.Exit, in.Retire, in.Reports, in.Checkouts, in.Releases} {
-		if err := in.Dispatcher.Subscribe(eventbus.Logging(in.Logger, handler)); err != nil {
-			return err
-		}
-	}
-	return nil
 }

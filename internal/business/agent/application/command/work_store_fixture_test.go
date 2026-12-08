@@ -5,6 +5,7 @@ import (
 	"sync"
 
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
+	"github.com/talgent-work/workbench/internal/testsupport/eventtest"
 )
 
 // feedbackSessionStore holds one Work, standing in for the AgentWork
@@ -19,8 +20,10 @@ type feedbackSessionStore struct {
 	// answerErr fails it once after writing the Work, an answer lost after
 	// the commit landed.
 	commitErr, answerErr error
-	// committed are the Domain Events of every successful save, in order.
+	// committed are the Domain Events of every successful save, in order,
+	// without their Occurrence; recorded are the same as recorded.
 	committed []domain.Event
+	recorded  []domain.Event
 }
 
 var _ domain.AgentWorkRepository = (*feedbackSessionStore)(nil)
@@ -46,7 +49,9 @@ func (s *feedbackSessionStore) Save(_ context.Context, session *domain.AgentWork
 	s.session = session
 	s.saves++
 	if session.Events != nil {
-		s.committed = append(s.committed, session.Events.Drain()...)
+		drained := session.Events.Drain()
+		s.recorded = append(s.recorded, drained...)
+		s.committed = append(s.committed, eventtest.Stripped(drained)...)
 	}
 	return s.loseAnswer()
 }

@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect/v2"
-	integrationmessage "github.com/go-jimu/components/message"
+	"github.com/go-jimu/components/event"
 	"github.com/go-jimu/components/transaction"
 	"github.com/google/uuid"
 	goredis "github.com/redis/go-redis/v9"
@@ -26,10 +26,10 @@ import (
 	"github.com/talgent-work/contracts/gen/go/computer/private/v1/computerprivatev1connect"
 	"github.com/talgent-work/contracts/gen/go/computer/public/v1/computerpublicv1connect"
 	"github.com/talgent-work/workbench/internal/business/computer/application"
-	"github.com/talgent-work/workbench/internal/business/computer/application/messagepublisher"
 	"github.com/talgent-work/workbench/internal/business/computer/domain"
 	"github.com/talgent-work/workbench/internal/business/computer/infrastructure"
 	"github.com/talgent-work/workbench/internal/business/computer/infrastructure/cluster"
+	"github.com/talgent-work/workbench/internal/business/computer/infrastructure/publication"
 	"github.com/talgent-work/workbench/internal/business/computer/infrastructure/registration"
 	transport "github.com/talgent-work/workbench/internal/business/computer/transport/connectrpc"
 	"github.com/talgent-work/workbench/internal/pkg/authn"
@@ -112,6 +112,8 @@ const Context = "computer"
 var Module = fx.Module("domain.computer",
 	database.Bind(Database),
 	eventbus.Outbox(Context),
+	// Every message Computer publishes leaves through its Outbox.
+	fx.Invoke(publication.Bind),
 	fx.Provide(
 		fx.Private,
 		func() func() time.Time { return time.Now },
@@ -134,13 +136,10 @@ type dependencies struct {
 	Registrations *registration.Store
 	Connections   *infrastructure.GatewayConnections
 	Client        kubernetes.Interface
-	// Bus publishes Desk Assigned and Presence changes; without it Agent
-	// finds seated Desks and its Works' Disconnections only by asking.
-	Bus       integrationmessage.Publisher `optional:"true"`
-	Config    Config
-	Now       func() time.Time
-	Logger    *slog.Logger
-	Lifecycle fx.Lifecycle
+	Events        event.Dispatcher
+	Config        Config
+	Now           func() time.Time
+	Logger        *slog.Logger
 }
 
 func newApplication(deps dependencies) (*application.Application, error) {
@@ -161,43 +160,9 @@ func newApplication(deps dependencies) (*application.Application, error) {
 	}
 	return application.NewApplication(application.Dependencies{
 		Computers: deps.Computers, Desks: deps.Desks, Transactions: deps.Transactions, CloudCapacity: quota, Queries: deps.Queries,
-		Registrations: deps.Registrations, Connections: deps.Connections, Cloud: cloud, MinimumVersion: config.MinimumVersion, Now: deps.Now, Logger: deps.Logger,
-		Seatings: seatings(deps.Lifecycle, deps.Bus, deps.Logger), Presences: presences(deps.Lifecycle, deps.Bus, deps.Logger),
-		Removals: removals(deps.Lifecycle, deps.Bus, deps.Logger),
+		Registrations: deps.Registrations, Connections: deps.Connections, Cloud: cloud, MinimumVersion: config.MinimumVersion,
+		Events: deps.Events, Now: deps.Now, Logger: deps.Logger,
 	}), nil
-}
-
-// removals publishes Computer Removed on the bus until the application
-// stops, or not at all without one.
-func removals(lc fx.Lifecycle, bus integrationmessage.Publisher, logger *slog.Logger) application.Removals {
-	if bus == nil {
-		return nil
-	}
-	publisher := messagepublisher.NewRemovals(bus, logger)
-	lc.Append(fx.StopHook(publisher.Stop))
-	return publisher
-}
-
-// seatings publishes on the bus until the application stops, or not at all
-// without one.
-func seatings(lc fx.Lifecycle, bus integrationmessage.Publisher, logger *slog.Logger) application.Seatings {
-	if bus == nil {
-		return nil
-	}
-	publisher := messagepublisher.NewSeatings(bus, logger)
-	lc.Append(fx.StopHook(publisher.Stop))
-	return publisher
-}
-
-// presences publishes Presence changes on the bus until the application
-// stops, or not at all without one.
-func presences(lc fx.Lifecycle, bus integrationmessage.Publisher, logger *slog.Logger) application.Presences {
-	if bus == nil {
-		return nil
-	}
-	publisher := messagepublisher.NewPresences(bus, logger)
-	lc.Append(fx.StopHook(publisher.Stop))
-	return publisher
 }
 
 // presenceSweep is how often a replica looks for Managed Computers whose
