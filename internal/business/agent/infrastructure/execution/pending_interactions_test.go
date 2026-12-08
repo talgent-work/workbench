@@ -30,7 +30,9 @@ func (pendingServer) ListPendingInteractions(context.Context, *dispatcherprivate
 // The rules Always allow remembers reach the Work's reader as the Harness
 // suggested them.
 func TestPendingInteractionsCarryTheSuggestedRules(t *testing.T) {
-	handler := connecttest.Handler(func(s *connect.Server) { dispatcherprivatev1connect.RegisterExecutionServiceHandler(s, pendingServer{}) })
+	handler := connecttest.Handler(func(s *connect.Server) {
+		dispatcherprivatev1connect.RegisterExecutionServiceHandler(s, pendingServer{})
+	})
 	remote := httptest.NewServer(handler)
 	t.Cleanup(remote.Close)
 	control := execution.NewDispatcherControl(remote.Client(), remote.URL, "control-test")
