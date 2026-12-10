@@ -6,6 +6,8 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/go-jimu/components/logging"
+
 	domainevent "github.com/go-jimu/components/event"
 	"github.com/go-jimu/components/transaction"
 	jimuxorm "github.com/go-jimu/contrib/transaction/xorm"
@@ -110,6 +112,6 @@ func (r *workStateUpdates) publish(ctx context.Context, id string) {
 		err = r.stream.PublishWorkState(ctx, state)
 	}
 	if err != nil {
-		r.logger.WarnContext(ctx, "publish committed Session state failed", slog.String("agent_work_id", id), slog.Any("error", err))
+		r.logger.WarnContext(ctx, "publish committed Session state failed", slog.String("agent_work_id", id), logging.Error(err))
 	}
 }

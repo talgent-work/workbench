@@ -12,6 +12,8 @@ import (
 	"net/http"
 	"path"
 
+	"github.com/go-jimu/components/logging"
+
 	"github.com/talgent-work/workbench/internal/business/agent/application"
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
 )
@@ -90,7 +92,7 @@ func writeError(w http.ResponseWriter, r *http.Request, err error, logger *slog.
 		return
 	default:
 		// The link is a grant; only the failure is logged.
-		logger.WarnContext(r.Context(), "workspace file not served", slog.Any("error", err))
+		logger.WarnContext(r.Context(), "workspace file not served", logging.Error(err))
 	}
 	securityHeaders(w)
 	http.Error(w, message, status)

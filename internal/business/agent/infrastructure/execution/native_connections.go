@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/go-jimu/components/logging"
+
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
 	"github.com/samber/oops"
@@ -290,7 +292,7 @@ func withdrawUnlaunchedVariables(ctx context.Context, delivery variableDelivery,
 	defer cancel()
 	if err := delivery.withdrawVariables(ctx, record, client); err != nil {
 		slog.Default().WarnContext(ctx, "personal variables of a failed launch not withdrawn",
-			slog.String("work_id", record.SessionID), slog.String("execution_id", record.ID), slog.Any("error", err))
+			slog.String("work_id", record.SessionID), slog.String("execution_id", record.ID), logging.Error(err))
 	}
 }
 

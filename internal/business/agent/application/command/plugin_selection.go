@@ -5,6 +5,8 @@ import (
 	"log/slog"
 	"strings"
 
+	"github.com/go-jimu/components/logging"
+
 	"github.com/talgent-work/workbench/internal/business/agent/application/access"
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
 )
@@ -99,7 +101,7 @@ func (u *CatalogPluginUpgrades) CurrentReleases(ctx context.Context, catalogUser
 		}
 		if err != nil {
 			u.logger.WarnContext(ctx, "plugin's current release could not be resolved; the start uses the declarations the Work last took",
-				slog.String("plugin", plugin.Release.Slug), slog.String("last_taken_version", plugin.Release.Version), slog.Any("error", err))
+				slog.String("plugin", plugin.Release.Slug), slog.String("last_taken_version", plugin.Release.Version), logging.Error(err))
 			continue
 		}
 		releases = append(releases, release)

@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"log/slog"
 
+	"github.com/go-jimu/components/logging"
+
 	"github.com/google/uuid"
 
 	"github.com/talgent-work/workbench/internal/business/agent/application/query"
@@ -69,7 +71,7 @@ func (h *ComputerReconnectionHandler) Reconnected(ctx context.Context, computerI
 		}
 		for _, id := range ids {
 			if err := h.retryResume(ctx, id); err != nil {
-				h.logger.WarnContext(ctx, "agent: owed Resume not retried on reconnection; the Work's recovery retries it", "computer_id", computerID, "work_id", id, "error", err)
+				h.logger.WarnContext(ctx, "agent: owed Resume not retried on reconnection; the Work's recovery retries it", "computer_id", computerID, "work_id", id, logging.Error(err))
 			}
 		}
 		after = ids[len(ids)-1]
@@ -125,7 +127,7 @@ func (h *ComputerReconnectionHandler) retryResume(ctx context.Context, workID st
 		return errors.Join(err, recorded)
 	}
 	h.logger.ErrorContext(ctx, "owed resume abandoned", slog.String("work_id", workID), slog.String("computer_id", work.ComputerID),
-		slog.Int("attempts", domain.ReachResumeAttempts), slog.Any("error", err))
+		slog.Int("attempts", domain.ReachResumeAttempts), logging.Error(err))
 	return nil
 }
 

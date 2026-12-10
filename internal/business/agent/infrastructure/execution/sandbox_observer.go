@@ -6,6 +6,8 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/go-jimu/components/logging"
+
 	jimuxorm "github.com/go-jimu/contrib/transaction/xorm"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -116,9 +118,9 @@ func (o *SandboxObserver) next(ctx context.Context, labels workqueue.TypedRateLi
 	}
 	switch {
 	case err != nil && labels.NumRequeues(label) >= o.retries:
-		o.logger.ErrorContext(attempt, "sandbox observation abandoned", slog.String("ownership_label", label), slog.Int("retries", o.retries), slog.Any("error", err))
+		o.logger.ErrorContext(attempt, "sandbox observation abandoned", slog.String("ownership_label", label), slog.Int("retries", o.retries), logging.Error(err))
 	case err != nil:
-		o.logger.WarnContext(attempt, "sandbox observation will be retried", slog.String("ownership_label", label), slog.Any("error", err))
+		o.logger.WarnContext(attempt, "sandbox observation will be retried", slog.String("ownership_label", label), logging.Error(err))
 		labels.AddRateLimited(label)
 		return true
 	case !found:

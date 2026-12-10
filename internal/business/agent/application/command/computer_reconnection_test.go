@@ -224,7 +224,7 @@ func TestAnOwedResumeWhoseRetriesKeepFailingIsSpent(t *testing.T) {
 	require.Contains(t, f.logs.String(), `"level":"ERROR","msg":"owed resume abandoned"`)
 	require.Contains(t, f.logs.String(), `"work_id":"`+f.sessions.session.ID+`"`)
 	require.Contains(t, f.logs.String(), `"computer_id":"`+f.sessions.session.ComputerID+`"`)
-	require.Contains(t, f.logs.String(), `"error":"the buffer is unavailable"`)
+	require.Contains(t, f.logs.String(), `"error":{"msg":"the buffer is unavailable"}`)
 
 	f.buffer.Err = nil
 	require.NoError(t, f.reconnection.RetryOwedResume(ctx, f.sessions.session.ID))

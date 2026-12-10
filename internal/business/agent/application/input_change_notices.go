@@ -4,6 +4,8 @@ import (
 	"context"
 	"log/slog"
 
+	"github.com/go-jimu/components/logging"
+
 	agenttask "github.com/talgent-work/workbench/internal/business/agent/application/task"
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
 )
@@ -29,7 +31,7 @@ func (r *Recovery) InputsChanged(ctx context.Context, change domain.InputChange)
 		if err != nil && r.app.Logger != nil {
 			// The fact is handled again until every notice is queued; this
 			// names the Work whose notice it has not queued yet.
-			r.app.Logger.WarnContext(ctx, "input change notice not queued", slog.String("work_id", workID), slog.String("change_id", change.ID), slog.Any("error", err))
+			r.app.Logger.WarnContext(ctx, "input change notice not queued", slog.String("work_id", workID), slog.String("change_id", change.ID), logging.Error(err))
 		}
 		return err
 	}

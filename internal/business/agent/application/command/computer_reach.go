@@ -7,6 +7,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/go-jimu/components/logging"
+
 	"github.com/talgent-work/workbench/internal/business/agent/application/query"
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
 )
@@ -151,7 +153,7 @@ func (h *ComputerReachHandler) presenceChanged(ctx context.Context, consumer, me
 					return err
 				}
 				if err != nil {
-					h.logger.WarnContext(ctx, "agent: Presence not applied to a Work; its recovery applies it", "computer_id", computerID, "work_id", id, "error", err)
+					h.logger.WarnContext(ctx, "agent: Presence not applied to a Work; its recovery applies it", "computer_id", computerID, "work_id", id, logging.Error(err))
 				}
 			}
 			after = ids[len(ids)-1]

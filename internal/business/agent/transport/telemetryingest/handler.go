@@ -14,6 +14,8 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/go-jimu/components/logging"
+
 	collogspb "go.opentelemetry.io/proto/otlp/collector/logs/v1"
 	coltracepb "go.opentelemetry.io/proto/otlp/collector/trace/v1"
 	"google.golang.org/protobuf/proto"
@@ -139,7 +141,7 @@ func readBody(w http.ResponseWriter, r *http.Request) ([]byte, int, error) {
 // platform is logged without the token.
 func (h handler) reject(w http.ResponseWriter, r *http.Request, status int, message string, cause error) {
 	if cause != nil && !errors.Is(cause, context.Canceled) {
-		h.logger.WarnContext(r.Context(), "managed telemetry not forwarded", slog.Int("status", status), slog.Any("error", cause))
+		h.logger.WarnContext(r.Context(), "managed telemetry not forwarded", slog.Int("status", status), logging.Error(cause))
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	http.Error(w, message, status)
