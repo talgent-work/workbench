@@ -66,5 +66,5 @@ func TestATaskThatKeepsFailingEndsAtItsCeilingWithAnErrorLog(t *testing.T) {
 	require.Equal(t, int32(3), attempts.Load(), "one attempt and two retries, no more")
 	require.Contains(t, logs.String(), `"level":"ERROR"`)
 	require.Contains(t, logs.String(), `"task_id":"exhausted-1"`)
-	require.Contains(t, logs.String(), `"error":"downstream refused"`)
+	require.Contains(t, logs.String(), `"error":{"msg":"downstream refused"`)
 }
