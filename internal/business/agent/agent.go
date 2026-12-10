@@ -85,7 +85,7 @@ func (c RPCConfig) Validate() error {
 	return nil
 }
 
-var Module = fx.Module("domain.agent",
+var Module = fx.Module("business.agent",
 	pluginCatalogModule,
 	database.Bind("execution"),
 	// Agent's Outbox is the dispatcher of its use cases; pkg.Lifecycle runs
