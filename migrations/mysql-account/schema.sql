@@ -33,10 +33,9 @@ CREATE TABLE IF NOT EXISTS `account` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Account aggregate: one person on the platform';
 
 -- Owner: account
--- The Agent Account aggregate, identified by its Work (work_id) and only
--- ever inserted: it needs no id column of its own.
+-- The Agent Account aggregate, identified by its Work and only ever inserted.
 CREATE TABLE IF NOT EXISTS `agent_account` (
-  `work_id` varchar(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT 'The Work whose Agent this is; the subject of every agent Identity Token for it',
+  `id` varchar(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT 'Id of the Work whose Agent this is; the subject of every agent Identity Token for it',
   `work_caller_kind` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL COMMENT 'Kind of the Work Caller in whose name the Work was started',
   `work_caller_id` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL COMMENT 'Identity of the Work Caller within its kind',
   `work_key_kind` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL DEFAULT '' COMMENT 'Kind of the Work''s Work Key; empty for a Work without one',
@@ -52,7 +51,7 @@ CREATE TABLE IF NOT EXISTS `agent_account` (
   `created_at` bigint NOT NULL DEFAULT '0' COMMENT 'First Identity Token request in Unix milliseconds',
   `updated_at` bigint NOT NULL DEFAULT '0' COMMENT 'Last update time in Unix milliseconds',
   `deleted_at` bigint NOT NULL DEFAULT '0' COMMENT 'Deletion time in Unix milliseconds; 0 means active',
-  PRIMARY KEY (`work_id`)
+  PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Agent Account aggregate: the identity of one Work''s Agent, holding no secret';
 
 -- Owner: account

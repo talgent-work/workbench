@@ -91,7 +91,7 @@ func TestAgentAccountIssuesTheWorksAgentToken(t *testing.T) {
 	require.Equal(t, h.clock.Now().Add(agentTokenLifetime).Unix(), expires.Unix(), "valid seven days")
 	require.Equal(t, expires.Unix(), resp.GetExpiresAt().AsTime().Unix())
 
-	rows, err := h.engine.QueryString("SELECT * FROM agent_account WHERE work_id = ?", work)
+	rows, err := h.engine.QueryString("SELECT * FROM agent_account WHERE id = ?", work)
 	require.NoError(t, err)
 	require.Len(t, rows, 1, "the first request created the Agent Account")
 	stored := rows[0]
@@ -148,7 +148,7 @@ func TestAgentAccountRefusesIncompleteWorkFacts(t *testing.T) {
 		incomplete(request)
 		_, err := client.IssueWorkIdentityToken(asAgent(context.Background()), request)
 		require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err), name)
-		rows, err := h.engine.QueryString("SELECT work_id FROM agent_account WHERE work_id = ?", work)
+		rows, err := h.engine.QueryString("SELECT id FROM agent_account WHERE id = ?", work)
 		require.NoError(t, err)
 		require.Empty(t, rows, "%s opens no Agent Account", name)
 	}
