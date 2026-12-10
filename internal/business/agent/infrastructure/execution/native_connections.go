@@ -12,10 +12,10 @@ import (
 	"time"
 
 	"github.com/go-jimu/components/logging"
+	"github.com/samber/oops"
 
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
-	"github.com/samber/oops"
 	dispatcherprivatev1 "github.com/talgent-work/contracts/gen/go/dispatcher/private/v1"
 	"github.com/talgent-work/contracts/gen/go/dispatcher/private/v1/dispatcherprivatev1connect"
 	"github.com/talgent-work/workbench/internal/business/agent/application/command"
@@ -39,7 +39,7 @@ type NativeConnections struct {
 
 func NewNativeConnections(provisioning *Provisioning, credentials *SandboxCredentials, client *http.Client, address, token string) (*NativeConnections, error) {
 	if provisioning == nil || credentials == nil || client == nil || strings.TrimSpace(address) == "" || strings.TrimSpace(token) == "" {
-		return nil, errors.New("agent: provisioning, HTTP client and authenticated Dispatcher endpoint are required")
+		return nil, oops.New("agent: provisioning, HTTP client and authenticated Dispatcher endpoint are required")
 	}
 	return &NativeConnections{provisioning: provisioning, credentials: credentials, http: client, dispatcher: dispatcherprivatev1connect.NewExecutionServiceClient(connect.NewClient(connecthttp.NewTransport(client, address, connecthttp.WithReadMaxBytes(0)))), token: token}, nil
 }
@@ -120,17 +120,17 @@ func (n *NativeConnections) recordServiceAccess(ctx context.Context, record exec
 	}
 	encoded, err := json.Marshal(observed)
 	if err != nil {
-		return err
+		return oops.Wrap(err)
 	}
 	var prior []serviceAccessRecord
 	if len(record.ServiceAccessJSON) > 0 {
 		if err := json.Unmarshal(record.ServiceAccessJSON, &prior); err != nil {
-			return err
+			return oops.Wrap(err)
 		}
 	}
 	previous, err := json.Marshal(prior)
 	if err != nil {
-		return err
+		return oops.Wrap(err)
 	}
 	if bytes.Equal(encoded, previous) {
 		return nil
@@ -326,7 +326,7 @@ func (n *NativeConnections) connect(ctx context.Context, record executionRecord,
 	info.RequestHeader().Set("Authorization", "Bearer "+n.token)
 	if _, err := n.dispatcher.Connect(ctx, request); err != nil {
 		if ctx.Err() != nil {
-			return ctx.Err()
+			return oops.Wrap(ctx.Err())
 		}
 		return oops.With("operation", "connect_native_execution").Wrap(err)
 	}

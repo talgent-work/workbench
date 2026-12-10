@@ -5,11 +5,11 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/samber/oops"
 	"github.com/talgent-work/workbench/internal/business/agent/application/command"
 
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
-	"github.com/samber/oops"
 	dispatcherprivatev1 "github.com/talgent-work/contracts/gen/go/dispatcher/private/v1"
 	"github.com/talgent-work/contracts/gen/go/dispatcher/private/v1/dispatcherprivatev1connect"
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
@@ -169,7 +169,7 @@ func (c *DispatcherControl) GetThinkingLevel(ctx context.Context, workID string)
 // stream now; the caller may retry once it is reattached.
 func unobservedError(ctx context.Context, workID string, operation string, err error) error {
 	if ctx.Err() != nil {
-		return ctx.Err()
+		return oops.Wrap(ctx.Err())
 	}
 	return errors.Join(domain.ErrExecutionUnobserved, controlError(ctx, workID, operation, err))
 }
@@ -179,7 +179,7 @@ func controlError(ctx context.Context, workID string, operation string, err erro
 		return nil
 	}
 	if ctx.Err() != nil {
-		return ctx.Err()
+		return oops.Wrap(ctx.Err())
 	}
 	return errors.Join(domain.ErrExecutionRequest, oops.With("operation", operation, "agent_work_id", workID).Wrap(err))
 }

@@ -2,7 +2,6 @@ package execution
 
 import (
 	"context"
-	"errors"
 
 	"github.com/samber/oops"
 	corev1 "k8s.io/api/core/v1"
@@ -27,7 +26,7 @@ type SandboxPods struct {
 
 func NewSandboxPods(client kubernetes.Interface, namespace string) (*SandboxPods, error) {
 	if client == nil || namespace == "" {
-		return nil, errors.New("agent: sandbox Pod observation needs a client and the sandbox namespace")
+		return nil, oops.New("agent: sandbox Pod observation needs a client and the sandbox namespace")
 	}
 	return &SandboxPods{client: client, namespace: namespace}, nil
 }

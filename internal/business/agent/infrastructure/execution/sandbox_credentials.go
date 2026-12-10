@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"net/url"
 	"reflect"
@@ -14,6 +13,7 @@ import (
 
 	sdk "github.com/alibaba/OpenSandbox/sdks/sandbox/go"
 	jimuxorm "github.com/go-jimu/contrib/transaction/xorm"
+	"github.com/samber/oops"
 	"github.com/talgent-work/workbench/internal/business/agent/application/command"
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
 	"github.com/talgent-work/workbench/internal/pkg/database"
@@ -39,12 +39,12 @@ type SandboxCredentials struct {
 
 func NewSandboxCredentials(locks *database.AdvisoryLocks, db *jimuxorm.DB, lifecycle *sdk.LifecycleClient, models command.PlatformCatalogPort, client *http.Client, transport string) (*SandboxCredentials, error) {
 	if locks == nil || db == nil || lifecycle == nil || models == nil || client == nil {
-		return nil, errors.New("agent: credential persistence, platform catalog and management client required")
+		return nil, oops.New("agent: credential persistence, platform catalog and management client required")
 	}
 	// encrypted-network is enabled only by deployment that verifies its actual
 	// cross-node encryption. It is not an option to fall back from failed TLS.
 	if transport != "https" && transport != "encrypted-network" {
-		return nil, errors.New("agent: encrypted Vault management transport required")
+		return nil, oops.New("agent: encrypted Vault management transport required")
 	}
 	h := *client
 	h.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
@@ -91,7 +91,7 @@ func (c *SandboxCredentials) write(ctx context.Context, record executionRecord, 
 		return nil, none, "", err
 	}
 	if spec.CredentialProxy == nil || !spec.CredentialProxy.Enabled || spec.NetworkPolicy == nil || spec.NetworkPolicy.DefaultAction != "allow" {
-		return nil, none, "", errors.New("agent: credential configuration does not match admitted sandbox")
+		return nil, none, "", oops.New("agent: credential configuration does not match admitted sandbox")
 	}
 	// A Model Configuration pointed at another template applies from the
 	// Work's next start: this sandbox keeps the endpoint it was created with.
@@ -101,7 +101,7 @@ func (c *SandboxCredentials) write(ctx context.Context, record executionRecord, 
 	model := renewalCredential(c.models, admitted.WorkModel, spec.Env["ANTHROPIC_BASE_URL"])
 	var approved []RepositoryAuthorization
 	if err := json.Unmarshal(record.CredentialPlanJSON, &approved); err != nil {
-		return nil, none, "", errors.New("agent: invalid persisted credential plan")
+		return nil, none, "", oops.New("agent: invalid persisted credential plan")
 	}
 	for _, supplied := range supply.Repositories {
 		// The plan admitted the repository and where it is reached; the
@@ -109,7 +109,7 @@ func (c *SandboxCredentials) write(ctx context.Context, record executionRecord, 
 		if !slices.ContainsFunc(approved, func(admitted RepositoryAuthorization) bool {
 			return admitted.RepositoryID == supplied.RepositoryID && admitted.RepositoryHTTPSURL == supplied.CloneURL
 		}) {
-			return nil, none, "", errors.New("agent: current repository authorization differs from admitted credential plan")
+			return nil, none, "", oops.New("agent: current repository authorization differs from admitted credential plan")
 		}
 	}
 	temporary := slices.ContainsFunc(supply.Access, func(s command.ServiceAccessStatus) bool { return s.Temporary })
@@ -133,7 +133,7 @@ func (c *SandboxCredentials) write(ctx context.Context, record executionRecord, 
 		return nil, none, "", credentialError(ctx, "inspect_policy", err)
 	}
 	if policy.EnforcementMode != "dns+nft" || policy.Policy == nil || !reflect.DeepEqual(policy.Policy, spec.NetworkPolicy) {
-		return nil, none, "", errors.New("agent: credential network policy not ready")
+		return nil, none, "", oops.New("agent: credential network policy not ready")
 	}
 	if err := holding(ctx); err != nil {
 		return nil, none, "", err
@@ -151,7 +151,7 @@ func (c *SandboxCredentials) write(ctx context.Context, record executionRecord, 
 		_, err = client.PatchCredentialVault(ctx, patch)
 	}
 	if err != nil && ctx.Err() != nil {
-		return nil, none, "", ctx.Err()
+		return nil, none, "", oops.Wrap(ctx.Err())
 	}
 	// A lost write response is resolved by sanitized revision and exact binding
 	// readback under the same exclusive lock. No second environment is allocated.
@@ -164,7 +164,7 @@ func (c *SandboxCredentials) write(ctx context.Context, record executionRecord, 
 			// The write was refused, not lost: report why.
 			return nil, none, "", credentialError(ctx, "write", err)
 		}
-		return nil, none, "", errors.New("agent: credential write not confirmed")
+		return nil, none, "", oops.New("agent: credential write not confirmed")
 	}
 	// An exit request admitted while writing must not leave the credentials
 	// behind (Credential withdrawal).
@@ -192,7 +192,7 @@ func (c *SandboxCredentials) client(ctx context.Context, id string, ready bool) 
 	}
 	u, err := url.Parse(address)
 	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Scheme != "https" && !(c.transport == "encrypted-network" && u.Scheme == "http")) {
-		return nil, errors.New("agent: credential management endpoint violates transport policy")
+		return nil, oops.New("agent: credential management endpoint violates transport policy")
 	}
 	token := ""
 	for k, v := range endpoint.Headers {
@@ -201,12 +201,12 @@ func (c *SandboxCredentials) client(ctx context.Context, id string, ready bool) 
 		}
 	}
 	if token == "" {
-		return nil, errors.New("agent: authenticated egress endpoint required")
+		return nil, oops.New("agent: authenticated egress endpoint required")
 	}
 	if ready {
 		req, err := http.NewRequestWithContext(ctx, "GET", strings.TrimRight(address, "/")+"/healthz", nil)
 		if err != nil {
-			return nil, errors.New("agent: invalid egress health endpoint")
+			return nil, oops.New("agent: invalid egress health endpoint")
 		}
 		for k, v := range endpoint.Headers {
 			req.Header.Set(k, v)
@@ -217,7 +217,7 @@ func (c *SandboxCredentials) client(ctx context.Context, id string, ready bool) 
 		}
 		response.Body.Close()
 		if response.StatusCode != 200 {
-			return nil, errors.New("agent: egress not ready")
+			return nil, oops.New("agent: egress not ready")
 		}
 	}
 	return sdk.NewEgressClient(address, token, sdk.WithHTTPClient(c.http), sdk.WithHeaders(endpoint.Headers)), nil
@@ -242,7 +242,7 @@ func (c *SandboxCredentials) clear(ctx context.Context, id string) error {
 		return credentialError(ctx, "confirm_clear", readErr)
 	}
 	if !vaultMatches(after, empty, nil) {
-		return errors.New("agent: credential clearing not confirmed")
+		return oops.New("agent: credential clearing not confirmed")
 	}
 	return nil
 }
@@ -330,15 +330,15 @@ func vaultMatches(state *sdk.CredentialVaultState, plan sdk.CredentialVaultCreat
 }
 func credentialError(ctx context.Context, operation string, err error) error {
 	if ctx.Err() != nil {
-		return ctx.Err()
+		return oops.Wrap(ctx.Err())
 	}
 	var api *sdk.APIError
 	if errors.As(err, &api) {
-		return fmt.Errorf("agent: credential %s returned HTTP %d", operation, api.StatusCode)
+		return oops.Errorf("agent: credential %s returned HTTP %d", operation, api.StatusCode)
 	}
 	// HTTP errors and upstream payloads may echo material. Preserve only the
 	// operation, never the cause or request body in logs/traces.
-	return fmt.Errorf("agent: credential %s failed", operation)
+	return oops.Errorf("agent: credential %s failed", operation)
 }
 
 func sortAuthorizations(values []RepositoryAuthorization) {
@@ -358,7 +358,7 @@ func claim(supply command.CreationSupply) ([]byte, error) {
 	sortAuthorizations(approved)
 	encoded, err := json.Marshal(approved)
 	if err != nil {
-		return nil, errors.New("agent: invalid credential authorization plan")
+		return nil, oops.New("agent: invalid credential authorization plan")
 	}
 	return encoded, nil
 }

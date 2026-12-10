@@ -24,7 +24,7 @@ type ManagedWorkFiles struct {
 
 func NewManagedWorkFiles(db *jimuxorm.DB, machines *ManagedComputers) (*ManagedWorkFiles, error) {
 	if db == nil || machines == nil {
-		return nil, errors.New("agent: executions and Managed Computers are required for Managed Works' files")
+		return nil, oops.New("agent: executions and Managed Computers are required for Managed Works' files")
 	}
 	return &ManagedWorkFiles{tokens: recordedAccessTokens{db: db}, machines: machines}, nil
 }

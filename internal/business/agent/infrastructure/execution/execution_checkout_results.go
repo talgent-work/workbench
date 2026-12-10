@@ -3,6 +3,7 @@ package execution
 import (
 	"encoding/json"
 
+	"github.com/samber/oops"
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
 )
 
@@ -21,16 +22,17 @@ func encodeCheckoutResults(results []domain.RepositoryCheckout) ([]byte, error) 
 	for _, result := range results {
 		records = append(records, checkoutResultRecord{RepositoryID: result.RepositoryID, CheckedOut: result.CheckedOut, Reason: result.Reason})
 	}
-	return json.Marshal(records)
+	encoded, err := json.Marshal(records)
+	return encoded, oops.Wrap(err)
 }
 
-func decodeCheckoutResults(data []byte) ([]domain.RepositoryCheckout, error) {
+func decodeCheckoutResults(executionID string, data []byte) ([]domain.RepositoryCheckout, error) {
 	if len(data) == 0 {
 		return nil, nil
 	}
 	var records []checkoutResultRecord
 	if err := json.Unmarshal(data, &records); err != nil {
-		return nil, err
+		return nil, oops.With("operation", "decode_execution_checkouts", "execution_id", executionID).Wrap(err)
 	}
 	var results []domain.RepositoryCheckout
 	for _, record := range records {

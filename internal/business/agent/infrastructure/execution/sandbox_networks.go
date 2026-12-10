@@ -1,12 +1,12 @@
 package execution
 
 import (
-	"errors"
-	"fmt"
 	"net/netip"
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/samber/oops"
 )
 
 // privateRanges are the private IPv4 ranges a sandbox reaches only where the
@@ -59,7 +59,7 @@ func ParseSandboxNetworks(enterprise, cluster string) (SandboxNetworks, error) {
 	for _, entry := range strings.Fields(enterprise) {
 		rawPrefix, rawPorts, found := strings.Cut(entry, ":")
 		if !found {
-			return SandboxNetworks{}, fmt.Errorf("agent: enterprise network %q needs its ports, as CIDR:PORT[,PORT...]", entry)
+			return SandboxNetworks{}, oops.Errorf("agent: enterprise network %q needs its ports, as CIDR:PORT[,PORT...]", entry)
 		}
 		prefix, err := parseNetwork(rawPrefix)
 		if err != nil {
@@ -69,7 +69,7 @@ func ParseSandboxNetworks(enterprise, cluster string) (SandboxNetworks, error) {
 		for _, rawPort := range strings.Split(rawPorts, ",") {
 			port, err := strconv.ParseUint(rawPort, 10, 16)
 			if err != nil || port == 0 {
-				return SandboxNetworks{}, fmt.Errorf("agent: enterprise network %q has an invalid port %q", entry, rawPort)
+				return SandboxNetworks{}, oops.Errorf("agent: enterprise network %q has an invalid port %q", entry, rawPort)
 			}
 			network.Ports = append(network.Ports, uint16(port))
 		}
@@ -90,7 +90,7 @@ func ParseSandboxNetworks(enterprise, cluster string) (SandboxNetworks, error) {
 func parseNetwork(raw string) (netip.Prefix, error) {
 	prefix, err := netip.ParsePrefix(raw)
 	if err != nil || !prefix.Addr().Is4() || prefix != prefix.Masked() {
-		return netip.Prefix{}, fmt.Errorf("agent: %q is not an IPv4 network in CIDR notation with its host bits clear", raw)
+		return netip.Prefix{}, oops.Errorf("agent: %q is not an IPv4 network in CIDR notation with its host bits clear", raw)
 	}
 	return prefix, nil
 }
@@ -102,24 +102,24 @@ func (n SandboxNetworks) Validate() error {
 	// Without its cluster ranges, a declared network could contain the
 	// cluster's own addresses unnoticed.
 	if len(n.Enterprise) > 0 && len(n.Cluster) == 0 {
-		return errors.New("agent: declaring enterprise networks needs the cluster's own ranges")
+		return oops.New("agent: declaring enterprise networks needs the cluster's own ranges")
 	}
 	for _, network := range n.Enterprise {
 		if len(network.Ports) == 0 {
-			return fmt.Errorf("agent: enterprise network %s declares no port", network.Prefix)
+			return oops.Errorf("agent: enterprise network %s declares no port", network.Prefix)
 		}
 		if !slices.ContainsFunc(privateRanges, func(p netip.Prefix) bool { return contains(p, network.Prefix) }) {
-			return fmt.Errorf("agent: enterprise network %s lies outside the private ranges", network.Prefix)
+			return oops.Errorf("agent: enterprise network %s lies outside the private ranges", network.Prefix)
 		}
 		for _, cluster := range n.Cluster {
 			if contains(cluster, network.Prefix) {
-				return fmt.Errorf("agent: enterprise network %s lies within the cluster's own range %s", network.Prefix, cluster)
+				return oops.Errorf("agent: enterprise network %s lies within the cluster's own range %s", network.Prefix, cluster)
 			}
 		}
 	}
 	for _, cluster := range n.Cluster {
 		if !cluster.IsValid() || !cluster.Addr().Is4() {
-			return fmt.Errorf("agent: cluster range %s is not an IPv4 network", cluster)
+			return oops.Errorf("agent: cluster range %s is not an IPv4 network", cluster)
 		}
 	}
 	return nil

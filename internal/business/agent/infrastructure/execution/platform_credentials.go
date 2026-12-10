@@ -1,12 +1,12 @@
 package execution
 
 import (
-	"errors"
 	"net"
 	"net/url"
 	"strings"
 
 	sdk "github.com/alibaba/OpenSandbox/sdks/sandbox/go"
+	"github.com/samber/oops"
 
 	"github.com/talgent-work/workbench/internal/business/agent/application/command"
 	"github.com/talgent-work/workbench/internal/pkg/authn"
@@ -52,7 +52,7 @@ func platformAddresses(environment map[string]string) ([]platformAddress, error)
 		addresses = append(addresses, platformAddress{binding: candidate.binding, origin: origin})
 	}
 	if len(addresses) == 0 {
-		return nil, errors.New("agent: " + platformAPIAddressEnv + " or " + gatewayAddressEnv + " must name where a sandbox reaches the platform")
+		return nil, oops.New("agent: " + platformAPIAddressEnv + " or " + gatewayAddressEnv + " must name where a sandbox reaches the platform")
 	}
 	return addresses, nil
 }
@@ -69,7 +69,7 @@ func withPlatformCredentials(plan sdk.CredentialVaultCreateRequest, environment 
 		return sdk.CredentialVaultCreateRequest{}, err
 	}
 	if strings.TrimSpace(identity.Token) == "" {
-		return sdk.CredentialVaultCreateRequest{}, errors.New("agent: the Work's Identity Token is required to reach the platform")
+		return sdk.CredentialVaultCreateRequest{}, oops.New("agent: the Work's Identity Token is required to reach the platform")
 	}
 	plan.Credentials = append(plan.Credentials,
 		sdk.Credential{Name: identityTokenVaultEntry, Source: sdk.InlineCredentialSource{Value: "Bearer " + identity.Token}})
@@ -94,7 +94,7 @@ func withPlatformCredentials(plan sdk.CredentialVaultCreateRequest, environment 
 // proxy sees, named by a fully qualified host, the only kind of host a Vault
 // binding accepts. name is the variable that holds it.
 func platformOrigin(name, address string) (*url.URL, error) {
-	invalid := errors.New("agent: " + name + " must be an origin with a fully qualified host on a standard port for the Work's Identity Token to be injected")
+	invalid := oops.New("agent: " + name + " must be an origin with a fully qualified host on a standard port for the Work's Identity Token to be injected")
 	u, err := url.Parse(address)
 	if err != nil {
 		return nil, invalid

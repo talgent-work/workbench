@@ -53,7 +53,7 @@ type Sandboxes struct {
 
 func NewSandboxes(client *sdk.LifecycleClient, pods *SandboxPods, config SandboxConfig) (*Sandboxes, error) {
 	if client == nil || pods == nil {
-		return nil, errors.New("agent: lifecycle client and sandbox Pods are required")
+		return nil, oops.New("agent: lifecycle client and sandbox Pods are required")
 	}
 	if err := config.Validate(); err != nil {
 		return nil, err
@@ -156,7 +156,7 @@ func (s *Sandboxes) listCorrelated(ctx context.Context, owner SandboxOwner) ([]s
 			return items, nil
 		}
 		if len(result.Items) == 0 {
-			return nil, errors.New("agent: inconsistent sandbox pagination")
+			return nil, oops.New("agent: inconsistent sandbox pagination")
 		}
 	}
 }
@@ -201,7 +201,7 @@ func (s *Sandboxes) inspect(ctx context.Context, owner SandboxOwner, id string) 
 		return boundSandbox{}, sandboxError(ctx, "endpoint", err)
 	}
 	if len(endpoint.Headers) != 0 {
-		return boundSandbox{}, errors.New("agent: direct execd endpoint must not require gateway headers")
+		return boundSandbox{}, oops.New("agent: direct execd endpoint must not require gateway headers")
 	}
 	address := endpoint.Endpoint
 	if !strings.Contains(address, "://") {
@@ -209,7 +209,7 @@ func (s *Sandboxes) inspect(ctx context.Context, owner SandboxOwner, id string) 
 	}
 	u, err := url.Parse(address)
 	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		return boundSandbox{}, errors.New("agent: invalid execd endpoint")
+		return boundSandbox{}, oops.New("agent: invalid execd endpoint")
 	}
 	bound.endpoint, bound.running = address, true
 	return bound, nil
@@ -268,7 +268,7 @@ func (s *Sandboxes) Delete(ctx context.Context, owner SandboxOwner, spec sdk.Cre
 		return false, errEnvironmentConflict
 	}
 	if credentials == nil {
-		return false, errors.New("agent: credential cleanup is required")
+		return false, oops.New("agent: credential cleanup is required")
 	}
 	var absent bool
 	err = credentials.withLock(ctx, id, func() error {
@@ -456,7 +456,7 @@ func isSandboxNotFound(err error) bool {
 }
 func sandboxError(ctx context.Context, operation string, err error) error {
 	if ctx.Err() != nil {
-		return ctx.Err()
+		return oops.Wrap(ctx.Err())
 	}
 	var api *sdk.APIError
 	if errors.As(err, &api) {

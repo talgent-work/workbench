@@ -1,12 +1,12 @@
 package execution
 
 import (
-	"errors"
 	"net/url"
 	"path"
 	"slices"
 	"strings"
 
+	"github.com/samber/oops"
 	"github.com/talgent-work/workbench/internal/business/agent/application/command"
 )
 
@@ -33,14 +33,14 @@ type targetRule struct {
 // among the Vault's.
 func admitTarget(material command.ServiceCredentialMaterial) (targetRule, error) {
 	if len(material.Hosts) == 0 {
-		return targetRule{}, errors.New("agent: a service credential needs its target hosts")
+		return targetRule{}, oops.New("agent: a service credential needs its target hosts")
 	}
 	rule := targetRule{hosts: make([]string, len(material.Hosts)), paths: slices.Clone(material.Paths), methods: slices.Clone(material.Methods)}
 	for i, host := range material.Hosts {
 		host = strings.ToLower(host)
 		bare := strings.TrimPrefix(host, "*.")
 		if bare == "" || strings.ContainsAny(bare, "*/:@ ") || (bare != host && !strings.Contains(bare, ".")) || strings.HasPrefix(bare, ".") || strings.HasSuffix(bare, ".") {
-			return targetRule{}, errors.New("agent: invalid service credential target host")
+			return targetRule{}, oops.New("agent: invalid service credential target host")
 		}
 		rule.hosts[i] = host
 	}
@@ -51,7 +51,7 @@ func admitTarget(material command.ServiceCredentialMaterial) (targetRule, error)
 		exact := strings.TrimSuffix(pattern, "/*")
 		trimmed := strings.TrimSuffix(exact, "/")
 		if !strings.HasPrefix(pattern, "/") || strings.ContainsAny(exact, "*?%#\\ ") || (trimmed != "" && path.Clean(trimmed) != trimmed) {
-			return targetRule{}, errors.New("agent: invalid service credential target path")
+			return targetRule{}, oops.New("agent: invalid service credential target path")
 		}
 	}
 	if len(rule.methods) == 0 {
@@ -59,7 +59,7 @@ func admitTarget(material command.ServiceCredentialMaterial) (targetRule, error)
 	}
 	for _, method := range rule.methods {
 		if !slices.Contains(vaultMethods, method) {
-			return targetRule{}, errors.New("agent: invalid service credential target method")
+			return targetRule{}, oops.New("agent: invalid service credential target method")
 		}
 	}
 	return rule, nil

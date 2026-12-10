@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/samber/oops"
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
 	"github.com/talgent-work/workbench/internal/pkg/execd"
 )
@@ -54,7 +55,7 @@ func (n *NativeConnections) startPreparation(ctx context.Context, record *execut
 	}
 	encoded, err := json.Marshal(checkoutPlan(launch))
 	if err != nil {
-		return err
+		return oops.Wrap(err)
 	}
 	if err := client.AwaitReady(ctx, execdReadiness); err != nil {
 		return err

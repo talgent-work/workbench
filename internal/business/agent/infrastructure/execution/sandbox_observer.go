@@ -2,11 +2,11 @@ package execution
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 	"time"
 
 	"github.com/go-jimu/components/logging"
+	"github.com/samber/oops"
 
 	jimuxorm "github.com/go-jimu/contrib/transaction/xorm"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -55,7 +55,7 @@ const observationRetries = 10
 
 func NewSandboxObserver(client dynamic.Interface, namespace string, db *jimuxorm.DB, wake func(context.Context, string) error, logger *slog.Logger) (*SandboxObserver, error) {
 	if client == nil || namespace == "" || db == nil || wake == nil || logger == nil {
-		return nil, errors.New("agent: sandbox observation needs a client, namespace, records and wake")
+		return nil, oops.New("agent: sandbox observation needs a client, namespace, records and wake")
 	}
 	return &SandboxObserver{client: client, namespace: namespace, records: records{db: db}, wake: wake, logger: logger, retryBase: time.Second, retryMax: time.Minute, retries: observationRetries}, nil
 }
@@ -86,7 +86,7 @@ func (o *SandboxObserver) Run(ctx context.Context) error {
 	for _, resource := range []schema.GroupVersionResource{BatchSandboxes, SandboxPodResources} {
 		if _, err := factory.ForResource(resource).Informer().AddEventHandler(handler); err != nil {
 			labels.ShutDown()
-			return err
+			return oops.With("operation", "sandbox_observation.watch").Wrap(err)
 		}
 	}
 	done := make(chan struct{})

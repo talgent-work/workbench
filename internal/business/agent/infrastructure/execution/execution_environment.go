@@ -42,7 +42,7 @@ var _ command.ExecutionEnvironmentPort = (*ExecutionEnvironment)(nil)
 // Managed Computer.
 func NewExecutionEnvironment(provisioning *Provisioning, connections *NativeConnections, owners StreamOwners, managed *ManagedEnvironment) (*ExecutionEnvironment, error) {
 	if provisioning == nil || connections == nil || owners == nil {
-		return nil, errors.New("agent: provisioning, native connections and stream owners are required for execution environments")
+		return nil, oops.New("agent: provisioning, native connections and stream owners are required for execution environments")
 	}
 	environment := &ExecutionEnvironment{provisioning: provisioning, connections: connections, owners: owners}
 	if managed != nil {
