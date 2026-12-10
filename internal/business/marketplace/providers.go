@@ -61,9 +61,7 @@ func (c ProviderConfig) enabled(name string) (bool, error) {
 }
 
 func (c ProviderConfig) declaration(name string) (domain.ProviderDeclaration, error) {
-	declaration := domain.ProviderDeclaration{Name: domain.Provider(name), DisplayName: strings.TrimSpace(c.DisplayName),
-		Derivation: domain.TargetCredentialDerivation(strings.TrimSpace(c.TargetCredentials)), CredentialsExpire: c.TargetCredentialsExpire,
-		ObservesAccessScope: name == string(domain.ProviderGitHub)}
+	var targets []domain.ProviderTarget
 	for _, target := range slices.Sorted(maps.Keys(c.Targets)) {
 		config := c.Targets[target]
 		hosts := make([]domain.HostPattern, len(config.Hosts))
@@ -78,8 +76,11 @@ func (c ProviderConfig) declaration(name string) (domain.ProviderDeclaration, er
 		for i, method := range config.Methods {
 			methods[i] = strings.ToUpper(strings.TrimSpace(method))
 		}
-		declaration.Targets = append(declaration.Targets, domain.ProviderTarget{Name: target, Hosts: hosts, Paths: paths, Methods: methods})
+		targets = append(targets, domain.ProviderTarget{Name: target, Hosts: hosts, Paths: paths, Methods: methods})
 	}
+	declaration := domain.ProviderDeclaration{Name: domain.Provider(name), DisplayName: strings.TrimSpace(c.DisplayName), Targets: targets,
+		Derivation: domain.TargetCredentialDerivation(strings.TrimSpace(c.TargetCredentials)), CredentialsExpire: c.TargetCredentialsExpire,
+		ObservesAccessScope: name == string(domain.ProviderGitHub)}
 	if err := declaration.Validate(); err != nil {
 		return domain.ProviderDeclaration{}, fmt.Errorf("marketplace: Provider %s: %w", name, err)
 	}

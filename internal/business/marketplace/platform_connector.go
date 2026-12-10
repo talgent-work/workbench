@@ -10,7 +10,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/go-jimu/components/logging"
 	"go.uber.org/fx"
 
 	"github.com/talgent-work/workbench/internal/business/marketplace/application"
@@ -62,13 +61,14 @@ func (c PlatformConnectorConfig) publication() (application.PlatformConnector, e
 }
 
 func (c PlatformConnectorEntry) publication(name string) application.PlatformConnector {
-	configuration := domain.MCPConfiguration{Type: c.Type, URL: c.URL, Command: c.Command, Arguments: c.Arguments, Headers: c.Headers}
+	var environment map[string]string
 	for _, variable := range c.CredentialEnvironment {
-		if configuration.Environment == nil {
-			configuration.Environment = map[string]string{}
+		if environment == nil {
+			environment = map[string]string{}
 		}
-		configuration.Environment[variable] = "${" + variable + "}"
+		environment[variable] = "${" + variable + "}"
 	}
+	configuration := domain.MCPConfiguration{Type: c.Type, URL: c.URL, Command: c.Command, Arguments: c.Arguments, Headers: c.Headers, Environment: environment}
 	// The Connector's address must lie within the declared target, which
 	// publication checks against the Provider declarations.
 	binding := domain.ProviderAccessBinding{Provider: c.Provider, Target: c.Target, Authentication: "credential_proxy"}
@@ -120,8 +120,7 @@ func registerPlatformConnectors(lifecycle fx.Lifecycle, app *application.Applica
 		}
 		for _, publication := range publications {
 			if err := app.EstablishPlatformConnector(ctx, publication); err != nil {
-				logger.ErrorContext(ctx, "platform Connector publication failed", slog.String("connector", publication.Name), logging.Error(err))
-				return err
+				return fmt.Errorf("marketplace: publish platform Connector %s: %w", publication.Name, err)
 			}
 		}
 		logger.InfoContext(ctx, "platform Connectors published", slog.Int("count", len(publications)))
