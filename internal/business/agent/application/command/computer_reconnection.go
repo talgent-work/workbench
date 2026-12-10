@@ -7,6 +7,7 @@ import (
 	"log/slog"
 
 	"github.com/go-jimu/components/logging"
+	"github.com/samber/oops"
 
 	"github.com/google/uuid"
 
@@ -35,7 +36,7 @@ type ComputerReconnectionHandler struct {
 
 func NewComputerReconnectionHandler(computers ComputerPort, sessions domain.AgentWorkRepository, agents domain.AgentDefinitionRepository, works query.ExecutionQueryRepository, buffer DispatcherPort, resume *ResumeWorkHandler, environments ExecutionEnvironmentPort, logger *slog.Logger, tx Transactions) (*ComputerReconnectionHandler, error) {
 	if computers == nil || sessions == nil || agents == nil || works == nil || buffer == nil || resume == nil || environments == nil {
-		return nil, errors.New("agent: Computer, Works, definitions, input buffer, Resume and execution environments are required to apply a reconnection")
+		return nil, oops.New("agent: Computer, Works, definitions, input buffer, Resume and execution environments are required to apply a reconnection")
 	}
 	if logger == nil {
 		logger = slog.Default()

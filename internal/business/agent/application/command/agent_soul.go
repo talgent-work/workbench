@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/samber/oops"
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
 )
 
@@ -27,7 +28,7 @@ func NewChangeAgentSoulHandler(agents domain.AgentDefinitionRepository) *ChangeA
 func (h *ChangeAgentSoulHandler) Handle(ctx context.Context, input ChangeAgentSoul) (string, error) {
 	for range 8 {
 		if err := ctx.Err(); err != nil {
-			return "", err
+			return "", oops.Wrap(err)
 		}
 		agent, err := h.agents.Get(ctx, input.AgentID)
 		if err != nil {

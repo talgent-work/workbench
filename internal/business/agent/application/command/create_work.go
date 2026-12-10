@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/samber/oops"
 
 	"github.com/talgent-work/workbench/internal/business/agent/application/access"
 	"github.com/talgent-work/workbench/internal/business/agent/application/query"
@@ -93,7 +94,7 @@ func (h *CreateWorkHandler) Handle(ctx context.Context, request CreateWork) (str
 	}
 	for range creationAttempts {
 		if err := ctx.Err(); err != nil {
-			return "", err
+			return "", oops.Wrap(err)
 		}
 		// Read on every attempt: a competing creation of the same request
 		// identity that committed first is found here.

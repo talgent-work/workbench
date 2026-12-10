@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/samber/oops"
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
 )
 
@@ -59,7 +60,7 @@ const workspaceFileLinkKeyLabel = "talgent agent workspace file link v1"
 func NewWorkspaceFileSigner(address, secret string, now func() time.Time) (*WorkspaceFileSigner, error) {
 	parsed, err := url.Parse(address)
 	if err != nil || strings.Trim(parsed.Path, "/") == "" || parsed.RawQuery != "" || parsed.Fragment != "" || parsed.User != nil || strings.TrimSpace(secret) == "" || now == nil {
-		return nil, errors.New("agent: a workspace file link address and secret are required for Managed Computers")
+		return nil, oops.New("agent: a workspace file link address and secret are required for Managed Computers")
 	}
 	mac := hmac.New(sha256.New, []byte(secret))
 	mac.Write([]byte(workspaceFileLinkKeyLabel))
@@ -109,7 +110,7 @@ type WorkspaceFileLinks struct {
 
 func NewWorkspaceFileLinks(works domain.AgentWorkRepository, files WorkspaceReadingPort, signer *WorkspaceFileSigner) (*WorkspaceFileLinks, error) {
 	if works == nil || files == nil || signer == nil {
-		return nil, errors.New("agent: Works, workspaces and a link signer are required for workspace file links")
+		return nil, oops.New("agent: Works, workspaces and a link signer are required for workspace file links")
 	}
 	return &WorkspaceFileLinks{works: works, files: files, signer: signer}, nil
 }

@@ -3,8 +3,8 @@ package command
 import (
 	"context"
 	"errors"
-	"fmt"
 
+	"github.com/samber/oops"
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
 )
 
@@ -29,7 +29,7 @@ func (h *ReconcileExecutionHandler) takeShortStep(ctx context.Context, execution
 	case domain.StepSignalExit:
 		return false, h.signalExit(ctx, execution)
 	default:
-		return false, fmt.Errorf("agent: no short step %q", step.Kind)
+		return false, oops.Errorf("agent: no short step %q", step.Kind)
 	}
 }
 

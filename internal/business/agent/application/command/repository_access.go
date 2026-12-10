@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/samber/oops"
 	"github.com/talgent-work/workbench/internal/business/agent/application/access"
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
 )
@@ -94,7 +95,7 @@ func (a *RepositoryAccess) Resolve(ctx context.Context, owner, workID string) (R
 		material, err := a.supply.SupplyRepositoryCredential(ctx, RepositoryCredentialRequest{OwnerID: owner, AuthorizationID: ref.AuthorizationID, RepositoryID: ref.RepositoryID, CloneURL: ref.CloneURL})
 		if err != nil {
 			if ctx.Err() != nil {
-				return RepositoryAccessResult{}, ctx.Err()
+				return RepositoryAccessResult{}, oops.Wrap(ctx.Err())
 			}
 			reason, temporary := refusal(err)
 			result.Unavailable = append(result.Unavailable, RepositoryAccessFailure{RepositoryID: ref.RepositoryID, Reason: reason, Temporary: temporary})

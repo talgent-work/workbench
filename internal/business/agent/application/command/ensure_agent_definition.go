@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"github.com/lzap/deagon"
+	"github.com/samber/oops"
 	"github.com/talgent-work/workbench/internal/business/agent/application/query"
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
 )
@@ -41,7 +42,7 @@ func (h *EnsureAgentDefinitionHandler) Handle(ctx context.Context, input EnsureA
 	}
 	for range 8 {
 		if err := ctx.Err(); err != nil {
-			return InitializedAgentDefinition{}, err
+			return InitializedAgentDefinition{}, oops.Wrap(err)
 		}
 		id, err := h.lookup.FindForPurpose(ctx, query.GetAgentDefinitionForPurpose{ScopeKind: input.UsageScope.Kind, ScopeReference: input.UsageScope.Reference, Purpose: input.Purpose})
 		var agent *domain.AgentDefinition
@@ -83,7 +84,7 @@ func (h *EnsureAgentDefinitionHandler) Handle(ctx context.Context, input EnsureA
 func randomAgentName() (string, error) {
 	var entropy [4]byte
 	if _, err := rand.Read(entropy[:]); err != nil {
-		return "", err
+		return "", oops.Wrap(err)
 	}
 	return deagon.Name(deagon.NewCapitalizedSpaceFormatter(), int(binary.BigEndian.Uint32(entropy[:])&0x01ffffff)), nil
 }
@@ -111,7 +112,7 @@ func (h *ChangeAgentAppearanceHandler) Handle(ctx context.Context, input ChangeA
 	}
 	for range 8 {
 		if err := ctx.Err(); err != nil {
-			return domain.AgentAppearance{}, err
+			return domain.AgentAppearance{}, oops.Wrap(err)
 		}
 		agent, err := h.agents.Get(ctx, input.AgentID)
 		if err != nil {
