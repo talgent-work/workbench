@@ -8,10 +8,10 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
-	"fmt"
 	"io"
 	"strings"
 
+	"github.com/samber/oops"
 	"github.com/talgent-work/workbench/internal/business/marketplace/application"
 )
 
@@ -31,11 +31,11 @@ func New(keyText string) (application.CredentialCipher, error) {
 	key := DeriveKey(keyText)
 	block, err := aes.NewCipher(key)
 	if err != nil {
-		return nil, err
+		return nil, oops.Wrap(err)
 	}
 	aead, err := cipher.NewGCM(block)
 	if err != nil {
-		return nil, err
+		return nil, oops.Wrap(err)
 	}
 	return &aesGCMTokenCipher{aead: aead}, nil
 }
@@ -51,17 +51,17 @@ func (disabledTokenCipher) Decrypt(string) (string, error) {
 }
 
 func applicationDisabledError() error {
-	return fmt.Errorf("credential cipher has no key")
+	return oops.Errorf("credential cipher has no key")
 }
 
 func (c *aesGCMTokenCipher) Encrypt(plaintext string) (string, error) {
 	plaintext = strings.TrimSpace(plaintext)
 	if plaintext == "" {
-		return "", fmt.Errorf("token plaintext is required")
+		return "", oops.Errorf("token plaintext is required")
 	}
 	nonce := make([]byte, c.aead.NonceSize())
 	if _, err := io.ReadFull(rand.Reader, nonce); err != nil {
-		return "", err
+		return "", oops.Wrap(err)
 	}
 	sealed := c.aead.Seal(nonce, nonce, []byte(plaintext), nil)
 	return tokenCipherVersion + base64.RawURLEncoding.EncodeToString(sealed), nil
@@ -70,19 +70,19 @@ func (c *aesGCMTokenCipher) Encrypt(plaintext string) (string, error) {
 func (c *aesGCMTokenCipher) Decrypt(ciphertext string) (string, error) {
 	ciphertext = strings.TrimSpace(ciphertext)
 	if !strings.HasPrefix(ciphertext, tokenCipherVersion) {
-		return "", fmt.Errorf("token ciphertext version is unsupported")
+		return "", oops.Errorf("token ciphertext version is unsupported")
 	}
 	payload, err := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(ciphertext, tokenCipherVersion))
 	if err != nil {
-		return "", err
+		return "", oops.Wrap(err)
 	}
 	nonceSize := c.aead.NonceSize()
 	if len(payload) <= nonceSize {
-		return "", fmt.Errorf("token ciphertext is invalid")
+		return "", oops.Errorf("token ciphertext is invalid")
 	}
 	plaintext, err := c.aead.Open(nil, payload[:nonceSize], payload[nonceSize:], nil)
 	if err != nil {
-		return "", err
+		return "", oops.Wrap(err)
 	}
 	return string(plaintext), nil
 }

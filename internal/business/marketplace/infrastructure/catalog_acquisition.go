@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/url"
 	"os"
@@ -13,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/samber/oops"
 )
 
 type acquisitionResult struct{ directory, file, digest, revision string }
@@ -35,7 +36,7 @@ type catalogAcquisition struct {
 func newCatalogAcquisition(config CatalogAcquisitionConfig) (*catalogAcquisition, error) {
 	root, e := os.MkdirTemp("", "talgent-catalog-")
 	if e != nil {
-		return nil, e
+		return nil, oops.Wrap(e)
 	}
 	client, e := catalogHTTPClient(config)
 	if e != nil {
@@ -61,7 +62,7 @@ func (a *catalogAcquisition) once(ctx context.Context, key string, fetch func() 
 		case <-call.done:
 			return call.result, call.err
 		case <-ctx.Done():
-			return acquisitionResult{}, ctx.Err()
+			return acquisitionResult{}, oops.Wrap(ctx.Err())
 		}
 	}
 	call.result, call.err = fetch()
@@ -81,7 +82,7 @@ func (a *catalogAcquisition) catalog(ctx context.Context, uri string) (catalogLo
 				directory = filepath.Dir(directory)
 			}
 		}
-		return catalogLocation{directory: directory, manifest: body}, e
+		return catalogLocation{directory: directory, manifest: body}, oops.Wrap(e)
 	}
 	u, e := url.Parse(uri)
 	if e == nil && u.Scheme == "https" && strings.HasSuffix(u.Path, ".json") {
@@ -126,7 +127,7 @@ func (a *catalogAcquisition) revision(ctx context.Context, remote, ref string) (
 	result, e := a.once(ctx, "revision:"+remote+":"+ref, func() (acquisitionResult, error) {
 		// Packages, like sources, are read without credentials: HTTPS only.
 		if !strings.HasPrefix(remote, "https://") {
-			return acquisitionResult{}, errors.New("marketplace: invalid git source")
+			return acquisitionResult{}, oops.New("marketplace: invalid git source")
 		}
 		output, e := a.command.execute(ctx, "git", "ls-remote", "--exit-code", "--", remote, ref, ref+"^{}")
 		if e != nil {
@@ -140,7 +141,7 @@ func (a *catalogAcquisition) revision(ctx context.Context, remote, ref string) (
 			}
 		}
 		if sha == "" {
-			return acquisitionResult{}, errors.New("marketplace: cannot resolve exact git revision")
+			return acquisitionResult{}, oops.New("marketplace: cannot resolve exact git revision")
 		}
 		return acquisitionResult{revision: strings.ToLower(sha)}, nil
 	})
@@ -172,13 +173,13 @@ func (a *catalogAcquisition) git(ctx context.Context, remote, ref string) (acqui
 			}
 			files, e := os.ReadDir(result.directory)
 			if e != nil || len(files) != 1 || !files[0].IsDir() {
-				return acquisitionResult{}, errors.New("marketplace: invalid repository archive root")
+				return acquisitionResult{}, oops.New("marketplace: invalid repository archive root")
 			}
 			return acquisitionResult{directory: filepath.Join(result.directory, files[0].Name()), revision: sha}, nil
 		}
 		directory, e := os.MkdirTemp(a.root, "git-")
 		if e != nil {
-			return acquisitionResult{}, e
+			return acquisitionResult{}, oops.Wrap(e)
 		}
 		for _, args := range [][]string{{"-C", directory, "init", "--quiet"}, {"-C", directory, "-c", "core.hooksPath=/dev/null", "fetch", "--depth=1", "--no-tags", "--", remote, sha}, {"-C", directory, "-c", "core.hooksPath=/dev/null", "checkout", "--quiet", "--detach", "FETCH_HEAD"}} {
 			if _, e = a.command.execute(ctx, "git", args...); e != nil {
@@ -215,15 +216,15 @@ func packageDirectory(root, subdir string) (string, error) {
 		return root, nil
 	}
 	if strings.Contains(subdir, "\\") || !filepath.IsLocal(subdir) {
-		return "", errors.New("marketplace: package path escapes catalog")
+		return "", oops.New("marketplace: package path escapes catalog")
 	}
 	resolved, e := filepath.EvalSymlinks(filepath.Join(root, subdir))
 	if e != nil {
-		return "", e
+		return "", oops.Wrap(e)
 	}
 	relative, e := filepath.Rel(root, resolved)
 	if e != nil || !filepath.IsLocal(relative) {
-		return "", errors.New("marketplace: package symlink escapes catalog")
+		return "", oops.New("marketplace: package symlink escapes catalog")
 	}
 	return resolved, nil
 }
@@ -244,10 +245,10 @@ func (a *catalogAcquisition) plugin(ctx context.Context, entry []byte) (string, 
 		HeadersHelper string            `json:"headersHelper"`
 	}
 	if e := json.Unmarshal(entry, &v); e != nil {
-		return "", e
+		return "", oops.Wrap(e)
 	}
 	if v.HeadersHelper != "" {
-		return "", errors.New("marketplace: command-based download headers are unsupported")
+		return "", oops.New("marketplace: command-based download headers are unsupported")
 	}
 	origin := v.Source
 	switch origin.Kind {
@@ -267,12 +268,12 @@ func (a *catalogAcquisition) plugin(ctx context.Context, entry []byte) (string, 
 			return "", e
 		}
 		if !strings.EqualFold(origin.SHA256, r.digest) {
-			return "", errors.New("marketplace: archive checksum mismatch")
+			return "", oops.New("marketplace: archive checksum mismatch")
 		}
 		return archivePluginRoot(r.directory)
 	case "npm":
 		return a.npm(ctx, origin.Package, origin.Version, origin.Registry)
 	default:
-		return "", errors.New("marketplace: unsupported plugin source")
+		return "", oops.New("marketplace: unsupported plugin source")
 	}
 }

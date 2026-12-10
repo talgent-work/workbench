@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/samber/oops"
 	"github.com/talgent-work/workbench/internal/business/marketplace/application"
 )
 
@@ -40,7 +41,7 @@ func (c catalogCommand) execute(ctx context.Context, binary string, arguments ..
 		if errors.Is(err, syscall.ESRCH) {
 			return os.ErrProcessDone
 		}
-		return err
+		return oops.Wrap(err)
 	}
 	command.WaitDelay = 5 * time.Second
 	output, diagnostics := &catalogOutput{}, &catalogOutput{}

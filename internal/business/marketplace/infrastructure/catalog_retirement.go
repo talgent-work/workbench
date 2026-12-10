@@ -39,7 +39,7 @@ func (retiringReleaseDO) TableName() string { return "marketplace_plugin_release
 func (s *CatalogStore) RetireSources(ctx context.Context, configured []string) (application.SourceRetirement, error) {
 	var result application.SourceRetirement
 	if len(configured) == 0 {
-		return result, errors.New("marketplace: retirement requires the configured sources")
+		return result, oops.New("marketplace: retirement requires the configured sources")
 	}
 	referenced, err := s.referencedArchives(ctx, configured)
 	if err != nil {
@@ -101,7 +101,7 @@ func (s *CatalogStore) RetireSources(ctx context.Context, configured []string) (
 		// The catalog lock excludes another publication; no progress means a
 		// writer outside it, which must not turn this into an endless loop.
 		if affected == 0 {
-			return result, errors.New("marketplace: retiring releases made no progress")
+			return result, oops.New("marketplace: retiring releases made no progress")
 		}
 		for _, row := range rows {
 			result.Releases = append(result.Releases, application.RetiredRelease{Source: row.Source, Slug: row.Slug, Version: row.Version})

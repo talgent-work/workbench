@@ -2,8 +2,8 @@ package infrastructure
 
 import (
 	"encoding/json"
-	"errors"
 
+	"github.com/samber/oops"
 	"github.com/talgent-work/workbench/internal/business/marketplace/application/query"
 	"github.com/talgent-work/workbench/internal/business/marketplace/domain"
 )
@@ -30,7 +30,7 @@ func installationReadModel(row installedPluginDO, manual domain.Configuration) q
 func decodeConfiguration(encoded []byte) (domain.Configuration, error) {
 	var values map[string]any
 	if err := json.Unmarshal(encoded, &values); err != nil {
-		return nil, errors.New("marketplace: corrupt stored configuration")
+		return nil, oops.New("marketplace: corrupt stored configuration")
 	}
 	result := make(domain.Configuration, len(values))
 	for name, value := range values {
@@ -42,13 +42,13 @@ func decodeConfiguration(encoded []byte) (domain.Configuration, error) {
 			for index, item := range typed {
 				text, ok := item.(string)
 				if !ok {
-					return nil, errors.New("marketplace: corrupt stored configuration")
+					return nil, oops.New("marketplace: corrupt stored configuration")
 				}
 				items[index] = text
 			}
 			result[name] = items
 		default:
-			return nil, errors.New("marketplace: corrupt stored configuration")
+			return nil, oops.New("marketplace: corrupt stored configuration")
 		}
 	}
 	return result, nil

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"reflect"
 	"strings"
+
+	"github.com/samber/oops"
 )
 
 // pinnedVersionLength is how many hex characters of a commit or archive digest
@@ -49,7 +51,7 @@ func pinnedVersion(pinned json.RawMessage) (string, error) {
 		} `json:"source"`
 	}
 	if json.Unmarshal(pinned, &value) != nil {
-		return "", errors.New("marketplace: invalid entry")
+		return "", oops.New("marketplace: invalid entry")
 	}
 	origin := value.Source
 	switch {
@@ -60,7 +62,7 @@ func pinnedVersion(pinned json.RawMessage) (string, error) {
 	case origin.Kind == "npm" && origin.Version != "":
 		return origin.Version, nil
 	}
-	return "", errors.New("marketplace: the package pin names no version")
+	return "", oops.New("marketplace: the package pin names no version")
 }
 
 // withVersion states the version in the published entry, so the clients that
@@ -68,10 +70,11 @@ func pinnedVersion(pinned json.RawMessage) (string, error) {
 func withVersion(entry json.RawMessage, version string) (json.RawMessage, error) {
 	var native map[string]json.RawMessage
 	if e := json.Unmarshal(entry, &native); e != nil {
-		return nil, e
+		return nil, oops.Wrap(e)
 	}
 	native["version"], _ = json.Marshal(version)
-	return json.Marshal(native)
+	pinned, e := json.Marshal(native)
+	return pinned, oops.Wrap(e)
 }
 
 // unchangedPin reports whether a retained release came from exactly this

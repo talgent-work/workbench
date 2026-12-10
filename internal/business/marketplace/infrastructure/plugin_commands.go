@@ -3,12 +3,12 @@ package infrastructure
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"io/fs"
 	"maps"
 	"slices"
 	"strings"
 
+	"github.com/samber/oops"
 	"github.com/talgent-work/workbench/internal/business/marketplace/application"
 )
 
@@ -29,23 +29,23 @@ func commandMetadata(files fs.FS, manifest, entry json.RawMessage) ([]string, []
 			ArgumentHint *string `json:"argumentHint"`
 		}
 		if err := json.Unmarshal(raw, &commands); err != nil {
-			return nil, nil, errors.New("marketplace: invalid command declaration")
+			return nil, nil, oops.New("marketplace: invalid command declaration")
 		}
 		if len(commands) > 1000 {
-			return nil, nil, errors.New("marketplace: too many plugin commands")
+			return nil, nil, oops.New("marketplace: too many plugin commands")
 		}
 		// An explicit empty path list keeps componentPaths from restoring defaults.
 		declarations[i] = json.RawMessage(`[]`)
 		for _, name := range slices.Sorted(maps.Keys(commands)) {
 			command := commands[name]
 			if strings.TrimSpace(name) == "" || (command.Source == nil) == (command.Content == nil) {
-				return nil, nil, errors.New("marketplace: command requires exactly one source or content")
+				return nil, nil, oops.New("marketplace: command requires exactly one source or content")
 			}
 			var content []byte
 			if command.Source != nil {
 				filename := strings.TrimPrefix(*command.Source, "./")
 				if !fs.ValidPath(filename) || strings.Contains(filename, "\\") {
-					return nil, nil, errors.New("marketplace: command path escapes plugin")
+					return nil, nil, oops.New("marketplace: command path escapes plugin")
 				}
 				var err error
 				content, err = readMetadata(files, filename)
@@ -55,7 +55,7 @@ func commandMetadata(files fs.FS, manifest, entry json.RawMessage) ([]string, []
 			} else {
 				content = []byte(*command.Content)
 				if len(content) > maxMetadataFile {
-					return nil, nil, errors.New("marketplace: component metadata exceeds size limit")
+					return nil, nil, oops.New("marketplace: component metadata exceeds size limit")
 				}
 			}
 			metadata := frontmatter(content)

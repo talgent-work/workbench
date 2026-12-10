@@ -1,10 +1,10 @@
 package infrastructure
 
 import (
-	"fmt"
 	"net/url"
 	"strings"
 
+	"github.com/samber/oops"
 	"github.com/talgent-work/workbench/internal/business/marketplace/application"
 )
 
@@ -31,16 +31,16 @@ func validateSourceAddress(source CatalogSource) error {
 	address := source.URI
 	if !strings.Contains(address, "://") {
 		if strings.Contains(address, ":") {
-			return fmt.Errorf("marketplace: catalog source %q must be a public HTTPS address; SSH sources are not read", source.Name)
+			return oops.Errorf("marketplace: catalog source %q must be a public HTTPS address; SSH sources are not read", source.Name)
 		}
 		return nil
 	}
 	u, e := url.Parse(address)
 	if e != nil || u.Scheme != "https" || u.Host == "" {
-		return fmt.Errorf("marketplace: catalog source %q must be a public HTTPS address", source.Name)
+		return oops.Errorf("marketplace: catalog source %q must be a public HTTPS address", source.Name)
 	}
 	if u.User != nil || u.RawQuery != "" {
-		return fmt.Errorf("marketplace: catalog source %q address cannot carry credentials or a query", source.Name)
+		return oops.Errorf("marketplace: catalog source %q address cannot carry credentials or a query", source.Name)
 	}
 	return nil
 }

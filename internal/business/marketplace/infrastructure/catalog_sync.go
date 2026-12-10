@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"github.com/talgent-work/workbench/internal/pkg/pluginconfig"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -15,6 +13,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/samber/oops"
+	"github.com/talgent-work/workbench/internal/pkg/pluginconfig"
 
 	"github.com/gofrs/flock"
 	"github.com/talgent-work/workbench/internal/business/marketplace/application"
@@ -34,11 +35,11 @@ var catalogName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,127}$`)
 
 func (c CatalogAcquisitionConfig) Validate() error {
 	if c.RequestTimeoutSeconds <= 0 || c.Workers < 1 || c.Workers > 8 || len(c.Sources) == 0 {
-		return errors.New("marketplace: sources, positive request timeout and 1–8 workers are required")
+		return oops.New("marketplace: sources, positive request timeout and 1–8 workers are required")
 	}
 	for _, source := range c.sources() {
 		if !catalogName.MatchString(source.Name) || strings.TrimSpace(source.URI) == "" || strings.HasPrefix(source.URI, "-") {
-			return fmt.Errorf("marketplace: invalid catalog source %q", source.Name)
+			return oops.Errorf("marketplace: invalid catalog source %q", source.Name)
 		}
 		if e := validateSourceAddress(source); e != nil {
 			return e
@@ -46,7 +47,7 @@ func (c CatalogAcquisitionConfig) Validate() error {
 		if source.Owned {
 			base, e := url.Parse(c.ArchiveBaseURL)
 			if e != nil || base.Scheme != "https" || base.Host == "" || base.User != nil || base.RawQuery != "" || base.Fragment != "" {
-				return errors.New("marketplace: owned archive base URL must use HTTPS without credentials, query or fragment")
+				return oops.New("marketplace: owned archive base URL must use HTTPS without credentials, query or fragment")
 			}
 		}
 	}
@@ -143,7 +144,7 @@ func (s *CatalogSynchronizer) readSource(ctx context.Context, a *catalogAcquisit
 	}
 	var index catalogIndex
 	if len(location.manifest) > 16<<20 || json.Unmarshal(location.manifest, &index) != nil || !catalogName.MatchString(index.Name) || len(index.Plugins) > 2000 {
-		return SourceReleases{}, errors.New("marketplace: invalid catalog")
+		return SourceReleases{}, oops.New("marketplace: invalid catalog")
 	}
 	previous, e := s.store.CurrentSource(ctx, source.Name)
 	if e != nil {
@@ -234,7 +235,7 @@ func (s *CatalogSynchronizer) readSource(ctx context.Context, a *catalogAcquisit
 func (s *CatalogSynchronizer) readPlugin(ctx context.Context, a *catalogAcquisition, source CatalogSource, location catalogLocation, pluginRoot string, entry json.RawMessage, retained map[string]application.PluginRelease) (release application.PluginRelease, slug string, err error) {
 	var meta packageIdentity
 	if e := json.Unmarshal(entry, &meta); e != nil {
-		return release, "invalid-entry", e
+		return release, "invalid-entry", oops.Wrap(e)
 	}
 	slug = meta.Name
 	previous := retained[slug]
@@ -242,7 +243,7 @@ func (s *CatalogSynchronizer) readPlugin(ctx context.Context, a *catalogAcquisit
 		slug = previous.Slug
 	}
 	if e := ctx.Err(); e != nil {
-		return release, slug, e
+		return release, slug, oops.Wrap(e)
 	}
 	if localOnlySourceKinds[entrySourceKind(entry)] {
 		return release, slug, errLocalOnlySource
@@ -276,7 +277,7 @@ func (s *CatalogSynchronizer) readPlugin(ctx context.Context, a *catalogAcquisit
 		identity.Version = meta.Version
 	}
 	if !pluginconfig.ValidPluginName(identity.Name) {
-		return release, slug, errors.New("marketplace: invalid package name")
+		return release, slug, oops.New("marketplace: invalid package name")
 	}
 	slug = identity.Name
 	previous = retained[slug]
@@ -312,7 +313,7 @@ func (s *CatalogSynchronizer) readPlugin(ctx context.Context, a *catalogAcquisit
 		Source json.RawMessage `json:"source"`
 	}
 	if e := json.Unmarshal(pinned, &value); e != nil {
-		return release, slug, e
+		return release, slug, oops.Wrap(e)
 	}
 	release, e = ParsePluginMetadata(directory, source.Name, string(value.Source), pinned)
 	if e == nil && meta.Name != release.Slug {
@@ -322,7 +323,8 @@ func (s *CatalogSynchronizer) readPlugin(ctx context.Context, a *catalogAcquisit
 }
 
 func readCatalogManifest(directory string) ([]byte, error) {
-	return os.ReadFile(filepath.Join(directory, ".claude-plugin/marketplace.json"))
+	manifest, err := os.ReadFile(filepath.Join(directory, ".claude-plugin/marketplace.json"))
+	return manifest, oops.Wrap(err)
 }
 
 // A verified archive checksum makes another manifest fetch unnecessary. Mutable

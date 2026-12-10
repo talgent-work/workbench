@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/samber/oops"
 	"github.com/talgent-work/workbench/internal/business/marketplace/application"
 	"github.com/talgent-work/workbench/internal/pkg/pluginconfig"
 	"gopkg.in/yaml.v3"
@@ -204,7 +205,7 @@ func componentPaths(manifest, entry json.RawMessage, defaults []string, additive
 		if json.Unmarshal(raw, &single) == nil {
 			paths = []string{single}
 		} else if err := json.Unmarshal(raw, &paths); err != nil {
-			return nil, errors.New("marketplace: invalid component path declaration")
+			return nil, oops.New("marketplace: invalid component path declaration")
 		}
 		for _, name := range paths {
 			name = strings.TrimRight(strings.TrimPrefix(name, "./"), "/")
@@ -212,7 +213,7 @@ func componentPaths(manifest, entry json.RawMessage, defaults []string, additive
 				name = "."
 			}
 			if !fs.ValidPath(name) || strings.Contains(name, "\\") {
-				return nil, errors.New("marketplace: component path escapes plugin")
+				return nil, oops.New("marketplace: component path escapes plugin")
 			}
 			if !slices.Contains(result, name) {
 				result = append(result, name)
@@ -228,7 +229,7 @@ func componentFiles(files fs.FS, name string, skill bool) ([]string, error) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, oops.Wrap(err)
 	}
 	if !info.IsDir() {
 		return []string{name}, nil
@@ -253,11 +254,11 @@ func componentFiles(files fs.FS, name string, skill bool) ([]string, error) {
 			result = append(result, filename)
 		}
 		if len(result) > 1000 {
-			return errors.New("marketplace: too many plugin components")
+			return oops.New("marketplace: too many plugin components")
 		}
 		return nil
 	})
-	return result, err
+	return result, oops.Wrap(err)
 }
 
 type markdownMetadata struct {

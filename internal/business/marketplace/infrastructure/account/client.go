@@ -6,7 +6,6 @@ package account
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"strings"
 
@@ -27,7 +26,7 @@ type Config struct {
 
 func (c Config) Validate() error {
 	if strings.TrimSpace(c.Address) == "" {
-		return errors.New("marketplace: account address is required")
+		return oops.New("marketplace: account address is required")
 	}
 	return nil
 }
