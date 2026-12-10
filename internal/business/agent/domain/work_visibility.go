@@ -5,8 +5,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-
-	"github.com/talgent-work/workbench/internal/pkg/occurrence"
 )
 
 var (
@@ -74,7 +72,7 @@ func (s *AgentWork) ChangeVisibility(definition *AgentDefinition, requester stri
 	}
 	s.Visibility.Public = public
 	if !public {
-		s.record(WorkMadePrivate{WorkID: s.ID, Owners: slices.Clone(definition.Owners), ShareReaderIDs: slices.Clone(s.WorkShares), Occurrence: occurrence.At(now)})
+		s.record(WorkMadePrivate{WorkID: s.ID, Owners: slices.Clone(definition.Owners), ShareReaderIDs: slices.Clone(s.WorkShares), EventID: newEventID(), OccurredAt: now.UTC()})
 	}
 	return true, nil
 }
@@ -127,7 +125,7 @@ func (s *AgentWork) revokeShare(reader string, now time.Time) bool {
 		return false
 	}
 	s.WorkShares = slices.Delete(slices.Clone(s.WorkShares), index, index+1)
-	s.record(WorkShareRevoked{WorkID: s.ID, ReaderID: reader, Occurrence: occurrence.At(now)})
+	s.record(WorkShareRevoked{WorkID: s.ID, ReaderID: reader, EventID: newEventID(), OccurredAt: now.UTC()})
 	return true
 }
 

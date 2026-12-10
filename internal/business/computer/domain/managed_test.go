@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -139,4 +140,21 @@ func TestASandboxedRunNeedsAMachineThatProvidesTheSandbox(t *testing.T) {
 	cloud, err := NewCloud(uuid.NewString(), "Cloud", Room{Desks: 4}, AdmissionReject)
 	require.NoError(t, err)
 	require.ErrorIs(t, cloud.ReportSandbox(true), ErrInvalidComputer)
+}
+
+// A Computer Became Unreachable an Outbox record of the earlier release
+// stores, where event_id and occurred_at came from an embedded value, decodes
+// with the same EventID and OccurredAt and encodes back under the same names.
+func TestAStoredComputerBecameUnreachableKeepsItsEventIDAndTime(t *testing.T) {
+	stored := `{"event_id":"0193b4c2-7d10-7a3e-9f00-1a2b3c4d5e6f","occurred_at":"2026-12-08T01:00:00Z","computer_id":"computer-1","since":"2026-12-08T00:58:00Z"}`
+
+	var unreachable ComputerBecameUnreachable
+	require.NoError(t, json.Unmarshal([]byte(stored), &unreachable))
+	require.Equal(t, ComputerBecameUnreachable{
+		EventID: "0193b4c2-7d10-7a3e-9f00-1a2b3c4d5e6f", OccurredAt: time.Date(2026, 12, 8, 1, 0, 0, 0, time.UTC),
+		ComputerID: "computer-1", Since: time.Date(2026, 12, 8, 0, 58, 0, 0, time.UTC),
+	}, unreachable)
+	encoded, err := json.Marshal(unreachable)
+	require.NoError(t, err)
+	require.JSONEq(t, stored, string(encoded))
 }

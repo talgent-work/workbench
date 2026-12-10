@@ -10,8 +10,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/samber/oops"
-
-	"github.com/talgent-work/workbench/internal/pkg/occurrence"
 )
 
 // ApplicationID is an Application's identity: a canonical lowercase UUIDv7,
@@ -236,7 +234,7 @@ func (a *Application) Remove(by AccountID, now time.Time) error {
 		secret.End()
 	}
 	a.State = ApplicationRemoved
-	a.record(ApplicationRemovedEvent{Occurrence: occurrence.At(now), ApplicationID: a.ID})
+	a.record(ApplicationRemovedEvent{EventID: newEventID(), OccurredAt: now.UTC(), ApplicationID: a.ID})
 	return nil
 }
 

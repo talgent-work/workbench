@@ -9,11 +9,11 @@ import (
 
 	"github.com/go-jimu/components/event/outbox"
 	"github.com/go-jimu/components/message"
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
 	"github.com/talgent-work/workbench/internal/business/marketplace/application/eventhandler"
 	"github.com/talgent-work/workbench/internal/business/marketplace/domain"
-	"github.com/talgent-work/workbench/internal/pkg/occurrence"
 	"github.com/talgent-work/workbench/internal/testsupport/publicationtest"
 )
 
@@ -50,7 +50,7 @@ func TestADeletedConnectorsInstallationIsRemovedUntilItSucceeds(t *testing.T) {
 	relay := publicationtest.Start(t, func(ob *outbox.Outbox, _ message.Publisher) error {
 		return outbox.Bind(ob, eventhandler.RemoveDeletedConnectorInstallationName, eventhandler.NewRemoveDeletedConnectorInstallation(use).Handle)
 	})
-	deleted := domain.PrivateConnectorDeleted{Occurrence: occurrence.Now(), ConnectorID: "connector", OwnerID: "owner"}
+	deleted := domain.PrivateConnectorDeleted{EventID: uuid.NewString(), OccurredAt: time.Now().UTC(), ConnectorID: "connector", OwnerID: "owner"}
 
 	relay.Commit(t, deleted)
 

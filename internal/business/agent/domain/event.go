@@ -6,8 +6,7 @@ import (
 	"time"
 
 	domainevent "github.com/go-jimu/components/event"
-
-	"github.com/talgent-work/workbench/internal/pkg/occurrence"
+	"github.com/google/uuid"
 )
 
 type EventKind = domainevent.Kind
@@ -16,33 +15,40 @@ type EventCollection = domainevent.Collection
 
 func NewEventCollection() EventCollection { return domainevent.NewCollection() }
 
-// Occurrence names an event: its EventID, a UUIDv7 given when the Aggregate
-// records it, and its OccurredAt. Every handler of the event runs after
-// commit, at least once, and reads both from the event, never from the
-// clock, so every retry of it has the same effect.
-type Occurrence = occurrence.Occurrence
-
-// unnamed is every Agent event: it takes the Occurrence its Aggregate gives
-// it when recording it.
+// unnamed is every Agent event: it carries its EventID and OccurredAt under
+// the JSON names its Outbox record keeps. Every handler of the event runs
+// after commit, at least once, and reads both from the event, never from
+// the clock, so every retry of it has the same effect.
 type unnamed interface {
 	Event
-	named(Occurrence) Event
+	eventID() string
+	named(eventID string, at time.Time) Event
 }
 
-// name gives a recorded event its Occurrence, now, unless it has one.
+// name gives a recorded event a new EventID, a UUIDv7, and occurred now,
+// unless it has an EventID.
 func name(event Event) Event {
-	if e, ok := event.(unnamed); ok && occurrenceOf(event).EventID == "" {
-		return e.named(occurrence.Now())
+	if e, ok := event.(unnamed); ok && e.eventID() == "" {
+		return e.named(newEventID(), time.Now().UTC())
 	}
 	return event
 }
 
-// occurrenceOf reads the Occurrence an Agent event embeds.
-func occurrenceOf(event Event) Occurrence {
-	if e, ok := event.(interface{ Named() Occurrence }); ok {
-		return e.Named()
-	}
-	return Occurrence{}
+// newEventID is the EventID of an event the Aggregate records: a UUIDv7, in
+// recording order.
+func newEventID() string { return uuid.Must(uuid.NewV7()).String() }
+
+// settlementNamespace is the UUIDv5 namespace of input settlements. It never
+// changes: a settlement recorded before and after a release keeps its
+// EventID.
+var settlementNamespace = uuid.MustParse("5f0c2a8e-4d6b-4e1f-9a43-7c2d8b1e6f90")
+
+// settlementEventID names an input's settlement by what identifies it: the
+// same on every recording, so its every dispatch publishes one message,
+// which a consumer's Inbox applies once.
+func settlementEventID(workID, inputID string, outcome InputOutcome) string {
+	fact := strings.Join([]string{string(EventKindInputSettled), workID, inputID, string(outcome)}, "\x00")
+	return uuid.NewSHA1(settlementNamespace, []byte(fact)).String()
 }
 
 const (
@@ -56,64 +62,89 @@ const (
 // WorkExecutionEnded records that a Work stopped or failed. A close request
 // the Work kept while it was running can apply now.
 type WorkExecutionEnded struct {
-	Occurrence
-	WorkID string `json:"work_id"`
+	EventID    string    `json:"event_id"`
+	OccurredAt time.Time `json:"occurred_at"`
+	WorkID     string    `json:"work_id"`
 }
 
-func (WorkExecutionEnded) Kind() EventKind            { return EventKindExecutionEnded }
-func (e WorkExecutionEnded) Key() string              { return e.WorkID }
-func (e WorkExecutionEnded) named(o Occurrence) Event { e.Occurrence = o; return e }
+func (WorkExecutionEnded) Kind() EventKind   { return EventKindExecutionEnded }
+func (e WorkExecutionEnded) Key() string     { return e.WorkID }
+func (e WorkExecutionEnded) eventID() string { return e.EventID }
+func (e WorkExecutionEnded) named(id string, at time.Time) Event {
+	e.EventID, e.OccurredAt = id, at
+	return e
+}
 
 // WorkClosingEntered records that a Work entered Closing; its input buffer is
 // to be emptied (Closure admission order).
 type WorkClosingEntered struct {
-	Occurrence
-	WorkID string `json:"work_id"`
+	EventID    string    `json:"event_id"`
+	OccurredAt time.Time `json:"occurred_at"`
+	WorkID     string    `json:"work_id"`
 }
 
-func (WorkClosingEntered) Kind() EventKind            { return EventKindClosing }
-func (e WorkClosingEntered) Key() string              { return e.WorkID }
-func (e WorkClosingEntered) named(o Occurrence) Event { e.Occurrence = o; return e }
+func (WorkClosingEntered) Kind() EventKind   { return EventKindClosing }
+func (e WorkClosingEntered) Key() string     { return e.WorkID }
+func (e WorkClosingEntered) eventID() string { return e.EventID }
+func (e WorkClosingEntered) named(id string, at time.Time) Event {
+	e.EventID, e.OccurredAt = id, at
+	return e
+}
 
 // WorkClosedEvent is the WorkClosed Domain Event: a Work reached Closed and
 // no Harness process remains, so Storage is asked once to reclaim a Cloud
 // Work's Work Directories (Request Work reclamation). The type is named
 // apart from the WorkClosed state.
 type WorkClosedEvent struct {
-	Occurrence
-	WorkID string `json:"work_id"`
+	EventID    string    `json:"event_id"`
+	OccurredAt time.Time `json:"occurred_at"`
+	WorkID     string    `json:"work_id"`
 	// Cloud reports a Work on a Cloud, which mounted Work Directories.
 	Cloud bool `json:"cloud"`
 }
 
-func (WorkClosedEvent) Kind() EventKind            { return EventKindClosed }
-func (e WorkClosedEvent) Key() string              { return e.WorkID }
-func (e WorkClosedEvent) named(o Occurrence) Event { e.Occurrence = o; return e }
+func (WorkClosedEvent) Kind() EventKind   { return EventKindClosed }
+func (e WorkClosedEvent) Key() string     { return e.WorkID }
+func (e WorkClosedEvent) eventID() string { return e.EventID }
+func (e WorkClosedEvent) named(id string, at time.Time) Event {
+	e.EventID, e.OccurredAt = id, at
+	return e
+}
 
 // WorkShareRevoked records that a reader no longer holds a Work Share; that
 // reader's open message streams of the Work end immediately.
 type WorkShareRevoked struct {
-	Occurrence
-	WorkID   string `json:"work_id"`
-	ReaderID string `json:"reader_id"`
+	EventID    string    `json:"event_id"`
+	OccurredAt time.Time `json:"occurred_at"`
+	WorkID     string    `json:"work_id"`
+	ReaderID   string    `json:"reader_id"`
 }
 
-func (WorkShareRevoked) Kind() EventKind            { return EventKindWorkShareRevoked }
-func (e WorkShareRevoked) Key() string              { return e.WorkID }
-func (e WorkShareRevoked) named(o Occurrence) Event { e.Occurrence = o; return e }
+func (WorkShareRevoked) Kind() EventKind   { return EventKindWorkShareRevoked }
+func (e WorkShareRevoked) Key() string     { return e.WorkID }
+func (e WorkShareRevoked) eventID() string { return e.EventID }
+func (e WorkShareRevoked) named(id string, at time.Time) Event {
+	e.EventID, e.OccurredAt = id, at
+	return e
+}
 
 // WorkMadePrivate records that a Work became private. Open message streams of
 // readers other than its Owners and its Work Share holders end immediately.
 type WorkMadePrivate struct {
-	Occurrence
-	WorkID         string   `json:"work_id"`
-	Owners         []string `json:"owners"`
-	ShareReaderIDs []string `json:"share_reader_ids"`
+	EventID        string    `json:"event_id"`
+	OccurredAt     time.Time `json:"occurred_at"`
+	WorkID         string    `json:"work_id"`
+	Owners         []string  `json:"owners"`
+	ShareReaderIDs []string  `json:"share_reader_ids"`
 }
 
-func (WorkMadePrivate) Kind() EventKind            { return EventKindWorkMadePrivate }
-func (e WorkMadePrivate) Key() string              { return e.WorkID }
-func (e WorkMadePrivate) named(o Occurrence) Event { e.Occurrence = o; return e }
+func (WorkMadePrivate) Kind() EventKind   { return EventKindWorkMadePrivate }
+func (e WorkMadePrivate) Key() string     { return e.WorkID }
+func (e WorkMadePrivate) eventID() string { return e.EventID }
+func (e WorkMadePrivate) named(id string, at time.Time) Event {
+	e.EventID, e.OccurredAt = id, at
+	return e
+}
 
 const EventKindInputSettled EventKind = "agent.work.input_settled"
 
@@ -138,15 +169,20 @@ var ErrInvalidInputSettlement = errors.New("agent: invalid input settlement")
 // Settled to that caller. Agent keeps no delivery record, so every accepted
 // input that settles is reported and each caller recognizes its own.
 type InputSettled struct {
-	Occurrence
-	WorkID  string       `json:"work_id"`
-	InputID string       `json:"input_id"`
-	Outcome InputOutcome `json:"outcome"`
+	EventID    string       `json:"event_id"`
+	OccurredAt time.Time    `json:"occurred_at"`
+	WorkID     string       `json:"work_id"`
+	InputID    string       `json:"input_id"`
+	Outcome    InputOutcome `json:"outcome"`
 }
 
-func (InputSettled) Kind() EventKind            { return EventKindInputSettled }
-func (e InputSettled) Key() string              { return e.WorkID }
-func (e InputSettled) named(o Occurrence) Event { e.Occurrence = o; return e }
+func (InputSettled) Kind() EventKind   { return EventKindInputSettled }
+func (e InputSettled) Key() string     { return e.WorkID }
+func (e InputSettled) eventID() string { return e.EventID }
+func (e InputSettled) named(id string, at time.Time) Event {
+	e.EventID, e.OccurredAt = id, at
+	return e
+}
 
 // Validate rejects a settlement no caller can recognize.
 func (e InputSettled) Validate() error {
@@ -167,7 +203,7 @@ func (e InputSettled) Validate() error {
 // the input again, such as after a buffer drop that failed, records the same
 // Domain Event, which its caller receives once.
 func SettleInput(workID, inputID string, outcome InputOutcome, at time.Time) (InputSettled, error) {
-	settled := InputSettled{Occurrence: occurrence.Of(at, string(EventKindInputSettled), workID, inputID, string(outcome)), WorkID: workID, InputID: inputID, Outcome: outcome}
+	settled := InputSettled{EventID: settlementEventID(workID, inputID, outcome), OccurredAt: at.UTC(), WorkID: workID, InputID: inputID, Outcome: outcome}
 	return settled, settled.Validate()
 }
 

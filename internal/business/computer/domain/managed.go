@@ -6,8 +6,6 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
-
-	"github.com/talgent-work/workbench/internal/pkg/occurrence"
 )
 
 // ManagedDesks is the room a newly registered Managed Computer gives: one
@@ -90,7 +88,7 @@ func (c *Computer) LoseReach(at, now time.Time) error {
 		return nil
 	}
 	c.Presence = Presence{UnreachableSince: at}
-	c.record(ComputerBecameUnreachable{Occurrence: occurrence.At(now), ComputerID: c.ID, Since: at})
+	c.record(ComputerBecameUnreachable{EventID: newEventID(), OccurredAt: now.UTC(), ComputerID: c.ID, Since: at})
 	return nil
 }
 
@@ -107,7 +105,7 @@ func (c *Computer) RegainReach(now time.Time) error {
 		return nil
 	}
 	c.Presence = Presence{Reachable: true}
-	c.record(ComputerBecameReachable{Occurrence: occurrence.At(now), ComputerID: c.ID})
+	c.record(ComputerBecameReachable{EventID: newEventID(), OccurredAt: now.UTC(), ComputerID: c.ID})
 	return nil
 }
 

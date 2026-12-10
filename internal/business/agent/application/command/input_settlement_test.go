@@ -76,7 +76,7 @@ func TestClosingReportsTheInputsItDropped(t *testing.T) {
 }
 
 // settledOf checks the settlements among committed events and returns them
-// without their Occurrence.
+// without their EventID and OccurredAt.
 func settledOf(t *testing.T, committed []domain.Event) []domain.Event {
 	t.Helper()
 	var settled []domain.Event

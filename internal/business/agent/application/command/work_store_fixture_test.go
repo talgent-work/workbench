@@ -21,7 +21,7 @@ type feedbackSessionStore struct {
 	// the commit landed.
 	commitErr, answerErr error
 	// committed are the Domain Events of every successful save, in order,
-	// without their Occurrence; recorded are the same as recorded.
+	// without their EventID and OccurredAt; recorded are the same as recorded.
 	committed []domain.Event
 	recorded  []domain.Event
 }

@@ -81,3 +81,26 @@ func TestNestedEventFactsAreStoredUnderStableNames(t *testing.T) {
 	require.NoError(t, err)
 	require.Contains(t, string(encoded), `"checkouts":[{"repository_id":"repo","checked_out":true},{"repository_id":"other","checked_out":false,"reason":"not found"}]`)
 }
+
+// An Input Settled an Outbox record of the earlier release stores, where
+// event_id and occurred_at came from an embedded value, decodes with the same
+// EventID and OccurredAt and encodes back under the same names; the same
+// settlement recorded now is named as that release named it, so a consumer's
+// Inbox drops it across the release.
+func TestAStoredInputSettledKeepsItsEventIDAndTime(t *testing.T) {
+	stored := `{"event_id":"b2449f37-b496-5dab-8a30-f76be2da656f","occurred_at":"2026-12-08T01:00:00Z","work_id":"work-1","input_id":"input-1","outcome":"dropped"}`
+
+	var settled domain.InputSettled
+	require.NoError(t, json.Unmarshal([]byte(stored), &settled))
+	at := time.Date(2026, 12, 8, 1, 0, 0, 0, time.UTC)
+	require.Equal(t, domain.InputSettled{
+		EventID: "b2449f37-b496-5dab-8a30-f76be2da656f", OccurredAt: at, WorkID: "work-1", InputID: "input-1", Outcome: domain.InputDropped,
+	}, settled)
+	encoded, err := json.Marshal(settled)
+	require.NoError(t, err)
+	require.JSONEq(t, stored, string(encoded))
+
+	again, err := domain.SettleInput("work-1", "input-1", domain.InputDropped, at)
+	require.NoError(t, err)
+	require.Equal(t, settled, again)
+}

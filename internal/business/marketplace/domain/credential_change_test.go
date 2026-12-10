@@ -2,6 +2,7 @@ package domain_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 	"time"
@@ -66,4 +67,21 @@ func TestUnrenewableCredentialRecordsReconnectRequired(t *testing.T) {
 	}}
 	require.Error(t, auth.RenewCredentials(context.Background(), now, 0, false, unavailable))
 	require.Empty(t, changes(auth))
+}
+
+// A Credential Changed an Outbox record of the earlier release stores, where
+// event_id and occurred_at came from an embedded value, decodes with the same
+// EventID and OccurredAt and encodes back under the same names.
+func TestAStoredCredentialChangedKeepsItsEventIDAndTime(t *testing.T) {
+	stored := `{"event_id":"0193b4c2-7d10-7a3e-9f00-1a2b3c4d5e6f","occurred_at":"2026-12-08T01:00:00Z","authorization_id":"auth-1","change":"renewed"}`
+
+	var changed domain.CredentialChanged
+	require.NoError(t, json.Unmarshal([]byte(stored), &changed))
+	require.Equal(t, domain.CredentialChanged{
+		EventID: "0193b4c2-7d10-7a3e-9f00-1a2b3c4d5e6f", OccurredAt: time.Date(2026, 12, 8, 1, 0, 0, 0, time.UTC),
+		AuthorizationID: "auth-1", Change: domain.CredentialRenewed,
+	}, changed)
+	encoded, err := json.Marshal(changed)
+	require.NoError(t, err)
+	require.JSONEq(t, stored, string(encoded))
 }

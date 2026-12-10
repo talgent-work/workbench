@@ -1,7 +1,9 @@
 package domain
 
-import "github.com/talgent-work/workbench/internal/pkg/occurrence"
+import "github.com/google/uuid"
 
-// Occurrence names an event: its EventID, a UUIDv7 given when the Aggregate
-// records it, and its OccurredAt. A publication reads both from the event.
-type Occurrence = occurrence.Occurrence
+// newEventID gives an event the Aggregate records its EventID: a UUIDv7.
+// An event carries its EventID and OccurredAt under the JSON names its
+// Outbox record keeps; its handlers and its publication read both from it,
+// never from the clock, so every retry builds the same result.
+func newEventID() string { return uuid.Must(uuid.NewV7()).String() }

@@ -96,7 +96,7 @@ func TestEveryCredentialChangeIsPublishedFromTheAuthorization(t *testing.T) {
 // rolls back instead of publishing a change nobody can act on.
 func TestAnUnknownCredentialChangeIsRefusedAtDispatch(t *testing.T) {
 	relay := publicationtest.Start(t, publication.Bind)
-	unknown := domain.CredentialChanged{Occurrence: domain.Occurrence{EventID: "event", OccurredAt: time.Now()}, AuthorizationID: "authorization", Change: "forgotten"}
+	unknown := domain.CredentialChanged{EventID: "event", OccurredAt: time.Now(), AuthorizationID: "authorization", Change: "forgotten"}
 	err := relay.Manager.Within(context.Background(), func(ctx context.Context) error {
 		return relay.Outbox.DispatchAll(ctx, []event.Event{unknown})
 	})

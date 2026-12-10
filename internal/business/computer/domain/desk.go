@@ -6,8 +6,6 @@ import (
 	"time"
 
 	"github.com/Masterminds/semver/v3"
-
-	"github.com/talgent-work/workbench/internal/pkg/occurrence"
 )
 
 // DeskState is a Desk's lifecycle state.
@@ -43,7 +41,7 @@ func openDesk(run RunAdmission, computerID string, state DeskState) (*Desk, erro
 		return nil, err
 	}
 	if state == DeskStateOccupied {
-		desk.record(DeskOccupied{Occurrence: occurrence.At(run.Now), DeskID: desk.ID, WorkID: desk.WorkID})
+		desk.record(DeskOccupied{EventID: newEventID(), OccurredAt: run.Now.UTC(), DeskID: desk.ID, WorkID: desk.WorkID})
 	}
 	return desk, nil
 }
@@ -66,7 +64,7 @@ func (d *Desk) TakeSeat(now time.Time) error {
 		return nil
 	case DeskStateWaiting:
 		d.State, d.Since = DeskStateOccupied, now.UTC()
-		d.record(DeskSeated{Occurrence: occurrence.At(now), DeskID: d.ID, ComputerID: d.ComputerID, WorkID: d.WorkID})
+		d.record(DeskSeated{EventID: newEventID(), OccurredAt: now.UTC(), DeskID: d.ID, ComputerID: d.ComputerID, WorkID: d.WorkID})
 		return nil
 	default:
 		return fmt.Errorf("%w: a vacated Desk takes no seat", ErrInvalidDesk)
@@ -82,7 +80,7 @@ func (d *Desk) Leave(now time.Time) {
 	}
 	seated := d.State == DeskStateOccupied
 	d.State = DeskStateVacated
-	d.record(DeskVacated{Occurrence: occurrence.At(now), DeskID: d.ID, ComputerID: d.ComputerID, WorkID: d.WorkID, Demand: d.Demand, Seated: seated})
+	d.record(DeskVacated{EventID: newEventID(), OccurredAt: now.UTC(), DeskID: d.ID, ComputerID: d.ComputerID, WorkID: d.WorkID, Demand: d.Demand, Seated: seated})
 }
 
 func (d *Desk) record(event Event) {

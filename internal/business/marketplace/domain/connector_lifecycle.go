@@ -8,8 +8,6 @@ import (
 
 	domainevent "github.com/go-jimu/components/event"
 	"github.com/google/uuid"
-
-	"github.com/talgent-work/workbench/internal/pkg/occurrence"
 )
 
 var (
@@ -29,9 +27,10 @@ const EventKindPrivateConnectorDeleted domainevent.Kind = "marketplace.connector
 // PrivateConnectorDeleted records that an owner deleted a Private Connector,
 // whose installation by that owner the Policy removes.
 type PrivateConnectorDeleted struct {
-	Occurrence
-	ConnectorID string `json:"connector_id"`
-	OwnerID     string `json:"owner_id"`
+	EventID     string    `json:"event_id"`
+	OccurredAt  time.Time `json:"occurred_at"`
+	ConnectorID string    `json:"connector_id"`
+	OwnerID     string    `json:"owner_id"`
 }
 
 func (PrivateConnectorDeleted) Kind() domainevent.Kind { return EventKindPrivateConnectorDeleted }
@@ -157,7 +156,7 @@ func (c *Connector) Delete(caller string, now time.Time) error {
 	if c.events == nil {
 		c.events = domainevent.NewCollection()
 	}
-	c.events.Add(PrivateConnectorDeleted{Occurrence: occurrence.At(now), ConnectorID: c.ID, OwnerID: c.Owner.ID})
+	c.events.Add(PrivateConnectorDeleted{EventID: newEventID(), OccurredAt: now.UTC(), ConnectorID: c.ID, OwnerID: c.Owner.ID})
 	return nil
 }
 

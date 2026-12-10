@@ -55,3 +55,18 @@ func TestFileChangedNamesWhatChanged(t *testing.T) {
 		require.ErrorIs(t, changed.Validate(), ErrInvalidFileChanged)
 	}
 }
+
+// A File Changed an Outbox record of the earlier release stores, where
+// event_id and occurred_at came from an embedded value, decodes with the same
+// EventID and OccurredAt and encodes back under the same names.
+func TestAStoredFileChangedKeepsItsEventIDAndTime(t *testing.T) {
+	stored := `{"event_id":"0193b4c2-7d10-7a3e-9f00-1a2b3c4d5e6f","occurred_at":"2026-12-08T01:00:00Z","directory_owner":[{"condition":"subject","value":"case:1"}],"directory_name":"inputs","name":"a.md","operation":"created","writer_work_id":"work-1"}`
+
+	var changed FileChanged
+	require.NoError(t, json.Unmarshal([]byte(stored), &changed))
+	require.Equal(t, "0193b4c2-7d10-7a3e-9f00-1a2b3c4d5e6f", changed.EventID)
+	require.Equal(t, time.Date(2026, 12, 8, 1, 0, 0, 0, time.UTC), changed.OccurredAt)
+	encoded, err := json.Marshal(changed)
+	require.NoError(t, err)
+	require.JSONEq(t, stored, string(encoded))
+}

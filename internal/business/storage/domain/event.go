@@ -8,16 +8,17 @@ import (
 	"time"
 
 	domainevent "github.com/go-jimu/components/event"
-
-	"github.com/talgent-work/workbench/internal/pkg/occurrence"
+	"github.com/google/uuid"
 )
 
 type EventKind = domainevent.Kind
 type Event = domainevent.Event
 
-// Occurrence names an event: its EventID, a UUIDv7 given when Storage
-// records it, and its OccurredAt. A publication reads both from the event.
-type Occurrence = occurrence.Occurrence
+// newEventID gives an event Storage records its EventID: a UUIDv7.
+// An event carries its EventID and OccurredAt under the JSON names its
+// Outbox record keeps; its handlers and its publication read both from it,
+// never from the clock, so every retry builds the same result.
+func newEventID() string { return uuid.Must(uuid.NewV7()).String() }
 
 const EventKindFileChanged EventKind = "storage.file.changed"
 
@@ -43,7 +44,8 @@ func WrittenOperation(replace bool) FileOperation {
 // Directory, its writer and which file, never its content. Storage publishes
 // it as the File Changed Published Fact, keyed by its Directory.
 type FileChanged struct {
-	Occurrence
+	EventID        string      `json:"event_id"`
+	OccurredAt     time.Time   `json:"occurred_at"`
 	DirectoryOwner []OwnerFact `json:"directory_owner"`
 	DirectoryName  string      `json:"directory_name"`
 	// Name is the file's name after the change; PreviousName is the former
@@ -64,7 +66,7 @@ var ErrInvalidFileChanged = errors.New("storage: a file change names its Directo
 // operation at at; previousName is the former name of a renamed file.
 func RecordFileChanged(directory DirectoryID, name, previousName string, operation FileOperation, writer FileWriter, at time.Time) FileChanged {
 	return FileChanged{
-		Occurrence:     occurrence.At(at),
+		EventID: newEventID(), OccurredAt: at.UTC(),
 		DirectoryOwner: directory.Owner.Facts(),
 		DirectoryName:  directory.Name,
 		Name:           name, PreviousName: previousName, Operation: operation,

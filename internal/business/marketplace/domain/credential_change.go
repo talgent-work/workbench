@@ -5,8 +5,6 @@ import (
 
 	domainevent "github.com/go-jimu/components/event"
 	"github.com/samber/oops"
-
-	"github.com/talgent-work/workbench/internal/pkg/occurrence"
 )
 
 // CredentialChange names how the credential of a Provider Authorization
@@ -25,7 +23,8 @@ const EventKindCredentialChanged domainevent.Kind = "marketplace.credential.chan
 // CredentialChanged records that consumers of the authorization must obtain
 // its current credentials again. It carries no credential material.
 type CredentialChanged struct {
-	Occurrence
+	EventID         string           `json:"event_id"`
+	OccurredAt      time.Time        `json:"occurred_at"`
 	AuthorizationID string           `json:"authorization_id"`
 	Change          CredentialChange `json:"change"`
 }
@@ -62,5 +61,5 @@ func (a *ProviderAuthorization) recordCredentialChange(change CredentialChange, 
 	if a.events == nil {
 		a.events = domainevent.NewCollection()
 	}
-	a.events.Add(CredentialChanged{Occurrence: occurrence.At(now), AuthorizationID: a.ID, Change: change})
+	a.events.Add(CredentialChanged{EventID: newEventID(), OccurredAt: now.UTC(), AuthorizationID: a.ID, Change: change})
 }

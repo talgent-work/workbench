@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -286,4 +287,20 @@ func TestOnlyTheOwnerRemovesAndOnlyOnce(t *testing.T) {
 	require.Len(t, application.Events.Drain(), 1)
 	require.ErrorIs(t, application.Remove(application.ApplicationOwner, now), ErrApplicationNotFound, "a removed Application never returns")
 	require.Empty(t, application.Events.Drain())
+}
+
+// An Application Removed an Outbox record of the earlier release stores,
+// where event_id and occurred_at came from an embedded value, decodes with
+// the same EventID and OccurredAt and encodes back under the same names.
+func TestAStoredApplicationRemovedKeepsItsEventIDAndTime(t *testing.T) {
+	stored := `{"event_id":"0193b4c2-7d10-7a3e-9f00-1a2b3c4d5e6f","occurred_at":"2026-12-08T01:00:00Z","application_id":"app-1"}`
+
+	var removed ApplicationRemovedEvent
+	require.NoError(t, json.Unmarshal([]byte(stored), &removed))
+	require.Equal(t, ApplicationRemovedEvent{
+		EventID: "0193b4c2-7d10-7a3e-9f00-1a2b3c4d5e6f", OccurredAt: time.Date(2026, 12, 8, 1, 0, 0, 0, time.UTC), ApplicationID: "app-1",
+	}, removed)
+	encoded, err := json.Marshal(removed)
+	require.NoError(t, err)
+	require.JSONEq(t, stored, string(encoded))
 }

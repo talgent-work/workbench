@@ -3,12 +3,13 @@ package command_test
 import (
 	"context"
 	"testing"
+	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
 	"github.com/talgent-work/workbench/internal/business/agent/application/command"
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
-	"github.com/talgent-work/workbench/internal/pkg/occurrence"
 )
 
 type streamAccess struct {
@@ -25,8 +26,8 @@ func (s *streamAccess) PublishWorkAccessWithdrawal(_ context.Context, w command.
 func TestAWithdrawalNamesTheReadersWhoLostAccess(t *testing.T) {
 	streams := &streamAccess{}
 	withdrawals := command.NewWorkAccessWithdrawals(streams)
-	revoked := domain.WorkShareRevoked{Occurrence: occurrence.Now(), WorkID: "w", ReaderID: "reader"}
-	private := domain.WorkMadePrivate{Occurrence: occurrence.Now(), WorkID: "w", Owners: []string{"owner"}, ShareReaderIDs: []string{"kept"}}
+	revoked := domain.WorkShareRevoked{EventID: uuid.NewString(), OccurredAt: time.Now().UTC(), WorkID: "w", ReaderID: "reader"}
+	private := domain.WorkMadePrivate{EventID: uuid.NewString(), OccurredAt: time.Now().UTC(), WorkID: "w", Owners: []string{"owner"}, ShareReaderIDs: []string{"kept"}}
 
 	require.NoError(t, withdrawals.EndRevokedReader(context.Background(), revoked))
 	require.NoError(t, withdrawals.EndRevokedReader(context.Background(), revoked))

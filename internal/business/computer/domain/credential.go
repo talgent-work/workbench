@@ -6,8 +6,6 @@ import (
 	"encoding/hex"
 	"fmt"
 	"time"
-
-	"github.com/talgent-work/workbench/internal/pkg/occurrence"
 )
 
 const (
@@ -174,7 +172,7 @@ func (c *Computer) Remove(now time.Time) error {
 		return nil
 	}
 	c.State = StateRemoved
-	c.record(ComputerRemoved{Occurrence: occurrence.At(now), ComputerID: c.ID})
+	c.record(ComputerRemoved{EventID: newEventID(), OccurredAt: now.UTC(), ComputerID: c.ID})
 	return nil
 }
 

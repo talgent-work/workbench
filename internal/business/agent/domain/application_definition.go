@@ -1,6 +1,9 @@
 package domain
 
-import "strings"
+import (
+	"strings"
+	"time"
+)
 
 // ApplicationScopeKind is the usage scope of an Application's definition.
 const ApplicationScopeKind = "application"
@@ -79,11 +82,16 @@ const EventKindApplicationRemovalRecorded EventKind = "agent.definition.applicat
 // removal, so the closes are queued after commit and never for a removal
 // that rolled back.
 type ApplicationRemovalRecorded struct {
-	Occurrence
-	AgentID       string `json:"agent_id"`
-	ApplicationID string `json:"application_id"`
+	EventID       string    `json:"event_id"`
+	OccurredAt    time.Time `json:"occurred_at"`
+	AgentID       string    `json:"agent_id"`
+	ApplicationID string    `json:"application_id"`
 }
 
-func (ApplicationRemovalRecorded) Kind() EventKind            { return EventKindApplicationRemovalRecorded }
-func (e ApplicationRemovalRecorded) Key() string              { return e.AgentID }
-func (e ApplicationRemovalRecorded) named(o Occurrence) Event { e.Occurrence = o; return e }
+func (ApplicationRemovalRecorded) Kind() EventKind   { return EventKindApplicationRemovalRecorded }
+func (e ApplicationRemovalRecorded) Key() string     { return e.AgentID }
+func (e ApplicationRemovalRecorded) eventID() string { return e.EventID }
+func (e ApplicationRemovalRecorded) named(id string, at time.Time) Event {
+	e.EventID, e.OccurredAt = id, at
+	return e
+}

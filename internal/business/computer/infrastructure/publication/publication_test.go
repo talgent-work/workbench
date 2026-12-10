@@ -126,13 +126,13 @@ func TestEveryMessageComputerPublishesIsBound(t *testing.T) {
 	computer := laptop(t)
 	desk := uuid.NewString()
 	relay.Commit(t,
-		domain.DeskSeated{Occurrence: domain.Occurrence{EventID: uuid.NewString(), OccurredAt: at}, DeskID: desk, ComputerID: computer.ID, WorkID: "work"},
-		domain.ComputerBecameReachable{Occurrence: domain.Occurrence{EventID: uuid.NewString(), OccurredAt: at}, ComputerID: computer.ID},
-		domain.ComputerBecameUnreachable{Occurrence: domain.Occurrence{EventID: uuid.NewString(), OccurredAt: at}, ComputerID: computer.ID, Since: at},
-		domain.ComputerRemoved{Occurrence: domain.Occurrence{EventID: uuid.NewString(), OccurredAt: at}, ComputerID: computer.ID},
-		domain.DeskOccupied{Occurrence: domain.Occurrence{EventID: uuid.NewString(), OccurredAt: at}, DeskID: desk, WorkID: "work"},
-		domain.DeskAssigned{Occurrence: domain.Occurrence{EventID: uuid.NewString(), OccurredAt: at}, ComputerID: computer.ID, DeskID: desk},
-		domain.DeskVacated{Occurrence: domain.Occurrence{EventID: uuid.NewString(), OccurredAt: at}, DeskID: desk, ComputerID: computer.ID, WorkID: "work"},
+		domain.DeskSeated{EventID: uuid.NewString(), OccurredAt: at, DeskID: desk, ComputerID: computer.ID, WorkID: "work"},
+		domain.ComputerBecameReachable{EventID: uuid.NewString(), OccurredAt: at, ComputerID: computer.ID},
+		domain.ComputerBecameUnreachable{EventID: uuid.NewString(), OccurredAt: at, ComputerID: computer.ID, Since: at},
+		domain.ComputerRemoved{EventID: uuid.NewString(), OccurredAt: at, ComputerID: computer.ID},
+		domain.DeskOccupied{EventID: uuid.NewString(), OccurredAt: at, DeskID: desk, WorkID: "work"},
+		domain.DeskAssigned{EventID: uuid.NewString(), OccurredAt: at, ComputerID: computer.ID, DeskID: desk},
+		domain.DeskVacated{EventID: uuid.NewString(), OccurredAt: at, DeskID: desk, ComputerID: computer.ID, WorkID: "work"},
 	)
 
 	require.Len(t, relay.Published.Await(t, 4), 4)

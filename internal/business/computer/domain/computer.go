@@ -6,8 +6,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-
-	"github.com/talgent-work/workbench/internal/pkg/occurrence"
 )
 
 // Kind is what a Computer is.
@@ -293,7 +291,7 @@ func (c *Computer) assignWaitingRoom(now time.Time) {
 		}
 		c.Occupied = c.Occupied.add(head.Demand)
 		c.WaitingLine = c.WaitingLine[1:]
-		c.record(DeskAssigned{Occurrence: occurrence.At(now), ComputerID: c.ID, DeskID: head.DeskID})
+		c.record(DeskAssigned{EventID: newEventID(), OccurredAt: now.UTC(), ComputerID: c.ID, DeskID: head.DeskID})
 	}
 }
 
