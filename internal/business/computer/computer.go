@@ -55,6 +55,34 @@ type Config struct {
 	MinimumVersion string `json:"minimum-version" yaml:"minimum-version" toml:"minimum-version"`
 }
 
+// Validate refuses a configuration Computer cannot start with: the control
+// token, an absolute verification URI, the Cloud's identity, namespace and
+// run demand are required; the minimum version is X.Y.Z or empty.
+func (c Config) Validate() error {
+	if strings.TrimSpace(c.ControlToken) == "" {
+		return oops.New("computer: control token is required")
+	}
+	if _, err := c.verificationURI(); err != nil {
+		return err
+	}
+	if c.MinimumVersion != "" && !minimumVersion.MatchString(c.MinimumVersion) {
+		return oops.New("computer: the minimum version must be X.Y.Z or empty")
+	}
+	if strings.TrimSpace(c.Cloud.Namespace) == "" {
+		return oops.New("computer: the Cloud's namespace is required")
+	}
+	_, _, err := c.Cloud.cloud()
+	return err
+}
+
+func (c Config) verificationURI() (string, error) {
+	verification, err := url.Parse(c.VerificationURI)
+	if err != nil || verification.Scheme != "https" && verification.Scheme != "http" || verification.Host == "" {
+		return "", oops.New("computer: an absolute verification URI is required")
+	}
+	return verification.String(), nil
+}
+
 // minimumVersion is a platform release as Auto Tag numbers it, without its v.
 var minimumVersion = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
 
@@ -145,15 +173,15 @@ type dependencies struct {
 
 func newApplication(deps dependencies) (*application.Application, error) {
 	config, client := deps.Config, deps.Client
+	if err := config.Validate(); err != nil {
+		return nil, err
+	}
 	cloud, demand, err := config.Cloud.cloud()
 	if err != nil {
 		return nil, err
 	}
-	if config.MinimumVersion != "" && !minimumVersion.MatchString(config.MinimumVersion) {
-		return nil, oops.New("computer: the minimum version must be X.Y.Z or empty")
-	}
-	if client == nil || strings.TrimSpace(config.Cloud.Namespace) == "" {
-		return nil, oops.New("computer: the Cloud's Kubernetes client and namespace are required")
+	if client == nil {
+		return nil, oops.New("computer: the Cloud's Kubernetes client is required")
 	}
 	quota, err := cluster.NewQuota(client.CoreV1().ResourceQuotas(config.Cloud.Namespace), config.Cloud.QuotaName, demand)
 	if err != nil {
@@ -187,19 +215,16 @@ func ensureCloud(lc fx.Lifecycle, app *application.Application) {
 }
 
 func registerHandlers(server connectrpc.Server, app *application.Application, config Config) error {
-	if strings.TrimSpace(config.ControlToken) == "" {
-		return oops.New("computer: control token is required")
-	}
-	verification, err := url.Parse(config.VerificationURI)
-	if err != nil || verification.Scheme != "https" && verification.Scheme != "http" || verification.Host == "" {
-		return oops.New("computer: an absolute verification URI is required")
+	verification, err := config.verificationURI()
+	if err != nil {
+		return err
 	}
 	server.Register(func(private *connect.Server) {
 		computerprivatev1connect.RegisterAdmissionServiceHandler(private, transport.NewAdmissionHandler(app, config.ControlToken))
 		computerprivatev1connect.RegisterConnectionServiceHandler(private, transport.NewConnectionHandler(app, config.ControlToken))
 	})
 	server.Register(func(public *connect.Server) {
-		computerpublicv1connect.RegisterRegistrationServiceHandler(public, transport.NewRegistrationHandler(app, verification.String()))
+		computerpublicv1connect.RegisterRegistrationServiceHandler(public, transport.NewRegistrationHandler(app, verification))
 		computerpublicv1connect.RegisterComputerServiceHandler(public, transport.NewComputerHandler(app))
 	}, connectrpc.WithInterceptors(authn.NewPrincipalInterceptor()))
 	return nil
