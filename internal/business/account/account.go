@@ -297,7 +297,7 @@ func register(r registration) {
 // connection "account" must be supplied by process composition.
 var Module = fx.Module("business.account",
 	database.Bind(Database),
-	eventbus.Outbox(Context),
+	eventbus.Module(Context),
 	// Every message Account publishes leaves through its Outbox.
 	fx.Invoke(publication.Bind),
 	fx.Provide(newRuntime, fx.Private),

@@ -91,7 +91,7 @@ var Module = fx.Module("business.agent",
 	// Agent's Outbox is the dispatcher of its use cases; pkg.Lifecycle runs
 	// its Relay, which runs every handler of Agent's Domain Events after
 	// commit until it succeeds.
-	eventbus.Outbox(Context),
+	eventbus.Module(Context),
 	eventHandlers,
 	// Agent's Message Handlers apply each message once in its Inbox, which
 	// DeskAssignmentModule takes under InboxTag.

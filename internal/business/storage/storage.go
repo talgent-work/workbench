@@ -195,7 +195,7 @@ var Module = fx.Module(
 	database.Bind(Database),
 	// Storage's records share the Workbench database with Marketplace's and
 	// Computer's, each in its own tables.
-	eventbus.Outbox(Context),
+	eventbus.Module(Context),
 	// Every message Storage publishes leaves through its Outbox.
 	fx.Invoke(publication.Bind),
 	// Each lane's tasks go through that lane's own client.

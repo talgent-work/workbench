@@ -85,7 +85,7 @@ const Context = "marketplace"
 var Module = fx.Module("business.marketplace",
 	// The Outbox, Marketplace's only dispatcher, serves the connections too;
 	// every message Marketplace publishes leaves through it.
-	eventbus.Outbox(Context),
+	eventbus.Module(Context),
 	fx.Invoke(publication.Bind),
 	fx.Invoke(bindEventHandlers),
 	ConnectionsModule,

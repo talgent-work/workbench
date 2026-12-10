@@ -112,7 +112,7 @@ type outboxIn struct {
 	Logger *slog.Logger
 }
 
-// Outbox provides, inside the module of the bounded context named name,
+// Module provides, inside the module of the bounded context named name,
 // that context's Outbox on the one database the module binds, as the
 // module's event.Dispatcher, and runs its Relay in pkg.Lifecycle. A use case
 // saves its Aggregates and dispatches their drained events in one Within of
@@ -120,7 +120,7 @@ type outboxIn struct {
 // of its events commit or roll back together. The context binds every
 // handler of its events, its publications included, to the *outbox.Outbox;
 // both stay private to the module.
-func Outbox(name string) fx.Option {
+func Module(name string) fx.Option {
 	component := name + ".outbox"
 	return fx.Options(
 		fx.Provide(fx.Private, func(in outboxIn) (*outbox.Outbox, error) {

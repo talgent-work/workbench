@@ -139,7 +139,7 @@ const Context = "computer"
 
 var Module = fx.Module("business.computer",
 	database.Bind(Database),
-	eventbus.Outbox(Context),
+	eventbus.Module(Context),
 	// Every message Computer publishes leaves through its Outbox.
 	fx.Invoke(publication.Bind),
 	fx.Provide(
