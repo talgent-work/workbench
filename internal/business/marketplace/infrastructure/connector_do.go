@@ -1,6 +1,7 @@
 package infrastructure
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"time"
@@ -96,7 +97,7 @@ func connectorToDO(connector *domain.Connector) (connectorDO, error) {
 		row.PublishedAt = connector.PublishedAt.UnixMilli()
 	}
 	if icon := connector.Presentation.Icon; icon != nil {
-		row.IconMediaType, row.Icon, row.IconDigest = icon.MediaType, icon.Data, icon.Digest()
+		row.IconMediaType, row.Icon, row.IconDigest = icon.MediaType, bytes.Clone(icon.Data), icon.Digest()
 	}
 	return row, nil
 }
@@ -118,7 +119,7 @@ func connectorFromDO(row connectorDO) (*domain.Connector, error) {
 		connector.PublishedAt = time.UnixMilli(row.PublishedAt).UTC()
 	}
 	if row.IconMediaType != "" {
-		connector.Presentation.Icon = &domain.ConnectorIcon{MediaType: row.IconMediaType, Data: row.Icon}
+		connector.Presentation.Icon = &domain.ConnectorIcon{MediaType: row.IconMediaType, Data: bytes.Clone(row.Icon)}
 	}
 	for name, value := range connectorAuthentication {
 		if value == row.Authentication {
