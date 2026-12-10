@@ -7,6 +7,7 @@ import (
 
 	clickhousego "github.com/ClickHouse/clickhouse-go/v2"
 	chdriver "github.com/ClickHouse/clickhouse-go/v2/lib/driver"
+	"github.com/samber/oops"
 	"go.uber.org/fx"
 )
 
@@ -20,7 +21,7 @@ func NewConn(lc fx.Lifecycle, cfg Config) (chdriver.Conn, error) {
 		return nil, err
 	}
 	lc.Append(fx.Hook{OnStop: func(context.Context) error {
-		return conn.Close()
+		return oops.Wrap(conn.Close())
 	}})
 	return conn, nil
 }
@@ -71,7 +72,11 @@ func (c *LazyConn) Close() error {
 func open(cfg Config) (chdriver.Conn, error) {
 	opts, err := clickhousego.ParseDSN(cfg.DSN)
 	if err != nil {
-		return nil, err
+		return nil, oops.Wrap(err)
 	}
-	return clickhousego.Open(opts)
+	conn, err := clickhousego.Open(opts)
+	if err != nil {
+		return nil, oops.Wrap(err)
+	}
+	return conn, nil
 }

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/go-jimu/components/lifecycle"
+	"github.com/samber/oops"
 )
 
 // Tag collects the runtimes of every bounded context for pkg.Lifecycle.
@@ -129,6 +130,6 @@ func (u *until) Shutdown(ctx context.Context) error {
 	case <-u.done:
 		return nil
 	case <-ctx.Done():
-		return ctx.Err()
+		return oops.Wrap(ctx.Err())
 	}
 }

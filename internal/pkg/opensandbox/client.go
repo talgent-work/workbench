@@ -3,12 +3,12 @@
 package opensandbox
 
 import (
-	"errors"
 	"net/http"
 	"net/url"
 	"strings"
 
 	sdk "github.com/alibaba/OpenSandbox/sdks/sandbox/go"
+	"github.com/samber/oops"
 )
 
 type Config struct {
@@ -19,7 +19,7 @@ type Config struct {
 func (c Config) Validate() error {
 	u, err := url.Parse(c.Address)
 	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.RawQuery != "" || u.Fragment != "" || strings.TrimSpace(c.APIKey) == "" {
-		return errors.New("opensandbox: HTTP(S) lifecycle address and API key are required")
+		return oops.New("opensandbox: HTTP(S) lifecycle address and API key are required")
 	}
 	return nil
 }
@@ -29,7 +29,7 @@ func NewLifecycleClient(client *http.Client, config Config) (*sdk.LifecycleClien
 		return nil, err
 	}
 	if client == nil {
-		return nil, errors.New("opensandbox: HTTP client is required")
+		return nil, oops.New("opensandbox: HTTP client is required")
 	}
 	h := *client
 	h.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }

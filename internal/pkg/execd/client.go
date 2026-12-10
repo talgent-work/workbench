@@ -30,7 +30,7 @@ type Client struct {
 func NewClient(client *http.Client, endpoint, token string) (*Client, error) {
 	u, err := url.Parse(endpoint)
 	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.RawQuery != "" || u.Fragment != "" || strings.TrimSpace(token) == "" || client == nil {
-		return nil, errors.New("execd: HTTP client, HTTP(S) endpoint and access token required")
+		return nil, oops.New("execd: HTTP client, HTTP(S) endpoint and access token required")
 	}
 	h := *client
 	h.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
@@ -48,7 +48,7 @@ func (c *Client) Create(ctx context.Context, cwd, command string) (string, error
 // Closing the connection detaches; Delete is an explicit, separate operation.
 func (c *Client) Attach(ctx context.Context, id string, offset int64) (*Pipe, error) {
 	if offset < 0 || !validID(id) {
-		return nil, errors.New("execd: invalid process handle")
+		return nil, oops.New("execd: invalid process handle")
 	}
 	u := c.endpoint("pty", id, "ws")
 	u.RawQuery = fmt.Sprintf("pty=0&since=%d", offset)
@@ -87,7 +87,7 @@ func (e dialError) Unwrap() error { return e.Err }
 // must not strand cleanup when recovery finds that handle already absent.
 func (c *Client) Delete(ctx context.Context, id string) error {
 	if !validID(id) {
-		return errors.New("execd: invalid process handle")
+		return oops.New("execd: invalid process handle")
 	}
 	_, err := c.request(ctx, http.MethodDelete, c.endpoint("pty", id), nil)
 	var response *responseError

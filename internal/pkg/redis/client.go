@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	goredis "github.com/redis/go-redis/v9"
+	"github.com/samber/oops"
 	"go.uber.org/fx"
 )
 
@@ -23,7 +24,7 @@ func (c *Config) UnmarshalJSON(data []byte) error {
 		DB       json.RawMessage `json:"db"`
 	}
 	if err := json.Unmarshal(data, &raw); err != nil {
-		return err
+		return oops.Wrap(err)
 	}
 
 	db, err := parseDB(raw.DB)
@@ -46,7 +47,7 @@ func NewClient(lc fx.Lifecycle, cfg Config) *goredis.Client {
 		DB:       cfg.DB,
 	})
 	lc.Append(fx.Hook{OnStop: func(context.Context) error {
-		return client.Close()
+		return oops.Wrap(client.Close())
 	}})
 	return client
 }
@@ -63,10 +64,14 @@ func parseDB(data json.RawMessage) (int, error) {
 
 	var dbString string
 	if err := json.Unmarshal(data, &dbString); err != nil {
-		return 0, err
+		return 0, oops.Wrap(err)
 	}
 	if dbString == "" {
 		return 0, nil
 	}
-	return strconv.Atoi(dbString)
+	db, err := strconv.Atoi(dbString)
+	if err != nil {
+		return 0, oops.Wrap(err)
+	}
+	return db, nil
 }

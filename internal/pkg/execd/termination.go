@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+
+	"github.com/samber/oops"
 )
 
 // Terminate lets a running command clean up its child processes before deleting
@@ -14,7 +16,7 @@ import (
 // The caller must serialize it with other operations that can attach this handle.
 func (c *Client) Terminate(ctx context.Context, id string) error {
 	if !validID(id) {
-		return errors.New("execd: invalid process handle")
+		return oops.New("execd: invalid process handle")
 	}
 	body, err := c.request(ctx, http.MethodGet, c.endpoint("pty", id), nil)
 	var response *responseError
@@ -29,7 +31,7 @@ func (c *Client) Terminate(ctx context.Context, id string) error {
 		Running   *bool  `json:"running"`
 	}
 	if json.Unmarshal(body, &status) != nil || status.SessionID != id || status.Running == nil {
-		return errors.New("execd: invalid process status")
+		return oops.New("execd: invalid process status")
 	}
 	if *status.Running {
 		if err := c.terminateRunning(ctx, id); err != nil {

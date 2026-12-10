@@ -2,8 +2,6 @@ package eventbus
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"log/slog"
 	"os"
 	"time"
@@ -15,6 +13,7 @@ import (
 	"github.com/go-jimu/components/retry"
 	outboxxorm "github.com/go-jimu/contrib/event/outbox/xorm"
 	jimuxorm "github.com/go-jimu/contrib/transaction/xorm"
+	"github.com/samber/oops"
 	"go.uber.org/fx"
 
 	"github.com/talgent-work/workbench/internal/pkg/database"
@@ -54,13 +53,13 @@ const (
 // a backoff whose maximum is below its minimum.
 func (o OutboxOption) Validate() error {
 	if len(o.Owner) > maxOwnerLength {
-		return fmt.Errorf("eventbus: outbox owner is longer than %d bytes", maxOwnerLength)
+		return oops.Errorf("eventbus: outbox owner is longer than %d bytes", maxOwnerLength)
 	}
 	if o.Lease < 0 || o.PollInterval < 0 || o.MinBackoff < 0 || o.MaxBackoff < 0 || o.Retention < 0 || o.Workers < 0 || o.BatchSize < 0 {
-		return errors.New("eventbus: outbox settings must not be negative")
+		return oops.New("eventbus: outbox settings must not be negative")
 	}
 	if o.backoff().max < o.backoff().min {
-		return errors.New("eventbus: outbox max-backoff must not be below min-backoff")
+		return oops.New("eventbus: outbox max-backoff must not be below min-backoff")
 	}
 	return nil
 }

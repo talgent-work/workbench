@@ -1,13 +1,13 @@
 package messagebus
 
 import (
-	"errors"
 	"log/slog"
 
 	"github.com/go-jimu/components/message/inbox"
 	"github.com/go-jimu/components/transaction"
 	inboxxorm "github.com/go-jimu/contrib/message/inbox/xorm"
 	jimuxorm "github.com/go-jimu/contrib/transaction/xorm"
+	"github.com/samber/oops"
 	"go.uber.org/fx"
 
 	"github.com/talgent-work/workbench/internal/pkg/database"
@@ -27,7 +27,7 @@ type InboxOption struct {
 // Validate refuses negative settings.
 func (o InboxOption) Validate() error {
 	if o.Retention < 0 || o.PurgeInterval < 0 {
-		return errors.New("messagebus: inbox settings must not be negative")
+		return oops.New("messagebus: inbox settings must not be negative")
 	}
 	return nil
 }

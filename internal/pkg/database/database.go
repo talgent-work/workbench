@@ -12,7 +12,6 @@ package database
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -48,10 +47,10 @@ type Option struct {
 // Validate requires a DSN and non-negative pool settings.
 func (o Option) Validate() error {
 	if strings.TrimSpace(o.DSN) == "" {
-		return errors.New("database: dsn is required")
+		return oops.New("database: dsn is required")
 	}
 	if o.MaxOpenConns < 0 || o.MaxIdleConns < 0 || o.ConnMaxLifetime < 0 || o.ConnMaxIdleTime < 0 || o.PingTimeout < 0 {
-		return errors.New("database: pool settings must not be negative")
+		return oops.New("database: pool settings must not be negative")
 	}
 	return nil
 }

@@ -14,7 +14,6 @@
 package messagebus
 
 import (
-	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -23,6 +22,7 @@ import (
 	"github.com/go-jimu/components/message"
 	"github.com/go-jimu/components/retry"
 	jimukafka "github.com/go-jimu/contrib/message/kafka"
+	"github.com/samber/oops"
 	"github.com/twmb/franz-go/pkg/kgo"
 	"go.uber.org/fx"
 )
@@ -76,7 +76,7 @@ func (o Option) Validate() error {
 			return nil
 		}
 	}
-	return errors.New("messagebus: at least one broker is required")
+	return oops.New("messagebus: at least one broker is required")
 }
 
 // ConsumerModule provides the process's payload registry, which every
@@ -121,10 +121,10 @@ func NewConsumer(option Option, group string, payloads *message.PayloadRegistry,
 		return nil, err
 	}
 	if strings.TrimSpace(group) == "" {
-		return nil, errors.New("messagebus: a consumer group is required")
+		return nil, oops.New("messagebus: a consumer group is required")
 	}
 	if payloads == nil || bind == nil {
-		return nil, errors.New("messagebus: a consumer needs the payload registry and its handlers")
+		return nil, oops.New("messagebus: a consumer needs the payload registry and its handlers")
 	}
 	handlers := &bound{}
 	if err := bind(handlers); err != nil {
@@ -172,7 +172,7 @@ type bound struct{ handlers []message.Handler }
 
 func (b *bound) Subscribe(handler message.Handler) error {
 	if handler == nil {
-		return errors.New("messagebus: a nil handler")
+		return oops.New("messagebus: a nil handler")
 	}
 	b.handlers = append(b.handlers, handler)
 	return nil

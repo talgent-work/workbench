@@ -7,7 +7,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/go-jimu/components/logging"
 	natsgo "github.com/nats-io/nats.go"
+	"github.com/samber/oops"
 	"go.uber.org/fx"
 )
 
@@ -77,7 +79,7 @@ func (c *LazyConn) Close() error {
 }
 
 func (c *LazyConn) connect() (*natsgo.Conn, error) {
-	return natsgo.Connect(
+	conn, err := natsgo.Connect(
 		c.cfg.URL,
 		natsgo.Timeout(connectTimeout),
 		natsgo.RetryOnFailedConnect(true),
@@ -88,7 +90,7 @@ func (c *LazyConn) connect() (*natsgo.Conn, error) {
 			c.logger.Info("NATS connected")
 		}),
 		natsgo.DisconnectErrHandler(func(_ *natsgo.Conn, err error) {
-			c.logger.Warn("NATS disconnected; reconnecting", slog.Any("error", err))
+			c.logger.Warn("NATS disconnected; reconnecting", logging.Error(err))
 		}),
 		natsgo.ReconnectHandler(func(*natsgo.Conn) {
 			c.logger.Info("NATS reconnected")
@@ -101,7 +103,11 @@ func (c *LazyConn) connect() (*natsgo.Conn, error) {
 				return
 			}
 			c.logger.Error("NATS connection closed after exhausting its reconnection attempts; the next use dials again",
-				slog.Int("attempts", reconnectAttempts), slog.Any("error", nc.LastError()))
+				slog.Int("attempts", reconnectAttempts), logging.Error(nc.LastError()))
 		}),
 	)
+	if err != nil {
+		return nil, oops.Wrap(err)
+	}
+	return conn, nil
 }
