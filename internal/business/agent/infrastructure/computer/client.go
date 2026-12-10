@@ -10,6 +10,7 @@ import (
 
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
+	"github.com/go-jimu/components/logging"
 	"github.com/samber/oops"
 
 	computerprivatev1 "github.com/talgent-work/contracts/gen/go/computer/private/v1"
@@ -63,7 +64,7 @@ var _ command.ComputerPort = (*Client)(nil)
 
 func NewClient(httpClient connecthttp.HTTPClient, config Config, logger *slog.Logger) (*Client, error) {
 	if strings.TrimSpace(config.Address) == "" || strings.TrimSpace(config.Token) == "" {
-		return nil, errors.New("agent: Computer address and control token are required")
+		return nil, oops.New("agent: Computer address and control token are required")
 	}
 	return &Client{admission: computerprivatev1connect.NewAdmissionServiceClient(connect.NewClient(connecthttp.NewTransport(httpClient, config.Address, connecthttp.WithReadMaxBytes(0)))), token: config.Token, logger: logger}, nil
 }
@@ -166,7 +167,7 @@ func (c *Client) ReleaseUnusedDesk(ctx context.Context, deskID string) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), releaseTimeout)
 	defer cancel()
 	if err := c.LeaveDesk(ctx, deskID); err != nil {
-		c.logger.WarnContext(ctx, "unused desk left to reconciliation", slog.String("desk_id", deskID), slog.Any("error", err))
+		c.logger.WarnContext(ctx, "unused desk left to reconciliation", slog.String("desk_id", deskID), logging.Error(err))
 	}
 }
 

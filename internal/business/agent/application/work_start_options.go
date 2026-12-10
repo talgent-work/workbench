@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/samber/oops"
 	"github.com/talgent-work/workbench/internal/business/agent/application/query"
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
 )
@@ -123,7 +124,7 @@ func (a *Application) ListWorkStartRepositories(ctx context.Context, owner strin
 	repositories, err := a.Catalog.ListAccessibleRepositories(ctx, owner)
 	if err != nil {
 		if ctx.Err() != nil {
-			return query.WorkStartRepositories{}, ctx.Err()
+			return query.WorkStartRepositories{}, oops.Wrap(ctx.Err())
 		}
 		value.RepositoriesUnavailable = true
 		return value, nil

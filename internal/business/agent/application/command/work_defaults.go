@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/samber/oops"
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
 )
 
@@ -39,7 +40,7 @@ func (h *ChangeAgentWorkDefaultsHandler) Handle(ctx context.Context, input Chang
 	offer := h.models.Offer(domain.WorkModelSelection{ConfigurationID: strings.TrimSpace(input.Defaults.ModelConfigurationID)})
 	for range 8 {
 		if err := ctx.Err(); err != nil {
-			return domain.WorkDefaults{}, err
+			return domain.WorkDefaults{}, oops.Wrap(err)
 		}
 		agent, err := h.agents.Get(ctx, input.AgentID)
 		if err != nil {

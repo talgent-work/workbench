@@ -1,7 +1,6 @@
 package agent
 
 import (
-	"errors"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -10,6 +9,7 @@ import (
 
 	sdk "github.com/alibaba/OpenSandbox/sdks/sandbox/go"
 	jimuxorm "github.com/go-jimu/contrib/transaction/xorm"
+	"github.com/samber/oops"
 	"github.com/talgent-work/workbench/internal/business/agent/application/command"
 	"github.com/talgent-work/workbench/internal/business/agent/application/query"
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
@@ -120,7 +120,7 @@ func (cfg ExecutionConfig) creationWait() domain.CreationWait {
 func (cfg ExecutionConfig) Validate() error {
 	// A create's answer only matters within the Startup Deadline.
 	if cfg.SandboxCreationTimeout.Duration() < 0 || cfg.creationWait().Validate() != nil {
-		return errors.New("agent: the sandbox creation timeout must not be negative and must leave room within the Startup Deadline")
+		return oops.New("agent: the sandbox creation timeout must not be negative and must leave room within the Startup Deadline")
 	}
 	if err := cfg.Native.Validate(); err != nil {
 		return err
@@ -129,7 +129,7 @@ func (cfg ExecutionConfig) Validate() error {
 		return err
 	}
 	if strings.TrimSpace(cfg.SandboxNamespace) == "" {
-		return errors.New("agent: sandbox namespace is required")
+		return oops.New("agent: sandbox namespace is required")
 	}
 	if _, err := execution.ParseSandboxNetworks(cfg.EnterpriseNetworks, cfg.ClusterNetworks); err != nil {
 		return err
@@ -153,14 +153,14 @@ func newExecutionSandboxes(cfg ExecutionConfig, client *sdk.LifecycleClient, clu
 	for name, value := range cfg.Requests {
 		quantity, err := resource.ParseQuantity(value)
 		if err != nil {
-			return nil, err
+			return nil, oops.With("operation", "sandbox.requests", "resource", name).Wrap(err)
 		}
 		resources.Requests[corev1.ResourceName(name)] = quantity
 	}
 	for name, value := range cfg.Limits {
 		quantity, err := resource.ParseQuantity(value)
 		if err != nil {
-			return nil, err
+			return nil, oops.With("operation", "sandbox.limits", "resource", name).Wrap(err)
 		}
 		resources.Limits[corev1.ResourceName(name)] = quantity
 	}
@@ -209,14 +209,14 @@ var ExecutionModule = fx.Module("agent.execution-integration",
 func (c ExecutionClientConfig) validate() error {
 	u, err := url.Parse(c.Address)
 	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.RawQuery != "" || u.Fragment != "" || strings.TrimSpace(c.Token) == "" {
-		return errors.New("agent: authenticated HTTP(S) execution endpoint required")
+		return oops.New("agent: authenticated HTTP(S) execution endpoint required")
 	}
 	return nil
 }
 
 func newDispatcherControl(client *http.Client, cfg ExecutionConfig) (*execution.DispatcherControl, error) {
 	if client == nil {
-		return nil, errors.New("agent: execution HTTP client required")
+		return nil, oops.New("agent: execution HTTP client required")
 	}
 	if err := cfg.Dispatcher.validate(); err != nil {
 		return nil, err

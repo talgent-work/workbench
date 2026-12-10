@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/samber/oops"
 	"github.com/talgent-work/workbench/internal/business/agent/application/command"
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
 )
@@ -56,7 +57,7 @@ func (a *Application) retainThinkingLevel(ctx context.Context, work *domain.Agen
 	previous := work.ThinkingLevel
 	for range 8 {
 		if err := ctx.Err(); err != nil {
-			return err
+			return oops.Wrap(err)
 		}
 		work.ThinkingLevel = level
 		err := command.CommitWork(ctx, a.Transactions, a.Works, work)

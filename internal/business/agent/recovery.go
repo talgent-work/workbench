@@ -2,12 +2,13 @@ package agent
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 	"time"
 
+	"github.com/go-jimu/components/logging"
 	componenttask "github.com/go-jimu/components/task"
 	jimuxorm "github.com/go-jimu/contrib/transaction/xorm"
+	"github.com/samber/oops"
 	"github.com/talgent-work/workbench/internal/business/agent/application"
 	"github.com/talgent-work/workbench/internal/business/agent/application/command"
 	"github.com/talgent-work/workbench/internal/business/agent/application/eventhandler"
@@ -46,7 +47,7 @@ func (c RecoveryConfig) sweepInterval() (time.Duration, error) {
 		return maxSweepInterval, nil
 	}
 	if interval < 0 || interval > maxSweepInterval {
-		return 0, errors.New("agent: recovery sweep interval must be positive and at most one minute")
+		return 0, oops.New("agent: recovery sweep interval must be positive and at most one minute")
 	}
 	return interval, nil
 }
@@ -120,7 +121,7 @@ func sweepOnStart(lc fx.Lifecycle, cfg RecoveryConfig, recovery *application.Rec
 	}
 	lc.Append(fx.Hook{OnStart: func(ctx context.Context) error {
 		if err := recovery.WakeSweep(ctx, interval); err != nil {
-			logger.WarnContext(ctx, "startup recovery sweep deferred to the periodic sweep", slog.Any("error", err))
+			logger.WarnContext(ctx, "startup recovery sweep deferred to the periodic sweep", logging.Error(err))
 		}
 		return nil
 	}})
@@ -140,7 +141,7 @@ func deferredWake(logger *slog.Logger, name string, fn func(context.Context, str
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
 		if err := fn(ctx, id); err != nil {
-			logger.WarnContext(ctx, "recovery wake deferred to the sweep", slog.String("obligation", name), slog.String("id", id), slog.Any("error", err))
+			logger.WarnContext(ctx, "recovery wake deferred to the sweep", slog.String("obligation", name), slog.String("id", id), logging.Error(err))
 		}
 	}
 }

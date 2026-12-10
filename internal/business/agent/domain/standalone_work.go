@@ -2,10 +2,11 @@ package domain
 
 import (
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/samber/oops"
 )
 
 var (
@@ -55,7 +56,7 @@ func (s *AgentWork) validateWorkFacts() error {
 // of the store, never of the request.
 func (s *AgentWork) AdmitDelegatedControl() error {
 	if err := s.WorkCaller.Validate(); err != nil {
-		return fmt.Errorf("agent: Work %s holds an invalid Work Caller: %v", s.ID, err)
+		return oops.With("work_id", s.ID).Errorf("agent: Work %s holds an invalid Work Caller: %v", s.ID, err)
 	}
 	if !s.WorkCaller.ExtensionDefined() {
 		return ErrStandaloneWorkOwnerOnly

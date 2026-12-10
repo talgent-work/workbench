@@ -3,6 +3,7 @@ package connectrpc
 import (
 	"slices"
 
+	"github.com/samber/oops"
 	agentprivatev1 "github.com/talgent-work/contracts/gen/go/agent/private/v1"
 	marketplacepublicv1 "github.com/talgent-work/contracts/gen/go/marketplace/public/v1"
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
@@ -18,7 +19,11 @@ func nativeValue(value any) (*structpb.Value, error) {
 		}
 		value = items
 	}
-	return structpb.NewValue(value)
+	converted, err := structpb.NewValue(value)
+	if err != nil {
+		return nil, oops.With("operation", "capability_snapshot.value").Wrap(err)
+	}
+	return converted, nil
 }
 
 func capabilitySnapshotToProto(value domain.CapabilitySnapshot) (*agentprivatev1.WorkCapabilities, error) {

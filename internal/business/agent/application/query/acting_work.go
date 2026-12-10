@@ -3,6 +3,8 @@ package query
 import (
 	"context"
 	"time"
+
+	"github.com/samber/oops"
 )
 
 // actingWait bounds how long an action waits for a delivered reply to resolve
@@ -51,7 +53,7 @@ func (h *AdmitAgentActionHandler) Handle(ctx context.Context, request AdmitAgent
 		}
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			return oops.Wrap(ctx.Err())
 		case <-time.After(actingPoll):
 		}
 	}
