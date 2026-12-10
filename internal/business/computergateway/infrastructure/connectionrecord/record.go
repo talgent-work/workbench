@@ -40,9 +40,9 @@ type Connection struct {
 }
 
 // Reader reads connection records.
-type Reader struct{ rdb goredis.UniversalClient }
+type Reader struct{ rdb *goredis.Client }
 
-func NewReader(rdb goredis.UniversalClient) *Reader { return &Reader{rdb: rdb} }
+func NewReader(rdb *goredis.Client) *Reader { return &Reader{rdb: rdb} }
 
 // Lookup returns the connection a Computer holds now, if any.
 func (r *Reader) Lookup(ctx context.Context, computerID string) (Connection, bool, error) {
@@ -72,9 +72,9 @@ const (
 )
 
 // Writer is the Gateway's side of the records.
-type Writer struct{ rdb goredis.UniversalClient }
+type Writer struct{ rdb *goredis.Client }
 
-func NewWriter(rdb goredis.UniversalClient) *Writer { return &Writer{rdb: rdb} }
+func NewWriter(rdb *goredis.Client) *Writer { return &Writer{rdb: rdb} }
 
 // Claim records a new connection as the Computer's; the newest connection
 // wins, and the replica holding an older one finds it Replaced.

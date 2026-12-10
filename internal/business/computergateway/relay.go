@@ -15,7 +15,7 @@ import (
 
 	"github.com/coder/websocket"
 
-	"github.com/talgent-work/workbench/internal/business/computergateway/connectionrecord"
+	"github.com/talgent-work/workbench/internal/business/computergateway/infrastructure/connectionrecord"
 )
 
 const (
