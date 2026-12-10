@@ -1,19 +1,18 @@
--- Gives Agent its own records in AGENT_MYSQL_DATABASE, the only database to
--- run it against: the Outbox records through which Agent now runs its
--- Domain Event handlers and publishes its Integration Messages, at least
--- once, and the Inbox records of the messages it applied.
--- Each table is named for its context, so contexts that share a database
--- never read each other's records. The statements repeat their definition in
--- 001_workbench.sql, the go-jimu contrib xorm stores' own Schema(), unchanged.
---
--- Run it once, before the controlplane of this release starts: that
--- controlplane writes an Outbox record in the transaction of every change
--- that publishes a message, and fails the change without its table; an
--- earlier one ignores the tables. Every statement repeats safely.
--- Rollback: roll back the controlplane image; the tables may stay, an earlier
--- controlplane never reads them. Messages still pending in an Outbox are then
--- not published: let the Relay drain them (no row with status 1 left) before
--- rolling back.
+-- Intent: give Agent its own records in AGENT_MYSQL_DATABASE, the only
+-- database to run it against: the Outbox records through which Agent now
+-- runs its Domain Event handlers and publishes its Integration Messages, at
+-- least once, and the Inbox records of the messages it applied. Each table
+-- is named for its context, so contexts that share a database never read
+-- each other's records. The statements repeat their definition in
+-- schema.sql, the go-jimu contrib xorm stores' own Schema(), unchanged.
+-- Compatibility: run it once, before the controlplane of this release
+-- starts: that controlplane writes an Outbox record in the transaction of
+-- every change that publishes a message, and fails the change without its
+-- table; an earlier one ignores the tables. Every statement repeats safely.
+-- Reversal: roll back the controlplane image; the tables may stay, an
+-- earlier controlplane never reads them. Messages still pending in an Outbox
+-- are then not published: let the Relay drain them (no row with status 1
+-- left) before rolling back.
 
 CREATE TABLE IF NOT EXISTS `agent_outbox_records` (
   id              VARCHAR(64)  NOT NULL,

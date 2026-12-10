@@ -1,3 +1,10 @@
+-- The complete current schema of the ClickHouse database talgent_trace,
+-- the native evidence of every Work and the measurements derived from it,
+-- which the trace context reads. scripts/deploy/bootstrap-clickhouse.sh
+-- applies it, and every statement repeats safely. Each table names its owner
+-- and its role: the Collector only appends native evidence, and the
+-- materialized views project it into measurements.
+--
 -- Run before the Collector starts: it writes native evidence into the tables
 -- this file defines and creates none of its own. This file is intentionally
 -- not mounted into ClickHouse's first-start init directory.
@@ -7,7 +14,6 @@
 -- Service accounts are provisioned by operators outside this schema migration
 -- (see docs/self-hosting.md), and XML-defined users reject SQL GRANT statements.
 CREATE DATABASE IF NOT EXISTS talgent_trace;
-CREATE DATABASE IF NOT EXISTS talgent_messages;
 
 -- An interaction event's identity is the one its Harness wrote: its session,
 -- its sequence, which restarts with each Harness process, and its time.
@@ -23,6 +29,8 @@ CREATE OR REPLACE FUNCTION talgent_event_evidence_id AS (session, sequence, even
 -- attribution are the ones otel-collector-contrib 0.150's clickhouseexporter
 -- inserts. A Collector upgrade that inserts another column fails its writes
 -- until the column is added here.
+-- Owner: trace
+-- Role: append-only
 CREATE TABLE IF NOT EXISTS talgent_trace.native_spans (
     Timestamp DateTime64(9) CODEC(Delta(8), ZSTD(1)),
     TraceId String CODEC(ZSTD(1)),
@@ -56,6 +64,8 @@ ORDER BY (WorkCaller, Timestamp, TraceId, SpanId)
 TTL toDateTime(Timestamp) + INTERVAL 7 DAY
 SETTINGS ttl_only_drop_parts = 1;
 
+-- Owner: trace
+-- Role: append-only
 CREATE TABLE IF NOT EXISTS talgent_trace.native_events (
     Timestamp DateTime64(9) CODEC(Delta(8), ZSTD(1)),
     TimestampTime DateTime DEFAULT toDateTime(Timestamp),
@@ -118,6 +128,8 @@ CREATE OR REPLACE FUNCTION talgent_span_measurements AS (name, attrs) ->
 -- carries the Work's Work Caller and Work Key as "<kind>:<id>", the values
 -- Agent writes into talgent.work_caller and talgent.work_key. work_key is
 -- empty for a Work without one.
+-- Owner: trace
+-- Role: projection
 CREATE TABLE IF NOT EXISTS talgent_trace.trace_work_measurements (
     evidence_id String,
     measurement_id String,

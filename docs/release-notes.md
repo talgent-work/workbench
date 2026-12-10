@@ -8,11 +8,11 @@ GitHub release page.
 ## The release that gives every context its own Outbox and Inbox records
 
 Apply each context's records to its own database:
-[`20261208-context-records-account.sql`](../deploy/middleware/migrations/20261208-context-records-account.sql)
+[`mysql-account/patches/20261208-context-records.sql`](../migrations/mysql-account/patches/20261208-context-records.sql)
 to the database named by `ACCOUNT_MYSQL_DATABASE`,
-[`20261208-context-records-agent.sql`](../deploy/middleware/migrations/20261208-context-records-agent.sql)
+[`mysql-agent/patches/20261208-context-records.sql`](../migrations/mysql-agent/patches/20261208-context-records.sql)
 to `AGENT_MYSQL_DATABASE`, and
-[`20261208-context-records-workbench.sql`](../deploy/middleware/migrations/20261208-context-records-workbench.sql)
+[`mysql-workbench/patches/20261208-context-records.sql`](../migrations/mysql-workbench/patches/20261208-context-records.sql)
 to `WORKBENCH_MYSQL_DATABASE`. Then deploy `controlplane` of this release; an earlier `controlplane`
 keeps running against the new tables. The optional `outbox` and `inbox` sections of
 the controlplane configuration set their policies; every field left out takes its default. The
@@ -30,6 +30,17 @@ can change is dropped at once and logged at Error as `kafka message dropped`. Al
 log, and on a consumer group's lag that keeps growing. The `.retry` and `.dlq` topics
 `scripts/deploy/bootstrap-kafka.sh` created are no longer used; delete them once this release runs.
 
+Every database's schema now lives in its own directory under `migrations/`, named for its engine
+and database: `mysql-account`, `mysql-agent` and `mysql-workbench` for the databases named by
+`ACCOUNT_MYSQL_DATABASE`, `AGENT_MYSQL_DATABASE` and `WORKBENCH_MYSQL_DATABASE`, and
+`clickhouse-trace` and `clickhouse-messages` for `talgent_trace` and `talgent_messages`. Each holds
+`schema.sql`, the current schema of that database alone, and a MySQL database also `patches/`, its
+upgrade scripts. `bootstrap-mysql.sh` applies each MySQL `schema.sql` to its own database, so a
+database created by an earlier bootstrap keeps the other databases' tables, empty; they may stay.
+`bootstrap-clickhouse.sh` applies every ClickHouse `schema.sql`; `CLICKHOUSE_MIGRATION_SQL`, when
+set, still names the one file it applies instead. A deployment that applies the schema with its own
+tooling reads these paths in place of `deploy/middleware/init/` and `deploy/middleware/migrations/`.
+
 Marketplace's credential renewal and access-scope tasks now always run on the `scm-maintenance`
 queue: `marketplace.connections.maintenance.queue-name` is no longer read, so a deployment that set
 it to another queue must list `scm-maintenance` in `marketplace-taskqueue.queue-names`. Those tasks
@@ -41,7 +52,7 @@ hour.
 ## The release that gives a person's Works their Personal Variables
 
 Apply
-[`20261128-personal-variables.sql`](../deploy/middleware/migrations/20261128-personal-variables.sql)
+[`mysql-agent/patches/20261128-personal-variables.sql`](../migrations/mysql-agent/patches/20261128-personal-variables.sql)
 to the database named by `AGENT_MYSQL_DATABASE`, then deploy this release; the script creates the
 table `agent_personal_variable_set` and the new columns, and an earlier `controlplane` keeps
 running against them. Its `apply.sh` creates, once and never replacing it, the Secret

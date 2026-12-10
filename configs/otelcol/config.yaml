@@ -36,7 +36,7 @@ processors:
     send_batch_size: 1024
 
 exporters:
-  # Native evidence goes into the tables deploy/middleware/init/clickhouse/002-talgent.sql
+  # Native evidence goes into the tables migrations/clickhouse-trace/schema.sql
   # defines, which the migration creates before the Collector starts.
   clickhouse:
     endpoint: ${env:CLICKHOUSE_ENDPOINT}

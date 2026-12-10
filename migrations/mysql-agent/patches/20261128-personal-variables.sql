@@ -1,19 +1,21 @@
--- Lets each person keep Personal Variables in agent_personal_variable_set,
--- each Work keep the names of the Personal Variables it enabled at its
--- creation, and each AgentExecution keep the Personal Variables it took at
--- its start, sealed, and the names of the platform variables they replaced at
--- its launch. Existing Works enabled none, and a Personal Variable added later
--- stays out of a Work; existing executions took none. The table repeats its
--- definition in 001_workbench.sql, so a deployment that skips the schema
--- bootstrap gets it from this script alone.
---
--- Run it against AGENT_MYSQL_DATABASE, once, before the controlplane of
--- this release starts: that controlplane reads the table and the columns, an
--- earlier one ignores them. The CREATE TABLE repeats safely; the ALTERs fail
--- on a second run.
--- Rollback: drop the three columns, together with rolling back the controlplane
--- image; agent_personal_variable_set may stay, an earlier controlplane never
--- reads it.
+-- Intent: let each person keep Personal Variables in
+-- agent_personal_variable_set, each Work keep the names of the Personal
+-- Variables it enabled at its creation, and each AgentExecution keep the
+-- Personal Variables it took at its start, sealed, and the names of the
+-- platform variables they replaced at its launch. Existing Works enabled
+-- none, and a Personal Variable added later stays out of a Work; existing
+-- executions took none. The table repeats its definition in schema.sql, so a
+-- deployment that skips the schema bootstrap gets it from this patch alone.
+-- Compatibility: run it against AGENT_MYSQL_DATABASE, once, before the
+-- controlplane of this release starts: that controlplane reads the table and
+-- the columns, an earlier one ignores them. The CREATE TABLE repeats safely;
+-- the ALTERs fail on a second run.
+-- Reversal: drop the three columns, together with rolling back the
+-- controlplane image: ALTER TABLE `agent_execution` DROP COLUMN
+-- `personal_variables`, DROP COLUMN `replaced_variables`; ALTER TABLE
+-- `agent_session` DROP COLUMN `variable_selection`;
+-- agent_personal_variable_set may stay, an earlier controlplane never reads
+-- it.
 
 CREATE TABLE IF NOT EXISTS `agent_personal_variable_set` (
   `id` varchar(36) COLLATE utf8mb4_bin NOT NULL COMMENT 'UUIDv7 row identity',

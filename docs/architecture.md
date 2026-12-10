@@ -110,7 +110,7 @@ panic into a failure. A handler error is retried within the task's retry ceiling
 
 Every context keeps its own records in its own database, in tables named for it:
 `<context>_outbox_records` and `<context>_inbox_records`
-(`deploy/middleware/init/mysql/001_workbench.sql`). The `outbox` and `inbox`
+(`migrations/mysql-<database>/schema.sql`). The `outbox` and `inbox`
 sections of the controlplane configuration set their policies.
 
 Writes go through go-jimu's transaction Manager (`contrib/transaction/xorm`): a repository takes
@@ -130,6 +130,7 @@ more than one.
 | `plugins/talgent/` | The core plugin every Work loads |
 | `plugins/talgent-api/` | The plugin that teaches an Agent the platform's API |
 | `configs/` | Each process's default configuration |
-| `deploy/` | Kubernetes base, schemas, sandbox image, OpenSandbox and Kata assets |
+| `migrations/` | One directory per database, `<engine>-<database>`: its schema (`schema.sql`), naming the owner of every table, and its upgrade patches (`patches/`) |
+| `deploy/` | Kubernetes base, sandbox image, OpenSandbox and Kata assets |
 | `scripts/` | Deployment, image build and maintenance scripts |
 

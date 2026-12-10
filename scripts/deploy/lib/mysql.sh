@@ -5,7 +5,7 @@
 MYSQL_ADDR="${MYSQL_ADDR:-127.0.0.1:3306}"
 MYSQL_USER="${MYSQL_USER:-talgent}"
 MYSQL_PASSWORD="${MYSQL_PASSWORD:-}"
-MYSQL_SCHEMA_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../deploy/middleware/init/mysql" && pwd -P)"
+MYSQL_SCHEMA_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../migrations" && pwd -P)"
 
 mysql_exec() {
   MYSQL_PWD="${MYSQL_PASSWORD}" mysql \
@@ -17,7 +17,8 @@ mysql_exec() {
 
 # apply_mysql_schema FILE DATABASE...: creates each distinct database and
 # applies the current schema FILE to it (CREATE ... IF NOT EXISTS, repeatable).
-# FILE is an absolute path or a file of the Workbench's schema directory.
+# FILE is an absolute path or a path under the Workbench's migrations
+# directory, such as mysql-account/schema.sql.
 apply_mysql_schema() {
   local sql_file="$1" db
   [[ "${sql_file}" == /* ]] || sql_file="${MYSQL_SCHEMA_DIR}/${sql_file}"

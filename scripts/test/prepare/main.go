@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -32,16 +33,22 @@ func prepare() error {
 	if err := unifiedmessagelog.ApplySchema(ctx, conn); err != nil {
 		return err
 	}
-	schema, err := os.ReadFile("deploy/middleware/init/clickhouse/002-talgent.sql")
+	files, err := filepath.Glob("migrations/clickhouse-*/schema.sql")
 	if err != nil {
 		return err
 	}
-	for _, statement := range strings.Split(string(schema), ";") {
-		if strings.TrimSpace(statement) == "" {
-			continue
-		}
-		if err := conn.Exec(ctx, statement); err != nil {
+	for _, file := range files {
+		schema, err := os.ReadFile(file)
+		if err != nil {
 			return err
+		}
+		for _, statement := range strings.Split(string(schema), ";") {
+			if strings.TrimSpace(statement) == "" {
+				continue
+			}
+			if err := conn.Exec(ctx, statement); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

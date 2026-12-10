@@ -9,6 +9,7 @@
 core cmd
 core configs
 core internal
+core migrations
 core proto
 core apps
 core packages
@@ -22,7 +23,6 @@ public gen
 public deploy/controlplane
 public deploy/juicefs
 public deploy/kata
-public deploy/middleware
 public deploy/opensandbox
 public deploy/sandbox
 public scripts
