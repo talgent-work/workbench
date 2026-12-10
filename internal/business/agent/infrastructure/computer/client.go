@@ -66,8 +66,8 @@ var _ command.ComputerPort = (*Client)(nil)
 // to it, and, with a relay address, the public addresses Managed Computers
 // reach the platform at; their forms are checked where they are used.
 func (c Config) Validate() error {
-	if strings.TrimSpace(c.Address) == "" || strings.TrimSpace(c.Token) == "" {
-		return oops.New("agent: Computer address and control token are required")
+	if err := c.requireAdmission(); err != nil {
+		return err
 	}
 	if strings.TrimSpace(c.RelayAddress) == "" {
 		return nil
@@ -80,8 +80,17 @@ func (c Config) Validate() error {
 	return nil
 }
 
+// requireAdmission requires what the admission client itself needs:
+// Computer's address and the control token.
+func (c Config) requireAdmission() error {
+	if strings.TrimSpace(c.Address) == "" || strings.TrimSpace(c.Token) == "" {
+		return oops.New("agent: Computer address and control token are required")
+	}
+	return nil
+}
+
 func NewClient(httpClient connecthttp.HTTPClient, config Config, logger *slog.Logger) (*Client, error) {
-	if err := config.Validate(); err != nil {
+	if err := config.requireAdmission(); err != nil {
 		return nil, err
 	}
 	return &Client{admission: computerprivatev1connect.NewAdmissionServiceClient(connect.NewClient(connecthttp.NewTransport(httpClient, config.Address, connecthttp.WithReadMaxBytes(0)))), token: config.Token, logger: logger}, nil
