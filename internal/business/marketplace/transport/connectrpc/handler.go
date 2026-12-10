@@ -14,31 +14,24 @@ import (
 
 type Handler struct {
 	application *application.Application
-	owners      *application.Owners
 }
 
 var _ marketplacepublicv1connect.MarketplaceServiceHandler = (*Handler)(nil)
 
-func NewHandler(app *application.Application, owners *application.Owners) *Handler {
-	return &Handler{application: app, owners: owners}
+func NewHandler(app *application.Application) *Handler {
+	return &Handler{application: app}
 }
 
-// owner is whose installations or Provider Authorizations the request
-// reaches: the caller's own, or an Application the calling person owns.
-func (h *Handler) owner(ctx context.Context, applicationID string) (string, error) {
-	owner, err := h.connectorOwner(ctx, applicationID)
-	return owner.ID, err
-}
-
-// connectorOwner is owner with its kind, a person or an Application.
-func (h *Handler) connectorOwner(ctx context.Context, applicationID string) (domain.ConnectorOwner, error) {
+// requester is who a request speaks for, as authentication established it,
+// and the Application it names.
+func requester(ctx context.Context, applicationID string) application.Requester {
 	caller := application.Caller{}
 	if found, ok := authn.CurrentApplication(ctx); ok {
 		caller.ApplicationID = found.ID
 	} else {
 		caller.UserID, _ = authn.CurrentUserID(ctx)
 	}
-	return h.owners.ResolveOwner(ctx, caller, applicationID)
+	return application.Requester{Caller: caller, ApplicationID: applicationID}
 }
 
 func (h *Handler) ListPlugins(ctx context.Context, request *marketplacepublicv1.ListPluginsRequest) (*marketplacepublicv1.ListPluginsResponse, error) {
@@ -68,11 +61,7 @@ func (h *Handler) GetPlugin(ctx context.Context, request *marketplacepublicv1.Ge
 	return &marketplacepublicv1.GetPluginResponse{Plugin: message}, nil
 }
 func (h *Handler) ListInstalledPlugins(ctx context.Context, request *marketplacepublicv1.ListInstalledPluginsRequest) (*marketplacepublicv1.ListInstalledPluginsResponse, error) {
-	owner, err := h.owner(ctx, request.GetApplicationId())
-	if err != nil {
-		return nil, mapError(err)
-	}
-	page, err := h.application.ListInstallations(ctx, owner, request.GetCursor(), int(request.GetPageSize()))
+	page, err := h.application.ListInstallations(ctx, requester(ctx, request.GetApplicationId()), request.GetCursor(), int(request.GetPageSize()))
 	if err != nil {
 		return nil, mapError(err)
 	}
@@ -87,11 +76,7 @@ func (h *Handler) ListInstalledPlugins(ctx context.Context, request *marketplace
 	return result, nil
 }
 func (h *Handler) GetInstalledPlugin(ctx context.Context, request *marketplacepublicv1.GetInstalledPluginRequest) (*marketplacepublicv1.GetInstalledPluginResponse, error) {
-	owner, err := h.owner(ctx, request.GetApplicationId())
-	if err != nil {
-		return nil, mapError(err)
-	}
-	plugin, err := h.application.GetInstallation(ctx, owner, request.GetSlug())
+	plugin, err := h.application.GetInstallation(ctx, requester(ctx, request.GetApplicationId()), request.GetSlug())
 	if err != nil {
 		return nil, mapError(err)
 	}
@@ -102,11 +87,7 @@ func (h *Handler) GetInstalledPlugin(ctx context.Context, request *marketplacepu
 	return &marketplacepublicv1.GetInstalledPluginResponse{Plugin: message}, nil
 }
 func (h *Handler) InstallPlugin(ctx context.Context, request *marketplacepublicv1.InstallPluginRequest) (*marketplacepublicv1.InstallPluginResponse, error) {
-	owner, err := h.owner(ctx, request.GetApplicationId())
-	if err != nil {
-		return nil, mapError(err)
-	}
-	plugin, err := h.application.Install(ctx, application.InstallPlugin{OwnerID: owner, Slug: request.GetSlug(), Configuration: request.GetConfiguration().AsMap()})
+	plugin, err := h.application.Install(ctx, requester(ctx, request.GetApplicationId()), application.InstallPlugin{Slug: request.GetSlug(), Configuration: request.GetConfiguration().AsMap()})
 	if err != nil {
 		return nil, mapError(err)
 	}
@@ -117,11 +98,7 @@ func (h *Handler) InstallPlugin(ctx context.Context, request *marketplacepublicv
 	return &marketplacepublicv1.InstallPluginResponse{Plugin: message}, nil
 }
 func (h *Handler) EnablePlugin(ctx context.Context, request *marketplacepublicv1.EnablePluginRequest) (*marketplacepublicv1.EnablePluginResponse, error) {
-	owner, err := h.owner(ctx, request.GetApplicationId())
-	if err != nil {
-		return nil, mapError(err)
-	}
-	plugin, err := h.application.Enable(ctx, application.InstallationCommand{OwnerID: owner, Slug: request.GetSlug(), Version: int(request.GetVersion())})
+	plugin, err := h.application.Enable(ctx, requester(ctx, request.GetApplicationId()), application.InstallationCommand{Slug: request.GetSlug(), Version: int(request.GetVersion())})
 	if err != nil {
 		return nil, mapError(err)
 	}
@@ -132,11 +109,7 @@ func (h *Handler) EnablePlugin(ctx context.Context, request *marketplacepublicv1
 	return &marketplacepublicv1.EnablePluginResponse{Plugin: message}, nil
 }
 func (h *Handler) DisablePlugin(ctx context.Context, request *marketplacepublicv1.DisablePluginRequest) (*marketplacepublicv1.DisablePluginResponse, error) {
-	owner, err := h.owner(ctx, request.GetApplicationId())
-	if err != nil {
-		return nil, mapError(err)
-	}
-	plugin, err := h.application.Disable(ctx, application.InstallationCommand{OwnerID: owner, Slug: request.GetSlug(), Version: int(request.GetVersion())})
+	plugin, err := h.application.Disable(ctx, requester(ctx, request.GetApplicationId()), application.InstallationCommand{Slug: request.GetSlug(), Version: int(request.GetVersion())})
 	if err != nil {
 		return nil, mapError(err)
 	}
@@ -147,11 +120,7 @@ func (h *Handler) DisablePlugin(ctx context.Context, request *marketplacepublicv
 	return &marketplacepublicv1.DisablePluginResponse{Plugin: message}, nil
 }
 func (h *Handler) SetPluginConfiguration(ctx context.Context, request *marketplacepublicv1.SetPluginConfigurationRequest) (*marketplacepublicv1.SetPluginConfigurationResponse, error) {
-	owner, err := h.owner(ctx, request.GetApplicationId())
-	if err != nil {
-		return nil, mapError(err)
-	}
-	plugin, err := h.application.SetConfiguration(ctx, application.SetConfiguration{InstallationCommand: application.InstallationCommand{OwnerID: owner, Slug: request.GetSlug(), Version: int(request.GetVersion())}, Values: request.GetValues().AsMap()})
+	plugin, err := h.application.SetConfiguration(ctx, requester(ctx, request.GetApplicationId()), application.SetConfiguration{InstallationCommand: application.InstallationCommand{Slug: request.GetSlug(), Version: int(request.GetVersion())}, Values: request.GetValues().AsMap()})
 	if err != nil {
 		return nil, mapError(err)
 	}
@@ -162,11 +131,7 @@ func (h *Handler) SetPluginConfiguration(ctx context.Context, request *marketpla
 	return &marketplacepublicv1.SetPluginConfigurationResponse{Plugin: message}, nil
 }
 func (h *Handler) DeletePluginConfiguration(ctx context.Context, request *marketplacepublicv1.DeletePluginConfigurationRequest) (*marketplacepublicv1.DeletePluginConfigurationResponse, error) {
-	owner, err := h.owner(ctx, request.GetApplicationId())
-	if err != nil {
-		return nil, mapError(err)
-	}
-	plugin, err := h.application.DeleteConfiguration(ctx, application.DeleteConfiguration{InstallationCommand: application.InstallationCommand{OwnerID: owner, Slug: request.GetSlug(), Version: int(request.GetVersion())}, Names: request.GetNames()})
+	plugin, err := h.application.DeleteConfiguration(ctx, requester(ctx, request.GetApplicationId()), application.DeleteConfiguration{InstallationCommand: application.InstallationCommand{Slug: request.GetSlug(), Version: int(request.GetVersion())}, Names: request.GetNames()})
 	if err != nil {
 		return nil, mapError(err)
 	}
@@ -177,11 +142,7 @@ func (h *Handler) DeletePluginConfiguration(ctx context.Context, request *market
 	return &marketplacepublicv1.DeletePluginConfigurationResponse{Plugin: message}, nil
 }
 func (h *Handler) UninstallPlugin(ctx context.Context, request *marketplacepublicv1.UninstallPluginRequest) (*marketplacepublicv1.UninstallPluginResponse, error) {
-	owner, err := h.owner(ctx, request.GetApplicationId())
-	if err != nil {
-		return nil, mapError(err)
-	}
-	err = h.application.Uninstall(ctx, application.InstallationCommand{OwnerID: owner, Slug: request.GetSlug(), Version: int(request.GetVersion())})
+	err := h.application.Uninstall(ctx, requester(ctx, request.GetApplicationId()), application.InstallationCommand{Slug: request.GetSlug(), Version: int(request.GetVersion())})
 	if err != nil {
 		return nil, mapError(err)
 	}

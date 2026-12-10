@@ -78,7 +78,7 @@ func (r *ComputerRepository) Save(ctx context.Context, computer *domain.Computer
 	}
 	row, err := computerToDO(computer)
 	if err != nil {
-		return oops.With("operation", "computer.encode").With("computer_id", computer.ID).Wrap(err)
+		return err
 	}
 	session, err := r.db.Session(ctx)
 	if err != nil {
@@ -152,7 +152,7 @@ func (r *DeskRepository) Save(ctx context.Context, desk *domain.Desk) error {
 	}
 	row, err := deskToDO(desk)
 	if err != nil {
-		return oops.With("operation", "desk.encode").With("desk_id", desk.ID).Wrap(err)
+		return err
 	}
 	session, err := r.db.Session(ctx)
 	if err != nil {

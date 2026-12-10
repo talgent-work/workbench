@@ -19,6 +19,11 @@ func NewWriter(conn driver.Conn) *Writer {
 	return &Writer{conn: conn}
 }
 
+// ApplySchema creates the message log the writer appends to.
+func (w *Writer) ApplySchema(ctx context.Context) error {
+	return ApplySchema(ctx, w.conn)
+}
+
 func (w *Writer) Append(ctx context.Context, messages ...*dispatcherpublicv1.UnifiedMessage) error {
 	if len(messages) == 0 {
 		return nil
@@ -30,7 +35,7 @@ func (w *Writer) Append(ctx context.Context, messages ...*dispatcherpublicv1.Uni
 	for _, msg := range messages {
 		do, err := messageToDO(msg)
 		if err != nil {
-			return oops.Wrap(err)
+			return err
 		}
 		if err := batch.Append(
 			do.ID, do.AgentWorkID, do.TurnID, do.Agent, do.Kind, do.ToolCallID, do.InteractionID, do.PayloadJSON, do.Timestamp,

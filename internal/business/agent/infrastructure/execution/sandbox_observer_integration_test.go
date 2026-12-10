@@ -190,7 +190,7 @@ func TestSandboxObservationGivesUpAWakeAtItsCeiling(t *testing.T) {
 	defer mu.Unlock()
 	require.Equal(t, 4, attempts, "one attempt and three retries, no more")
 	require.Contains(t, logs.String(), `"level":"ERROR"`)
-	require.Contains(t, logs.String(), `"error":"redis unavailable"`)
+	require.Contains(t, logs.String(), `"error":{"msg":"redis unavailable"}`)
 }
 
 // Only talgent.io/execution marks a sandbox's ownership: the observer selects

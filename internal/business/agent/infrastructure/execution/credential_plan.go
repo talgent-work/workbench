@@ -5,13 +5,13 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"net/url"
 	"path"
 	"strings"
 	"time"
 
 	sdk "github.com/alibaba/OpenSandbox/sdks/sandbox/go"
+	"github.com/samber/oops"
 	"github.com/talgent-work/workbench/internal/business/agent/application/command"
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
 )
@@ -28,7 +28,7 @@ type RepositoryAuthorization struct {
 func credentialURL(raw string) (*url.URL, error) {
 	u, err := url.Parse(raw)
 	if err != nil || u.Scheme != "https" || u.Hostname() == "" || (u.Port() != "" && u.Port() != "443") || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.RawPath != "" || strings.ContainsAny(u.Path, "*?%\\") || (u.Path != "" && u.Path != "/" && path.Clean(u.Path) != strings.TrimSuffix(u.Path, "/")) {
-		return nil, errors.New("agent: credential target must be a canonical HTTPS URL on port 443")
+		return nil, oops.New("agent: credential target must be a canonical HTTPS URL on port 443")
 	}
 	return u, nil
 }
@@ -60,7 +60,7 @@ func (c *SandboxCredentials) modelDigest(record executionRecord) (string, error)
 	}
 	var spec struct{ Env map[string]string }
 	if err := json.Unmarshal(record.SpecificationJSON, &spec); err != nil {
-		return "", err
+		return "", oops.Wrap(err)
 	}
 	return renewalCredential(c.models, admitted.WorkModel, spec.Env["ANTHROPIC_BASE_URL"]).digest(), nil
 }
@@ -103,12 +103,12 @@ func credentialPlan(model modelCredential, repositories []command.RepositoryAcce
 			return sdk.CredentialVaultCreateRequest{}, err
 		}
 		if r.AccessID == "" || r.RepositoryID == "" || r.Username == "" || r.Password == "" || expired(r.ExpiresAt, now) || strings.Contains(r.Username, ":") || u.Path == "" {
-			return sdk.CredentialVaultCreateRequest{}, errors.New("agent: active repository credential required")
+			return sdk.CredentialVaultCreateRequest{}, oops.New("agent: active repository credential required")
 		}
 		repo := strings.TrimSuffix(u.Path, "/")
 		key := storageKey(u.Hostname() + repo)[:32]
 		if seen[key] {
-			return sdk.CredentialVaultCreateRequest{}, errors.New("agent: duplicate repository credential target")
+			return sdk.CredentialVaultCreateRequest{}, oops.New("agent: duplicate repository credential target")
 		}
 		seen[key] = true
 		name := "git-" + key
@@ -119,7 +119,7 @@ func credentialPlan(model modelCredential, repositories []command.RepositoryAcce
 	}
 	for _, service := range services {
 		if service.Service == "" || service.Provider == "" || service.AuthorizationID == "" || service.Token == "" || expired(service.ExpiresAt, now) {
-			return sdk.CredentialVaultCreateRequest{}, errors.New("agent: current supported service credential required")
+			return sdk.CredentialVaultCreateRequest{}, oops.New("agent: current supported service credential required")
 		}
 		rule, err := admitTarget(service.ServiceCredentialMaterial)
 		if err != nil {
@@ -128,7 +128,7 @@ func credentialPlan(model modelCredential, repositories []command.RepositoryAcce
 		// Marketplace keeps target names unique across Providers.
 		name := service.Target
 		if seen[name] {
-			return sdk.CredentialVaultCreateRequest{}, errors.New("agent: duplicate service credential target")
+			return sdk.CredentialVaultCreateRequest{}, oops.New("agent: duplicate service credential target")
 		}
 		seen[name] = true
 		// The credential reaches only its target's declared hosts, paths and

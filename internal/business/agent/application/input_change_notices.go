@@ -2,8 +2,8 @@ package application
 
 import (
 	"context"
-	"log/slog"
 
+	"github.com/samber/oops"
 	agenttask "github.com/talgent-work/workbench/internal/business/agent/application/task"
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
 )
@@ -26,12 +26,12 @@ func (r *Recovery) InputsChanged(ctx context.Context, change domain.InputChange)
 		if err == nil {
 			err = r.enqueuer.Enqueue(ctx, task, agenttask.InputChangeNotice()...)
 		}
-		if err != nil && r.app.Logger != nil {
-			// The fact is handled again a bounded number of times; this
-			// names the Work whose notice it has not queued yet.
-			r.app.Logger.WarnContext(ctx, "input change notice not queued", slog.String("work_id", workID), slog.String("change_id", change.ID), slog.Any("error", err))
+		if err != nil {
+			// The fact is handled again until every notice is queued; the
+			// error names the Work whose notice it has not queued yet.
+			return oops.With("operation", "input_change_notice.queue", "work_id", workID, "change_id", change.ID).Wrap(err)
 		}
-		return err
+		return nil
 	}
 	return sweep(ctx, list, notify, identity)
 }

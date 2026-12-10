@@ -13,6 +13,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/samber/oops"
 )
 
 // timeout bounds one call to a token endpoint.
@@ -121,7 +123,7 @@ func (e Endpoint) Post(ctx context.Context, address string, form url.Values) (*h
 	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, address, strings.NewReader(form.Encode()))
 	if err != nil {
-		return nil, err
+		return nil, oops.Wrap(err)
 	}
 	if e.Authentication == ClientSecretBasic && e.ClientSecret != "" {
 		request.SetBasicAuth(url.QueryEscape(e.ClientID), url.QueryEscape(e.ClientSecret))

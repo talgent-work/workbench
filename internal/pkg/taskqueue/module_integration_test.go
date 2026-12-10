@@ -10,20 +10,20 @@ import (
 	"testing"
 	"time"
 
-	componenttaskqueue "github.com/go-jimu/components/taskqueue"
+	componenttask "github.com/go-jimu/components/task"
 	"github.com/talgent-work/workbench/internal/testsupport/middlewaretest"
 	"go.uber.org/fx"
 	"go.uber.org/fx/fxtest"
 )
 
 // Identical task type names in separate runtime owners must neither collide
-// during registration nor dispatch through a different owner's processor.
+// during registration nor dispatch through a different owner's handler.
 func TestModulesIsolateLanesAndSchemas(t *testing.T) {
 	addr, db := middlewaretest.RedisDB(t)
 	type receipt struct{ owner, payload string }
 	processed := make(chan receipt, 3)
-	clients := make(map[string]componenttaskqueue.Enqueuer)
-	registries := make(map[string]*componenttaskqueue.SchemaRegistry)
+	clients := make(map[string]componenttask.Enqueuer)
+	registries := make(map[string]*componenttask.SchemaRegistry)
 	options := []fx.Option{fx.NopLogger, fx.Supply(slog.New(slog.NewTextHandler(io.Discard, nil)))}
 	for _, name := range []string{"storage", "execution", "sandbox"} {
 		tag := fmt.Sprintf(`name:%q`, name)
@@ -32,16 +32,16 @@ func TestModulesIsolateLanesAndSchemas(t *testing.T) {
 			Module(name),
 			fx.Module("business."+name,
 				Bind(name),
-				fx.Provide(fx.Annotate(func() componenttaskqueue.Processor {
-					return componenttaskqueue.NewProcessor(testTaskType, func(_ context.Context, task componenttaskqueue.Task) error {
-						processed <- receipt{owner: name, payload: string(task.Payload())}
-						return nil
-					})
-				}, fx.ResultTags(fmt.Sprintf(`group:%q`, "taskqueue.processors."+name)))),
-				fx.Invoke(func(client componenttaskqueue.Enqueuer, registry *componenttaskqueue.SchemaRegistry) error {
+				fx.Invoke(func(client componenttask.Enqueuer, registry *componenttask.SchemaRegistry, registrar componenttask.Registrar) error {
 					clients[name] = client
 					registries[name] = registry
-					return registry.Register(componenttaskqueue.Definition{Type: testTaskType, Queue: name}, func() any { return &runtimeTestPayload{} })
+					if err := registrar.Register(componenttask.NewRawHandler(testTaskType, func(_ context.Context, task componenttask.Task) error {
+						processed <- receipt{owner: name, payload: string(task.Payload())}
+						return nil
+					})); err != nil {
+						return err
+					}
+					return registry.Register(componenttask.Definition{Kind: testTaskType, Queue: name}, func() any { return &runtimeTestPayload{} })
 				}),
 			),
 		)
@@ -55,7 +55,7 @@ func TestModulesIsolateLanesAndSchemas(t *testing.T) {
 	app.RequireStart()
 	defer app.RequireStop()
 	for name, client := range clients {
-		task, err := registries[name].NewJSONTask(&runtimeTestPayload{ID: name})
+		task, err := registries[name].NewJSON(&runtimeTestPayload{ID: name})
 		if err != nil {
 			t.Fatalf("create %s task: %v", name, err)
 		}

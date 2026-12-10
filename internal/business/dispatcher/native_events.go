@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/go-jimu/components/logging"
+
 	dispatcherpublicv1 "github.com/talgent-work/contracts/gen/go/dispatcher/public/v1"
 	"github.com/talgent-work/workbench/internal/business/dispatcher/application/command"
 	"github.com/talgent-work/workbench/internal/business/dispatcher/infrastructure/adapter"
@@ -144,7 +146,7 @@ func (m *NativeExecutions) applyMessage(ctx context.Context, entry *nativeExecut
 		// repeats leaves its draft to be discarded at that result.
 		entry.observeDrafts(event.Message, messages)
 		if projectionErr != nil {
-			m.logger.WarnContext(ctx, "native message projection failed", "agent_work_id", entry.target.WorkID, "error", projectionErr)
+			m.logger.WarnContext(ctx, "native message projection failed", "agent_work_id", entry.target.WorkID, logging.Error(projectionErr))
 		}
 		resultStored = m.project(ctx, entry, messages)
 	}
@@ -351,7 +353,7 @@ func (m *NativeExecutions) project(ctx context.Context, entry *nativeExecution, 
 		}
 		bounded, cancel := context.WithTimeout(ctx, 10*time.Second)
 		if err := m.delivery.DeliverResult(bounded, message); err != nil {
-			m.logger.WarnContext(ctx, "turn result was not stored", "agent_work_id", entry.target.WorkID, "message_id", message.Id, "error", err)
+			m.logger.WarnContext(ctx, "turn result was not stored", "agent_work_id", entry.target.WorkID, "message_id", message.Id, logging.Error(err))
 			stored = false
 		}
 		cancel()
@@ -364,7 +366,7 @@ func (m *NativeExecutions) publishNotice(ctx context.Context, workID string, not
 		return
 	}
 	if err := m.delivery.PublishNotice(ctx, workID, notice.Reason, notice.Message); err != nil {
-		m.logger.WarnContext(ctx, "native notice publication failed", "agent_work_id", workID, "error", err)
+		m.logger.WarnContext(ctx, "native notice publication failed", "agent_work_id", workID, logging.Error(err))
 	}
 }
 

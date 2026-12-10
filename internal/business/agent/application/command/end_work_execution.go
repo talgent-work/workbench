@@ -25,8 +25,8 @@ type EndWorkExecutionHandler struct {
 	control sessionControl
 }
 
-func NewEndWorkExecutionHandler(sessions domain.AgentWorkRepository, authorization access.WorkAuthorizer) *EndWorkExecutionHandler {
-	return &EndWorkExecutionHandler{control: sessionControl{sessions: sessions, access: authorization}}
+func NewEndWorkExecutionHandler(sessions domain.AgentWorkRepository, authorization access.WorkAuthorizer, tx Transactions) *EndWorkExecutionHandler {
+	return &EndWorkExecutionHandler{control: sessionControl{sessions: sessions, access: authorization, tx: tx}}
 }
 
 func (h *EndWorkExecutionHandler) Handle(ctx context.Context, request EndWorkExecution) error {

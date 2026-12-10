@@ -92,7 +92,7 @@ func (r *AgentExecutionRepository) Save(ctx context.Context, execution *domain.A
 		if execution.Version == 0 {
 			if len(execution.PersonalVariables) > 0 {
 				if record.PersonalVariables, err = r.sealer.Seal(execution.PersonalVariables, sealing.Execution(execution.ID)); err != nil {
-					return oops.With("operation", "seal_execution_variables", "execution_id", execution.ID).Wrap(err)
+					return err
 				}
 			}
 			err = insertExecution(tx, record, execution.Launch.AuthorizationSelection, now)
@@ -151,7 +151,7 @@ func recordFromExecution(e *domain.AgentExecution) (executionRecord, error) {
 	}
 	replaced, err := json.Marshal(e.ReplacedVariables)
 	if err != nil {
-		return executionRecord{}, err
+		return executionRecord{}, oops.Wrap(err)
 	}
 	return executionRecord{
 		CheckoutResults: checkouts, ReplacedVariables: replaced,
@@ -172,9 +172,9 @@ func executionFromRecord(r executionRecord) (*domain.AgentExecution, error) {
 	if err != nil {
 		return nil, oops.With("operation", "decode_execution_launch", "execution_id", r.ID).Wrap(err)
 	}
-	checkouts, err := decodeCheckoutResults(r.CheckoutResults)
+	checkouts, err := decodeCheckoutResults(r.ID, r.CheckoutResults)
 	if err != nil {
-		return nil, oops.With("operation", "decode_execution_checkouts", "execution_id", r.ID).Wrap(err)
+		return nil, err
 	}
 	var replaced []string
 	if len(r.ReplacedVariables) > 0 {

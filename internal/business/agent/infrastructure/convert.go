@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/samber/oops"
-
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
 )
 
@@ -200,7 +199,7 @@ func sessionFromDO(row *agentWorkDO) (*domain.AgentWork, error) {
 	}
 	session := &domain.AgentWork{DisplayTitle: row.DisplayTitle, StartedBy: row.StartedBy, ComputerID: row.ComputerID, ComputerKind: domain.ComputerKind(row.ComputerKind), RepositorySelection: repositories, RepositoryCheckouts: checkouts, InitialTaskInput: initial, AuthorizationSelection: authorizations, VariableSelection: variables, ThinkingLevel: row.ThinkingLevel, PermissionMode: domain.PermissionMode(row.PermissionMode), WorkModel: domain.WorkModelSelection{ConfigurationID: row.ModelConfigurationID, MachineLogin: row.ModelMachineLogin}, WorkCaller: domain.WorkCaller{Kind: row.WorkCallerKind, ID: row.WorkCallerID}, WorkKey: workKeyFromColumns(row.WorkKeyKind, row.WorkKeyID), FileHome: domain.FileHome{Kind: row.FileHomeKind, ID: row.FileHomeID}, ID: row.ID, AgentID: row.AgentID, State: sessionStates[row.State], CapabilitySnapshot: capabilities, HarnessSessionReference: row.ContextRef, AgentHarnessReference: row.AgentHarness, RepresentedPerson: row.RepresentedPerson, OwningApplication: row.OwningApplication, StartingContext: starting, StopRequestReference: row.StopRequest, CloseRequestReference: row.CloseRequest, StopReason: domain.StopReason(row.StopReason), DisconnectedSince: fromUnixMillis(row.DisconnectedSince), ReachResumeDue: row.ReachResumeDue, ReachResumeFailures: row.ReachResumeFailures, EndRequestReference: row.EndRequest, FailureReason: row.FailureReason, Visibility: domain.WorkVisibility{Public: row.VisibilityPublic}, Events: domain.NewEventCollection(), Version: row.Version}
 	if err := json.Unmarshal([]byte(row.TraceAttributes), &session.TraceAttributes); err != nil {
-		return nil, err
+		return nil, oops.Wrap(err)
 	}
 	if session.LocatedLayout, err = decodeLocatedLayout(row.LocatedLayout); err != nil {
 		return nil, err

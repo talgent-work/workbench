@@ -71,10 +71,10 @@ func encodeInput(input command.BufferedInput) (string, error) {
 	return string(raw), oops.Wrap(err)
 }
 
-func decodeInput(key, raw string) (command.BufferedInput, error) {
+func decodeInput(workID, key, raw string) (command.BufferedInput, error) {
 	var stored storedInput
 	if err := json.Unmarshal([]byte(raw), &stored); err != nil {
-		return command.BufferedInput{}, oops.Wrap(err)
+		return command.BufferedInput{}, oops.With("agent_work_id", workID).Wrap(err)
 	}
 	kind, id, _ := strings.Cut(key, ":")
 	if kind == "reply" {
@@ -156,9 +156,9 @@ func (b *InputBuffer) Entries(ctx context.Context, workID string) ([]InputEntry,
 		if !ok {
 			continue
 		}
-		input, err := decodeInput(key, raw)
+		input, err := decodeInput(workID, key, raw)
 		if err != nil {
-			return nil, oops.With("agent_work_id", workID).Wrap(err)
+			return nil, err
 		}
 		entries = append(entries, InputEntry{BufferedInput: input, Written: marked[key]})
 	}

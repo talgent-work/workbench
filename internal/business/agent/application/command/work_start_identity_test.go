@@ -60,7 +60,7 @@ func creationFixture(t *testing.T, computer command.ComputerPort) (*sessionStore
 	require.NoError(t, err)
 	store := &sessionStore{}
 	models := agentquery.NewModelConfigurations(agentquery.WorkModelOption{Selection: domain.WorkModelSelection{ConfigurationID: "default"}})
-	handler := command.NewCreateWorkHandler(time.Now, domain.BuiltInPlugins{}, &commandtest.PersonalVariables{}, agentStore{agent}, store, store, models, commandtest.StartCatalog(emptyPluginCatalog{}, authorizationcatalogtest.Empty{}), computer, store.preparation(models))
+	handler := command.NewCreateWorkHandler(time.Now, domain.BuiltInPlugins{}, &commandtest.PersonalVariables{}, agentStore{agent}, store, store, models, commandtest.StartCatalog(emptyPluginCatalog{}, authorizationcatalogtest.Empty{}), computer, store.preparation(models), commandtest.NewTransactions())
 	request := command.CreateWork{AgentID: agent.ID, SubjectID: "caller", WorkCaller: domain.WorkCaller{Kind: domain.CallerKindPerson, ID: "employee"},
 		InitialExecution: &command.PrepareWorkExecution{RequestID: uuid.NewString(), WorkBranch: "talgent/work", Input: command.ExecutionInput{ID: uuid.NewString(), Text: "Do the work"}}}
 	return store, handler, request
@@ -182,7 +182,7 @@ func TestARefusedCreationKeepsNothingOfItsRequest(t *testing.T) {
 func TestARepeatedRestartAsksForTheSameDesk(t *testing.T) {
 	agents, sessions := failedStartupStores(t)
 	computer := &deskLedger{}
-	restart := command.NewRestartWorkHandler(time.Now, sessions, agents, sessionAccess{}, computer, querytest.ProvidedModels(), commandtest.UnchangedPlugins{})
+	restart := command.NewRestartWorkHandler(time.Now, sessions, agents, sessionAccess{}, computer, querytest.ProvidedModels(), commandtest.UnchangedPlugins{}, commandtest.NewTransactions())
 	request := command.StartWork{RequestID: uuid.NewString(), SubjectID: "owner", WorkID: sessions.session.ID}
 
 	lost := errors.New("connection lost during the commit")
@@ -211,7 +211,7 @@ func TestAResumeWhoseDeskLeftCannotStart(t *testing.T) {
 	agents, sessions := startupStores(t)
 	stopWork(t, sessions)
 	computer := &deskLedger{}
-	resume := command.NewResumeWorkHandler(time.Now, sessions, agents, sessionAccess{}, computer, querytest.ProvidedModels(), commandtest.UnchangedPlugins{})
+	resume := command.NewResumeWorkHandler(time.Now, sessions, agents, sessionAccess{}, computer, querytest.ProvidedModels(), commandtest.UnchangedPlugins{}, commandtest.NewTransactions())
 	request := command.StartWork{RequestID: uuid.NewString(), SubjectID: "owner", WorkID: sessions.session.ID}
 	lost := errors.New("connection lost during the commit")
 	sessions.commitErr = lost
@@ -228,7 +228,7 @@ func TestALateRepeatOfAnEndedResumeStartsNothing(t *testing.T) {
 	agents, sessions := startupStores(t)
 	stopWork(t, sessions)
 	computer := &deskLedger{}
-	resume := command.NewResumeWorkHandler(time.Now, sessions, agents, sessionAccess{}, computer, querytest.ProvidedModels(), commandtest.UnchangedPlugins{})
+	resume := command.NewResumeWorkHandler(time.Now, sessions, agents, sessionAccess{}, computer, querytest.ProvidedModels(), commandtest.UnchangedPlugins{}, commandtest.NewTransactions())
 	request := command.StartWork{RequestID: uuid.NewString(), SubjectID: "owner", WorkID: sessions.session.ID}
 	require.NoError(t, resume.Handle(t.Context(), request))
 	stopWork(t, sessions)
@@ -245,7 +245,7 @@ func TestAResumeWhoseAnswerWasLostConvergesOnItsRepeat(t *testing.T) {
 	agents, sessions := startupStores(t)
 	stopWork(t, sessions)
 	computer := &deskLedger{}
-	resume := command.NewResumeWorkHandler(time.Now, sessions, agents, sessionAccess{}, computer, querytest.ProvidedModels(), commandtest.UnchangedPlugins{})
+	resume := command.NewResumeWorkHandler(time.Now, sessions, agents, sessionAccess{}, computer, querytest.ProvidedModels(), commandtest.UnchangedPlugins{}, commandtest.NewTransactions())
 	request := command.StartWork{RequestID: uuid.NewString(), SubjectID: "owner", WorkID: sessions.session.ID}
 	lost := errors.New("connection lost after the commit")
 	sessions.answerErr = lost
@@ -284,7 +284,7 @@ func TestARepeatedResumeReturnsItsOriginalOutcome(t *testing.T) {
 	agents, sessions := startupStores(t)
 	stopWork(t, sessions)
 	computer := &deskLedger{}
-	resume := command.NewResumeWorkHandler(time.Now, sessions, agents, sessionAccess{}, computer, querytest.ProvidedModels(), commandtest.UnchangedPlugins{})
+	resume := command.NewResumeWorkHandler(time.Now, sessions, agents, sessionAccess{}, computer, querytest.ProvidedModels(), commandtest.UnchangedPlugins{}, commandtest.NewTransactions())
 	request := command.StartWork{RequestID: uuid.NewString(), SubjectID: "owner", WorkID: sessions.session.ID}
 	require.NoError(t, resume.Handle(t.Context(), request))
 	require.Equal(t, domain.WorkStarting, sessions.session.State)

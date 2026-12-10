@@ -6,6 +6,7 @@ package lifecyclelog
 import (
 	"log/slog"
 
+	"github.com/go-jimu/components/logging"
 	"go.uber.org/fx"
 	"go.uber.org/fx/fxevent"
 )
@@ -22,7 +23,7 @@ func (l stopLogger) LogEvent(event fxevent.Event) {
 	case *fxevent.OnStopExecuted:
 		attrs := []any{slog.String("hook", e.FunctionName), slog.String("registered_by", e.CallerName), slog.Duration("runtime", e.Runtime)}
 		if e.Err != nil {
-			l.logger.Warn("stop hook failed", append(attrs, slog.Any("error", e.Err))...)
+			l.logger.Warn("stop hook failed", append(attrs, logging.Error(e.Err))...)
 			return
 		}
 		l.logger.Info("stop hook done", attrs...)
@@ -30,11 +31,11 @@ func (l stopLogger) LogEvent(event fxevent.Event) {
 		// Also carries a dependency graph that failed to assemble, which
 		// otherwise exits the process without a word.
 		if e.Err != nil {
-			l.logger.Error("start failed", slog.Any("error", e.Err))
+			l.logger.Error("start failed", logging.Error(e.Err))
 		}
 	case *fxevent.OnStartExecuted:
 		if e.Err != nil {
-			l.logger.Error("start hook failed", slog.String("hook", e.FunctionName), slog.String("registered_by", e.CallerName), slog.Any("error", e.Err))
+			l.logger.Error("start hook failed", slog.String("hook", e.FunctionName), slog.String("registered_by", e.CallerName), logging.Error(e.Err))
 		}
 	}
 }

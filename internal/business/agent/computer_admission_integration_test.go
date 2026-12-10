@@ -32,6 +32,7 @@ import (
 	"github.com/talgent-work/workbench/internal/business/computer"
 	"github.com/talgent-work/workbench/internal/testsupport/connecttest"
 	"github.com/talgent-work/workbench/internal/testsupport/mysqltest"
+	"github.com/talgent-work/workbench/internal/testsupport/runtimetest"
 )
 
 // A Cloud with room for one run, admitting through the real Agent and
@@ -85,6 +86,7 @@ func startOneRoomCloudWith(t *testing.T, ctx context.Context, environments comma
 		fx.Provide(func() kubernetes.Interface { return kube }),
 		fx.Provide(func() command.DispatcherPort { return port }),
 		fx.Populate(&recovery),
+		runtimetest.Option(),
 	)
 	require.NoError(t, app.Err())
 	require.NoError(t, app.Start(ctx))

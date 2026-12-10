@@ -38,11 +38,11 @@ func TestInputAcceptanceAndPermanentCloseShareOneOrder(t *testing.T) {
 	buffer := closingBuffer{InputBuffer: &commandtest.InputBuffer{}}
 	// The close read the buffer before the input was appended, so it saw
 	// nothing pending, and its stop commits after the append.
-	closeSession := command.NewCloseWorkHandler(f.sessions, access.NewWorkAuthorizer(infrastructure.NewWorkQueryRepository(f.jdb).WorkOwners), executionsOf(f.jdb), &commandtest.InputBuffer{})
+	closeSession := command.NewCloseWorkHandler(f.sessions, access.NewWorkAuthorizer(infrastructure.NewWorkQueryRepository(f.jdb).WorkOwners), executionsOf(f.jdb), &commandtest.InputBuffer{}, commandtest.NewTransactions())
 	buffer.during = func() {
 		require.NoError(t, closeSession.Handle(ctx, command.WorkControl{SubjectID: "owner", WorkID: ref, RequestID: uuid.NewString()}))
 	}
-	inputs := command.NewInputAcceptance(f.sessions, buffer)
+	inputs := command.NewInputAcceptance(f.sessions, buffer, commandtest.NewTransactions())
 	input := command.ExecutionInput{ID: uuid.NewString(), Text: "late input"}
 	require.NoError(t, acceptance(inputs.AcceptInput(ctx, ref, input)), "input that lost to the stop before a close is accepted")
 	require.Zero(t, buffer.Dropped, "the buffer is dropped once the Work enters Closing")

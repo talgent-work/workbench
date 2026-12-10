@@ -3,7 +3,8 @@ package domain
 import (
 	"time"
 
-	domainevent "github.com/go-jimu/components/ddd/event"
+	domainevent "github.com/go-jimu/components/event"
+	"github.com/samber/oops"
 )
 
 // CredentialChange names how the credential of a Provider Authorization
@@ -22,13 +23,28 @@ const EventKindCredentialChanged domainevent.Kind = "marketplace.credential.chan
 // CredentialChanged records that consumers of the authorization must obtain
 // its current credentials again. It carries no credential material.
 type CredentialChanged struct {
-	AuthorizationID string
-	Change          CredentialChange
-	OccurredAt      time.Time
+	EventID         string           `json:"event_id"`
+	OccurredAt      time.Time        `json:"occurred_at"`
+	AuthorizationID string           `json:"authorization_id"`
+	Change          CredentialChange `json:"change"`
 }
 
 func (CredentialChanged) Kind() domainevent.Kind { return EventKindCredentialChanged }
-func (e CredentialChanged) Key() string          { return e.AuthorizationID }
+
+// Validate admits a change that names its authorization and one of the
+// changes consumers act on.
+func (e CredentialChanged) Validate() error {
+	switch e.Change {
+	case CredentialRenewed, CredentialReauthorized, CredentialRevoked, CredentialReconnectRequired:
+	default:
+		return oops.Errorf("marketplace: unknown credential change %q", e.Change)
+	}
+	if e.AuthorizationID == "" {
+		return oops.New("marketplace: a credential change names its authorization")
+	}
+	return nil
+}
+func (e CredentialChanged) Key() string { return e.AuthorizationID }
 
 // Events drains the domain events the authorization recorded since it was
 // loaded; the caller dispatches them once the authorization is saved.
@@ -45,5 +61,5 @@ func (a *ProviderAuthorization) recordCredentialChange(change CredentialChange, 
 	if a.events == nil {
 		a.events = domainevent.NewCollection()
 	}
-	a.events.Add(CredentialChanged{AuthorizationID: a.ID, Change: change, OccurredAt: now.UTC()})
+	a.events.Add(CredentialChanged{EventID: newEventID(), OccurredAt: now.UTC(), AuthorizationID: a.ID, Change: change})
 }

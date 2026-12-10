@@ -10,14 +10,14 @@ import (
 
 	"github.com/talgent-work/workbench/internal/testsupport/middlewaretest"
 
-	componenttaskqueue "github.com/go-jimu/components/taskqueue"
+	componenttask "github.com/go-jimu/components/task"
 	"github.com/hibiken/asynq"
 	"go.uber.org/fx/fxtest"
 )
 
-const testTaskType componenttaskqueue.TaskType = "taskqueue.test.ping"
+const testTaskType componenttask.Kind = "taskqueue.test.ping"
 
-var testTaskDefinition = componenttaskqueue.Definition{Type: testTaskType, Queue: DefaultQueueName}
+var testTaskDefinition = componenttask.Definition{Kind: testTaskType, Queue: DefaultQueueName}
 
 // testTaskCheckInterval lets an idle worker pick up a task, and stop, without
 // waiting out the provider's one-second poll.
@@ -31,13 +31,13 @@ func TestTaskqueue_ArchivedKeyIsReplacedWhilePendingKeyAbsorbs(t *testing.T) {
 	addr, db := middlewaretest.RedisDB(t)
 	cfg := Option{RedisAddr: addr, RedisDB: db, WorkerConcurrency: 1, QueueName: DefaultQueueName}
 	lc := fxtest.NewLifecycle(t)
-	enqueuer := NewEnqueuer(cfg, slog.Default())
+	enqueuer := NewEnqueuer(cfg, slog.Default(), nil)
 	lc.RequireStart()
 	defer lc.RequireStop()
 	inspector := asynq.NewInspector(redisConn(cfg))
 	defer inspector.Close()
-	keyed := func(payload string) componenttaskqueue.Task {
-		task, err := componenttaskqueue.New(testTaskDefinition, []byte(payload), componenttaskqueue.WithID("taskqueue.integration.mailbox"))
+	keyed := func(payload string) componenttask.Task {
+		task, err := componenttask.New(testTaskDefinition, []byte(payload), componenttask.WithID("taskqueue.integration.mailbox"))
 		if err != nil {
 			t.Fatalf("new task: %v", err)
 		}

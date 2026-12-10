@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/samber/oops"
 	"github.com/talgent-work/workbench/internal/business/agent/application/command"
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
 )
@@ -18,7 +19,7 @@ type NativeLaunchConfig struct {
 
 func (c NativeLaunchConfig) Validate() error {
 	if strings.TrimSpace(c.Binary) == "" || strings.ContainsRune(c.Binary, 0) {
-		return errors.New("agent: native Claude binary is required")
+		return oops.New("agent: native Claude binary is required")
 	}
 	return nil
 }
@@ -201,7 +202,7 @@ func (c NativeLaunchConfig) prepareRun(layout launchLayout, request domain.Launc
 	}
 	mcp, err := json.Marshal(map[string]any{"mcpServers": servers})
 	if err != nil {
-		return nativeLaunch{}, err
+		return nativeLaunch{}, oops.Wrap(err)
 	}
 	args = append(args, "--mcp-config", string(mcp))
 	preparation, err := c.preparationCommand(layout, harness, request, owner)
@@ -227,7 +228,7 @@ func (c NativeLaunchConfig) prepareRun(layout launchLayout, request domain.Launc
 	}
 	settings, err := json.Marshal(flagSettings)
 	if err != nil {
-		return nativeLaunch{}, err
+		return nativeLaunch{}, oops.Wrap(err)
 	}
 	args = append(args, "--settings", string(settings))
 	words := make([]string, len(args))

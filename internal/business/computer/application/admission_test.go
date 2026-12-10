@@ -2,6 +2,7 @@ package application_test
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 
@@ -78,6 +79,37 @@ func (d desks) ListOpen(_ context.Context, computerID string) ([]*domain.Desk, e
 
 type inline struct{}
 
+// dispatched records the events each use case dispatched to Computer's
+// Outbox, in dispatch order.
+type dispatched struct {
+	mu     sync.Mutex
+	events []domain.Event
+}
+
+func (d *dispatched) Dispatch(ctx context.Context, event domain.Event) error {
+	return d.DispatchAll(ctx, []domain.Event{event})
+}
+
+func (d *dispatched) DispatchAll(_ context.Context, events []domain.Event) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.events = append(d.events, events...)
+	return nil
+}
+
+// dispatchedOf returns the dispatched events of type E, in dispatch order.
+func dispatchedOf[E domain.Event](d *dispatched) []E {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	var of []E
+	for _, event := range d.events {
+		if e, ok := event.(E); ok {
+			of = append(of, e)
+		}
+	}
+	return of
+}
+
 func (inline) Within(ctx context.Context, fn func(context.Context) error) error { return fn(ctx) }
 
 // quota is the Cloud Capacity a test cluster's quota gives now.
@@ -91,7 +123,7 @@ func newApp(t *testing.T, capacity domain.Room) (*application.Application, *memo
 	t.Helper()
 	m := &memory{computers: map[string]domain.Computer{}, desks: map[string]domain.Desk{}}
 	q := &quota{room: capacity}
-	app := application.NewApplication(application.Dependencies{Computers: m, Desks: desks{m}, Transactions: inline{}, CloudCapacity: q,
+	app := application.NewApplication(application.Dependencies{Computers: m, Desks: desks{m}, Transactions: inline{}, CloudCapacity: q, Events: &dispatched{},
 		Cloud: application.Cloud{ID: cloudID, Name: "Cloud", RunDemand: oneRun}, Now: time.Now})
 	require.NoError(t, app.EnsureCloud(context.Background()))
 	return app, m, q
@@ -135,6 +167,31 @@ func TestCloudAdmitsWithinItsClusterQuota(t *testing.T) {
 	require.Equal(t, oneRun, m.computers[cloudID].Capacity, "the lower Capacity applies once the room fits")
 }
 
+// A queuing Cloud whose raised quota makes room for its waiting Desks at the
+// next admission seats them in that commit: each records DeskSeated, as
+// when a Desk leaves, so its run learns of its room.
+func TestARaisedCloudQuotaSeatsTheWaitingDesksAtAdmission(t *testing.T) {
+	m := &memory{computers: map[string]domain.Computer{}, desks: map[string]domain.Desk{}}
+	queuing, err := domain.NewCloud(cloudID, "Cloud", oneRun, domain.AdmissionQueue)
+	require.NoError(t, err)
+	m.computers[cloudID] = *queuing
+	q, events := &quota{room: oneRun}, &dispatched{}
+	app := application.NewApplication(application.Dependencies{Computers: m, Desks: desks{m}, Transactions: inline{}, CloudCapacity: q, Events: events,
+		Cloud: application.Cloud{ID: cloudID, Name: "Cloud", RunDemand: oneRun}, Now: time.Now})
+	_, admission := admit(t, app)
+	require.Equal(t, application.AnswerSeated, admission.Answer)
+	waiting, admission := admit(t, app)
+	require.Equal(t, application.AnswerWaiting, admission.Answer)
+
+	q.room = domain.Room{MilliCPU: 2000, MemoryBytes: 2 << 30, Desks: 2}
+	_, admission = admit(t, app)
+	require.Equal(t, application.AnswerWaiting, admission.Answer, "the raised quota holds the seated run and the one it seats")
+	require.Equal(t, domain.DeskStateOccupied, m.desks[waiting].State)
+	seatings := dispatchedOf[domain.DeskSeated](events)
+	require.Len(t, seatings, 1)
+	require.Equal(t, waiting, seatings[0].DeskID)
+}
+
 // Each answer names what the admitting Computer is, a repeated one too.
 func TestRepeatedAdmissionOfADeskReturnsItsAnswer(t *testing.T) {
 	app, m, _ := newApp(t, oneRun)
@@ -153,7 +210,7 @@ func TestRepeatedAdmissionOfADeskReturnsItsAnswer(t *testing.T) {
 // as outdated; one at it seats the run.
 func TestAManagedComputerBelowTheMinimumVersionTakesNoRun(t *testing.T) {
 	m := &memory{computers: map[string]domain.Computer{}, desks: map[string]domain.Desk{}}
-	app := application.NewApplication(application.Dependencies{Computers: m, Desks: desks{m}, Transactions: inline{}, CloudCapacity: &quota{room: oneRun},
+	app := application.NewApplication(application.Dependencies{Computers: m, Desks: desks{m}, Transactions: inline{}, CloudCapacity: &quota{room: oneRun}, Events: &dispatched{},
 		Cloud: application.Cloud{ID: cloudID, Name: "Cloud", RunDemand: oneRun}, MinimumVersion: "0.4.0", Now: time.Now})
 	require.Equal(t, "0.4.0", app.MinimumVersion(), "the machine is told the minimum admission uses")
 	laptop := domain.Computer{ID: uuid.NewString(), Kind: domain.KindManaged, OwnerID: "owner", Name: "Laptop", Capacity: domain.Room{Desks: 2}, Policy: domain.AdmissionReject,

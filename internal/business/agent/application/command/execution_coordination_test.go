@@ -54,10 +54,21 @@ func TestAQueuedStartBeginsAQueuedExecution(t *testing.T) {
 	require.True(t, execution.Desk.SeatedAt.IsZero())
 
 	seatedAt := w.now().Add(time.Minute)
-	seat := command.NewSeatExecutionHandler(w.now, w.executions)
-	require.ErrorIs(t, seat.DeskAssigned(ctx, w.work().ID, "another-desk", seatedAt), command.ErrDeskNotHeld)
-	require.NoError(t, seat.DeskAssigned(ctx, w.work().ID, "desk-test", seatedAt))
-	require.NoError(t, seat.DeskAssigned(ctx, w.work().ID, "desk-test", seatedAt.Add(time.Minute)), "a repeated assignment changes nothing")
+	inbox := &commandtest.Inbox{}
+	seat := command.NewSeatExecutionHandler(w.now, w.executions, inbox, commandtest.NewTransactions(), 0)
+	seating := command.DeskSeated{Reference: "assigned", WorkID: w.work().ID, DeskID: "desk-test", SeatedAt: seatedAt}
+	elsewhere := seating
+	elsewhere.Reference, elsewhere.DeskID = "elsewhere", "another-desk"
+	require.ErrorIs(t, seat.DeskAssigned(ctx, elsewhere), command.ErrDeskNotHeld)
+	require.Equal(t, 3, inbox.Runs, "a Desk no execution holds is looked for again, a bounded number of times")
+	w.executions.Conflicts = 2
+	require.NoError(t, seat.DeskAssigned(ctx, seating), "a seating that lost a concurrent change is tried again")
+	require.Equal(t, 6, inbox.Runs)
+	require.NoError(t, seat.DeskAssigned(ctx, seating), "a repeated report runs nothing")
+	require.Equal(t, 6, inbox.Runs)
+	later := seating
+	later.Reference, later.SeatedAt = "again", seatedAt.Add(time.Minute)
+	require.NoError(t, seat.DeskAssigned(ctx, later), "another report of the same seating changes nothing")
 	seated := w.execution(t)
 	require.Equal(t, domain.ExecutionStarting, seated.State)
 	require.Equal(t, seatedAt.Add(domain.StartupDeadline).UTC(), seated.StartupDeadlineAt().UTC())
@@ -69,7 +80,7 @@ func TestAStopWithdrawsAQueuedStart(t *testing.T) {
 	ctx := context.Background()
 	w := newWorld(t, admittedSession(t, true))
 	w.begin(t)
-	require.NoError(t, command.NewStopWorkHandler(w.works, sessionAccess{}, w.executions).Handle(ctx, command.WorkControl{SubjectID: "owner", WorkID: w.work().ID, RequestID: "stop"}))
+	require.NoError(t, command.NewStopWorkHandler(w.works, sessionAccess{}, w.executions, commandtest.NewTransactions()).Handle(ctx, command.WorkControl{SubjectID: "owner", WorkID: w.work().ID, RequestID: "stop"}))
 	require.True(t, w.work().HarnessProcess.StartWithdrawn)
 	require.Empty(t, w.works.stopRequests(), "a withdrawn start has no process to ask")
 	require.NoError(t, w.coordination.RetireExecution(ctx, w.work().ID))
@@ -272,7 +283,7 @@ func TestALaterStartSupersedesAWithdrawnStartWhoseRetirementWasLost(t *testing.T
 	require.NoError(t, w.works.Save(ctx, w.work()))
 	withdrawn := w.begin(t)
 	require.True(t, withdrawn.Queued())
-	require.NoError(t, command.NewStopWorkHandler(w.works, sessionAccess{}, w.executions).Handle(ctx, command.WorkControl{SubjectID: "owner", WorkID: w.work().ID, RequestID: "stop-waiting"}))
+	require.NoError(t, command.NewStopWorkHandler(w.works, sessionAccess{}, w.executions, commandtest.NewTransactions()).Handle(ctx, command.WorkControl{SubjectID: "owner", WorkID: w.work().ID, RequestID: "stop-waiting"}))
 	require.True(t, w.work().HarnessProcess.StartWithdrawn)
 	require.Equal(t, domain.WorkStopped, w.work().State)
 	// The retirement request is lost: the queued execution stays unretired.
@@ -330,7 +341,7 @@ func TestBeginExecutionTakesTheSelectedPersonalVariables(t *testing.T) {
 	} {
 		w := newWorld(t, startingSession(t))
 		w.work().RepresentedPerson, w.work().VariableSelection = person, selection
-		w.coordination = command.NewExecutionCoordination(w.now, w.works, commandtest.Definitions{}, variables, w.executions, w.computers, w.harness)
+		w.coordination = command.NewExecutionCoordination(w.now, w.works, commandtest.Definitions{}, variables, w.executions, w.computers, w.harness, commandtest.NewTransactions())
 		require.Equal(t, want, w.begin(t).PersonalVariables, person)
 	}
 }

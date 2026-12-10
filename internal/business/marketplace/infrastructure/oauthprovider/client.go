@@ -6,7 +6,6 @@
 package oauthprovider
 
 import (
-	"fmt"
 	"maps"
 	"net"
 	"net/http"
@@ -15,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/samber/oops"
 	"github.com/talgent-work/workbench/internal/business/marketplace/application"
 	"github.com/talgent-work/workbench/internal/business/marketplace/domain"
 	"github.com/talgent-work/workbench/internal/business/marketplace/infrastructure/oauthtoken"
@@ -54,7 +54,7 @@ func (c Client) resources() []string {
 
 func (c Client) Validate() error {
 	if strings.TrimSpace(c.ClientID) == "" {
-		return fmt.Errorf("Provider %s: client-id is required", c.Provider)
+		return oops.Errorf("Provider %s: client-id is required", c.Provider)
 	}
 	for name, endpoint := range map[string]string{"authorization-endpoint": c.AuthorizationEndpoint, "token-endpoint": c.TokenEndpoint,
 		"revocation-endpoint": c.RevocationEndpoint, "userinfo-endpoint": c.UserinfoEndpoint} {
@@ -63,12 +63,12 @@ func (c Client) Validate() error {
 		}
 		u, err := url.Parse(endpoint)
 		if err != nil || u.Host == "" || u.Fragment != "" || (u.Scheme != "https" && !(u.Scheme == "http" && loopback(u.Hostname()))) {
-			return fmt.Errorf("Provider %s: %s must be an absolute HTTPS address", c.Provider, name)
+			return oops.Errorf("Provider %s: %s must be an absolute HTTPS address", c.Provider, name)
 		}
 	}
 	for target, resource := range c.TargetResources {
 		if u, err := url.Parse(resource); err != nil || !u.IsAbs() || u.Fragment != "" {
-			return fmt.Errorf("Provider %s: target %s needs an absolute resource without a fragment", c.Provider, target)
+			return oops.Errorf("Provider %s: target %s needs an absolute resource without a fragment", c.Provider, target)
 		}
 	}
 	return nil

@@ -1,11 +1,9 @@
-// Package task holds Account's periodic tasks.
+// Package task defines Account's task contracts: each task's kind, lane and
+// construction.
 package task
 
 import (
-	"time"
-
-	"github.com/go-jimu/components/taskqueue"
-	"google.golang.org/protobuf/proto"
+	componenttask "github.com/go-jimu/components/task"
 
 	accounttaskv1 "github.com/talgent-work/workbench/gen/account/task/v1"
 )
@@ -14,40 +12,21 @@ import (
 // replaced refresh secrets on.
 const MaintenanceQueue = "account-maintenance"
 
-const (
-	RotateSigningKeysType            taskqueue.TaskType = "account.signing-keys.rotate.v1"
-	ForgetReplacedRefreshSecretsType taskqueue.TaskType = "account.refresh-secrets.forget.v1"
+var (
+	// RotateSigningKeys rotates Account's signing keys.
+	RotateSigningKeys = componenttask.Definition{Kind: "account.signing-keys.rotate.v1", Queue: MaintenanceQueue}
+	// ForgetReplacedRefreshSecrets forgets the refresh secrets replaced long
+	// enough ago.
+	ForgetReplacedRefreshSecrets = componenttask.Definition{Kind: "account.refresh-secrets.forget.v1", Queue: MaintenanceQueue}
 )
 
-// NewRotateSigningKeys is the periodic task rotating signing keys every hour
-// on the hour, UTC (Keys outlive their tokens). Every replica's scheduler
-// fires it; uniqueness keeps one run per hour, and a failed run is replaced
-// by the next.
-func NewRotateSigningKeys() (taskqueue.PeriodicTask, error) {
-	return periodic(RotateSigningKeysType, "0 * * * *", time.Hour, &accounttaskv1.RotateSigningKeysTaskV1{})
+// NewRotateSigningKeys builds the rotation of the signing keys.
+func NewRotateSigningKeys() (componenttask.Task, error) {
+	return componenttask.NewProto(RotateSigningKeys, &accounttaskv1.RotateSigningKeysTaskV1{})
 }
 
-// NewForgetReplacedRefreshSecrets is the periodic task forgetting replaced
-// refresh secrets every 24 hours at midnight, UTC.
-func NewForgetReplacedRefreshSecrets() (taskqueue.PeriodicTask, error) {
-	return periodic(ForgetReplacedRefreshSecretsType, "0 0 * * *", 24*time.Hour, &accounttaskv1.ForgetReplacedRefreshSecretsTaskV1{})
-}
-
-func periodic(kind taskqueue.TaskType, cron string, interval time.Duration, message proto.Message) (taskqueue.PeriodicTask, error) {
-	schedule, err := taskqueue.CronSchedule(cron, taskqueue.WithLocation("UTC"))
-	if err != nil {
-		return taskqueue.PeriodicTask{}, err
-	}
-	payload, err := proto.Marshal(message)
-	if err != nil {
-		return taskqueue.PeriodicTask{}, err
-	}
-	queued, err := taskqueue.New(taskqueue.Definition{Type: kind, Queue: MaintenanceQueue}, payload)
-	if err != nil {
-		return taskqueue.PeriodicTask{}, err
-	}
-	// A run is bounded well within its interval, so a stuck one never
-	// overlaps the next.
-	return taskqueue.NewPeriodicTask(string(kind), schedule, queued,
-		taskqueue.WithMaxRetry(0), taskqueue.WithTimeout(10*time.Minute), taskqueue.WithUnique(interval*9/10))
+// NewForgetReplacedRefreshSecrets builds the forgetting of replaced refresh
+// secrets.
+func NewForgetReplacedRefreshSecrets() (componenttask.Task, error) {
+	return componenttask.NewProto(ForgetReplacedRefreshSecrets, &accounttaskv1.ForgetReplacedRefreshSecretsTaskV1{})
 }

@@ -2,7 +2,13 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-SQL_FILE="${CLICKHOUSE_MIGRATION_SQL:-${ROOT_DIR}/deploy/middleware/init/clickhouse/002-talgent.sql}"
+# Each ClickHouse database's schema, migrations/clickhouse-<database>/schema.sql,
+# unless CLICKHOUSE_MIGRATION_SQL names the one file to apply instead.
+if [[ -n "${CLICKHOUSE_MIGRATION_SQL:-}" ]]; then
+  SQL_FILES=("${CLICKHOUSE_MIGRATION_SQL}")
+else
+  SQL_FILES=("${ROOT_DIR}"/migrations/clickhouse-*/schema.sql)
+fi
 # The local middleware's address by default; a deployment's comes from its
 # environment (scripts/deploy/lib/environment.sh).
 CLICKHOUSE_ADDR="${CLICKHOUSE_ADDR:-127.0.0.1:9000}"
@@ -12,10 +18,12 @@ CLICKHOUSE_MIGRATION_USER="${CLICKHOUSE_MIGRATION_USER:-default}"
 CLICKHOUSE_MIGRATION_PASSWORD="${CLICKHOUSE_MIGRATION_PASSWORD:-}"
 CLICKHOUSE_CONTAINER="${CLICKHOUSE_CONTAINER:-}"
 
-if [[ ! -r "${SQL_FILE}" ]]; then
-  echo "missing readable ClickHouse migration: ${SQL_FILE}" >&2
-  exit 1
-fi
+for sql_file in "${SQL_FILES[@]}"; do
+  if [[ ! -r "${sql_file}" ]]; then
+    echo "missing readable ClickHouse migration: ${sql_file}" >&2
+    exit 1
+  fi
+done
 
 # client DATABASE runs clickhouse-client in DATABASE with its other
 # arguments, reading stdin.
@@ -47,6 +55,8 @@ else
   exit 1
 fi
 
-echo "apply ClickHouse migration $(basename "${SQL_FILE}") via ${via}"
-# The migration creates its databases and names every object it touches.
-client default --multiquery < "${SQL_FILE}"
+# Each schema creates its database and names every object it touches.
+for sql_file in "${SQL_FILES[@]}"; do
+  echo "apply ClickHouse schema ${sql_file#"${ROOT_DIR}"/} via ${via}"
+  client default --multiquery < "${sql_file}"
+done

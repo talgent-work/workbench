@@ -10,16 +10,12 @@ import (
 )
 
 func (h *Handler) BeginProviderAuthorization(ctx context.Context, req *marketplacepublicv1.BeginProviderAuthorizationRequest) (*marketplacepublicv1.BeginProviderAuthorizationResponse, error) {
-	actor, err := h.owner(ctx, req.GetApplicationId())
-	if err != nil {
-		return nil, mapConnectionError(err)
-	}
 	provider, err := connectionProvider(req.GetProvider())
 	if err != nil {
 		return nil, err
 	}
-	result, err := h.application.BeginPersonalAuthorization(ctx, application.BeginProviderAuthorizationInput{
-		OwnerID: actor, Provider: provider, RedirectURI: req.GetRedirectUri(),
+	result, err := h.application.BeginPersonalAuthorization(ctx, requester(ctx, req.GetApplicationId()), application.BeginProviderAuthorization{
+		Provider: provider, RedirectURI: req.GetRedirectUri(),
 	})
 	if err != nil {
 		return nil, mapConnectionError(err)
@@ -28,16 +24,12 @@ func (h *Handler) BeginProviderAuthorization(ctx context.Context, req *marketpla
 }
 
 func (h *Handler) CompleteProviderAuthorization(ctx context.Context, req *marketplacepublicv1.CompleteProviderAuthorizationRequest) (*marketplacepublicv1.CompleteProviderAuthorizationResponse, error) {
-	actor, err := h.owner(ctx, req.GetApplicationId())
-	if err != nil {
-		return nil, mapConnectionError(err)
-	}
 	provider, err := connectionProvider(req.GetProvider())
 	if err != nil {
 		return nil, err
 	}
-	result, err := h.application.CompletePersonalAuthorization(ctx, application.CompleteProviderAuthorizationInput{
-		OwnerID: actor, Provider: provider, Code: req.GetCode(), State: req.GetState(),
+	result, err := h.application.CompletePersonalAuthorization(ctx, requester(ctx, req.GetApplicationId()), application.CompleteProviderAuthorization{
+		Provider: provider, Code: req.GetCode(), State: req.GetState(),
 		RedirectURI: req.GetRedirectUri(),
 	})
 	if err != nil {
@@ -51,15 +43,11 @@ func (h *Handler) CompleteProviderAuthorization(ctx context.Context, req *market
 }
 
 func (h *Handler) GetProviderConnectionState(ctx context.Context, req *marketplacepublicv1.GetProviderConnectionStateRequest) (*marketplacepublicv1.GetProviderConnectionStateResponse, error) {
-	actor, err := h.owner(ctx, req.GetApplicationId())
-	if err != nil {
-		return nil, mapConnectionError(err)
-	}
 	provider, err := connectionProvider(req.GetProvider())
 	if err != nil {
 		return nil, err
 	}
-	state, err := h.application.GetPersonalConnection(ctx, actor, provider)
+	state, err := h.application.GetPersonalConnection(ctx, requester(ctx, req.GetApplicationId()), provider)
 	if err != nil {
 		return nil, mapConnectionError(err)
 	}
@@ -67,15 +55,11 @@ func (h *Handler) GetProviderConnectionState(ctx context.Context, req *marketpla
 }
 
 func (h *Handler) ListAccessibleRepositories(ctx context.Context, req *marketplacepublicv1.ListAccessibleRepositoriesRequest) (*marketplacepublicv1.ListAccessibleRepositoriesResponse, error) {
-	actor, err := h.owner(ctx, req.GetApplicationId())
-	if err != nil {
-		return nil, mapConnectionError(err)
-	}
 	provider, err := connectionProvider(req.GetProvider())
 	if err != nil {
 		return nil, err
 	}
-	repositories, err := h.application.ListAccessibleRepositories(ctx, actor, provider)
+	repositories, err := h.application.ListAccessibleRepositories(ctx, requester(ctx, req.GetApplicationId()), provider)
 	if err != nil {
 		return nil, mapConnectionError(err)
 	}
@@ -83,15 +67,11 @@ func (h *Handler) ListAccessibleRepositories(ctx context.Context, req *marketpla
 }
 
 func (h *Handler) GetProviderAccess(ctx context.Context, req *marketplacepublicv1.GetProviderAccessRequest) (*marketplacepublicv1.GetProviderAccessResponse, error) {
-	actor, err := h.owner(ctx, req.GetApplicationId())
-	if err != nil {
-		return nil, mapConnectionError(err)
-	}
 	provider, err := connectionProvider(req.GetProvider())
 	if err != nil {
 		return nil, err
 	}
-	view, err := h.application.GetProviderAccess(ctx, actor, provider)
+	view, err := h.application.GetProviderAccess(ctx, requester(ctx, req.GetApplicationId()), provider)
 	if err != nil {
 		return nil, mapConnectionError(err)
 	}
@@ -99,15 +79,11 @@ func (h *Handler) GetProviderAccess(ctx context.Context, req *marketplacepublicv
 }
 
 func (h *Handler) RefreshProviderAccess(ctx context.Context, req *marketplacepublicv1.RefreshProviderAccessRequest) (*marketplacepublicv1.RefreshProviderAccessResponse, error) {
-	actor, err := h.owner(ctx, req.GetApplicationId())
-	if err != nil {
-		return nil, mapConnectionError(err)
-	}
 	provider, err := connectionProvider(req.GetProvider())
 	if err != nil {
 		return nil, err
 	}
-	view, err := h.application.RefreshProviderAccess(ctx, actor, provider)
+	view, err := h.application.RefreshProviderAccess(ctx, requester(ctx, req.GetApplicationId()), provider)
 	if err != nil {
 		return nil, mapConnectionError(err)
 	}
@@ -141,11 +117,7 @@ func connectionProvider(value string) (domain.Provider, error) {
 }
 
 func (h *Handler) ListProviders(ctx context.Context, req *marketplacepublicv1.ListProvidersRequest) (*marketplacepublicv1.ListProvidersResponse, error) {
-	actor, err := h.owner(ctx, req.GetApplicationId())
-	if err != nil {
-		return nil, mapConnectionError(err)
-	}
-	providers, err := h.application.ListProviders(ctx, actor)
+	providers, err := h.application.ListProviders(ctx, requester(ctx, req.GetApplicationId()))
 	if err != nil {
 		return nil, mapConnectionError(err)
 	}

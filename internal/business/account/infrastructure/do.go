@@ -66,7 +66,7 @@ type signingKeyDO struct {
 func (signingKeyDO) TableName() string { return "signing_key" }
 
 type agentAccountDO struct {
-	WorkID            string `xorm:"work_id pk"`
+	ID                string `xorm:"id pk"`
 	WorkCallerKind    string `xorm:"work_caller_kind"`
 	WorkCallerID      string `xorm:"work_caller_id"`
 	WorkKeyKind       string `xorm:"work_key_kind"`

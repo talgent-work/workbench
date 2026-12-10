@@ -2,12 +2,15 @@ package domain_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 	"time"
 
+	domainevent "github.com/go-jimu/components/event"
 	"github.com/stretchr/testify/require"
 	"github.com/talgent-work/workbench/internal/business/marketplace/domain"
+	"github.com/talgent-work/workbench/internal/testsupport/eventtest"
 )
 
 func changes(auth *domain.ProviderAuthorization) []domain.CredentialChange {
@@ -32,7 +35,9 @@ func TestCredentialChangesAreRecordedForConsumers(t *testing.T) {
 	auth := providerAuthorizationForTest(t, now.Add(time.Minute))
 	require.Empty(t, changes(auth), "a new authorization has no consumers to tell")
 	require.NoError(t, auth.RenewCredentials(ctx, now, 5*time.Minute, false, renewing))
-	require.Equal(t, []any{domain.CredentialChanged{AuthorizationID: auth.ID, Change: domain.CredentialRenewed, OccurredAt: now}}, []any{auth.Events()[0]})
+	recorded := auth.Events()
+	require.Equal(t, []domainevent.Event{domain.CredentialChanged{AuthorizationID: auth.ID, Change: domain.CredentialRenewed}}, eventtest.Named(t, recorded[:1]))
+	require.Equal(t, now, recorded[0].(domain.CredentialChanged).OccurredAt)
 	require.Empty(t, auth.Events(), "draining empties the record")
 	require.NoError(t, auth.RenewCredentials(ctx, now, 5*time.Minute, false, renewing))
 	require.Empty(t, changes(auth), "a credential still valid is not renewed again")
@@ -62,4 +67,21 @@ func TestUnrenewableCredentialRecordsReconnectRequired(t *testing.T) {
 	}}
 	require.Error(t, auth.RenewCredentials(context.Background(), now, 0, false, unavailable))
 	require.Empty(t, changes(auth))
+}
+
+// A Credential Changed an Outbox record of the earlier release stores, where
+// event_id and occurred_at came from an embedded value, decodes with the same
+// EventID and OccurredAt and encodes back under the same names.
+func TestAStoredCredentialChangedKeepsItsEventIDAndTime(t *testing.T) {
+	stored := `{"event_id":"0193b4c2-7d10-7a3e-9f00-1a2b3c4d5e6f","occurred_at":"2026-12-08T01:00:00Z","authorization_id":"auth-1","change":"renewed"}`
+
+	var changed domain.CredentialChanged
+	require.NoError(t, json.Unmarshal([]byte(stored), &changed))
+	require.Equal(t, domain.CredentialChanged{
+		EventID: "0193b4c2-7d10-7a3e-9f00-1a2b3c4d5e6f", OccurredAt: time.Date(2026, 12, 8, 1, 0, 0, 0, time.UTC),
+		AuthorizationID: "auth-1", Change: domain.CredentialRenewed,
+	}, changed)
+	encoded, err := json.Marshal(changed)
+	require.NoError(t, err)
+	require.JSONEq(t, stored, string(encoded))
 }

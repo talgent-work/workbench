@@ -3,7 +3,6 @@ package infrastructure
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -34,10 +33,10 @@ var _ application.CatalogStorePort = (*CatalogStore)(nil)
 
 func NewCatalogStore(db *jimuxorm.DB, directory, name, owner string, logger *slog.Logger) (*CatalogStore, error) {
 	if db == nil || !filepath.IsAbs(directory) || name == "" || owner == "" || logger == nil {
-		return nil, errors.New("marketplace: database, catalog path, name, owner and logger are required")
+		return nil, oops.New("marketplace: database, catalog path, name, owner and logger are required")
 	}
 	if err := os.MkdirAll(directory, 0o700); err != nil {
-		return nil, err
+		return nil, oops.Wrap(err)
 	}
 	return &CatalogStore{db: db, directory: directory, name: name, owner: owner, logger: logger}, nil
 }
@@ -72,7 +71,7 @@ func (s *CatalogStore) PublishedRelease(ctx context.Context, source, slug, versi
 func (s *CatalogStore) RetainRelease(ctx context.Context, release application.PluginRelease) error {
 	encoded, err := json.Marshal(release)
 	if err != nil {
-		return err
+		return oops.Wrap(err)
 	}
 	now := time.Now().UnixMilli()
 	// Publication identity remains source + slug + version. The UUID is only a
@@ -143,7 +142,7 @@ func (s *CatalogStore) CommitCatalog(ctx context.Context, sources []SourceReleas
 			}
 			found, err := session.Cols("id").Where("source = ? AND slug = ? AND release_version = ?", release.Source, release.Slug, release.Version).Get(&stored)
 			if err != nil {
-				return err
+				return oops.Wrap(err)
 			}
 			if !found {
 				return application.ErrReleaseNotFound
@@ -258,7 +257,7 @@ func (s *CatalogStore) Marketplace(ctx context.Context) ([]byte, error) {
 	}
 	found, err := session.Table("marketplace_catalog_head").Cols("generation").Where("id = ?", s.name).Get(&head)
 	if err != nil {
-		return nil, err
+		return nil, oops.Wrap(err)
 	}
 	if !found {
 		return nil, application.ErrCatalogNotReady
@@ -270,7 +269,7 @@ func (s *CatalogStore) Marketplace(ctx context.Context) ([]byte, error) {
 		return nil, err
 	}
 	if err := current.Where("e.selected = 1").Asc("e.slug").Find(&rows); err != nil {
-		return nil, err
+		return nil, oops.Wrap(err)
 	}
 	entries := make([]json.RawMessage, 0, len(rows))
 	for _, row := range rows {
@@ -284,9 +283,10 @@ func (s *CatalogStore) Marketplace(ctx context.Context) ([]byte, error) {
 		}
 		entries = append(entries, json.RawMessage(pluginconfig.PublicNativeEntry(release.NativeEntry, sensitive)))
 	}
-	return json.Marshal(struct {
+	catalog, err := json.Marshal(struct {
 		Name    string            `json:"name"`
 		Owner   map[string]string `json:"owner"`
 		Plugins []json.RawMessage `json:"plugins"`
 	}{s.name, map[string]string{"name": s.owner}, entries})
+	return catalog, oops.Wrap(err)
 }

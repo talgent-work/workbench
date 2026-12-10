@@ -212,8 +212,8 @@ How Agent reaches Computer and Managed Computers.
 | `connections.credential-token` | `${AGENT_CONTROL_TOKEN:}` | Admits callers of Marketplace's private services: Work selection, Provider credentials, synchronization (`marketplace.private.v1.SynchronizationService`) and the operator's Connector withdrawal (`marketplace.private.v1.ConnectorOperationService/WithdrawConnector`), each with `Authorization: Bearer <token>` |
 | `connections.credential-cipher-key` | `${PROVIDER_CREDENTIAL_CIPHER_KEY:}` | Encrypts every Provider credential at rest, at least 32 random bytes; required once a Provider is declared. Base: Secret `provider-credentials` |
 | `connections.github.*` | `${GITHUB_APP_ID:}`, `${GITHUB_APP_SLUG:}`, `${GITHUB_APP_PRIVATE_KEY_PEM:}`, `${GITHUB_WEB_BASE_URL:https://github.com}`, `${GITHUB_API_BASE_URL:https://api.github.com}`, `${GITHUB_API_VERSION:2026-03-10}`, `${GITHUB_WEBHOOK_SECRET:}` | The GitHub App behind the `github` Provider, for repository access (keys `app-id`, `app-slug`, `private-key-pem`, `web-base-url`, `api-base-url`, `api-version`, `webhook-secret`). With `github` declared, it requires the App ID and private key. Base: Secret `github-scm`. |
-| `connections.maintenance.*` | `enabled: true`, `scan-interval: 5m`, `proactive-refresh-window: 30m`, `request-refresh-skew: 5m`, `refresh-lease-duration: 30s`, `batch-size: 100`, `queue-name: scm-maintenance` | Renewing every Provider's credentials before they expire |
-| `marketplace-taskqueue` | queues `marketplace-maintenance` and `scm-maintenance`, concurrency 6 | Synchronization and token maintenance; `queue-names` must include `marketplace-maintenance` |
+| `connections.maintenance.*` | `enabled: true`, `scan-interval: 5m`, `proactive-refresh-window: 30m`, `request-refresh-skew: 5m`, `refresh-lease-duration: 30s`, `batch-size: 100` | Renewing every Provider's credentials before they expire |
+| `marketplace-taskqueue` | queues `marketplace-maintenance` and `scm-maintenance`, concurrency 6 | Synchronization and token maintenance; `queue-names` must include `marketplace-maintenance` and `scm-maintenance` |
 
 ### Trace
 
@@ -320,7 +320,7 @@ Collector starts; it creates its own `otel_metrics_*` tables for service metrics
 | `TALGENT_EXECD_IMAGE` | `apply-opensandbox.sh` | Another execd image than the pinned one |
 | `TALGENT_SANDBOX_RUNTIME_CLASS` | `apply-opensandbox.sh` | The VM-isolating RuntimeClass sandboxes run with; default `kata-qemu-runtime-rs`. The script refuses to deploy when it does not exist |
 | `TALGENT_POD_NETWORK_CHECK` | `apply-opensandbox.sh` | How the encrypted pod network is confirmed: `flannel-wireguard` (default) requires every node to report Flannel's WireGuard backend with a public key; `operator` means the operator vouches for their network's encryption and nothing is checked |
-| `CLICKHOUSE_ADDR`, `CLICKHOUSE_MIGRATION_USER`, `CLICKHOUSE_MIGRATION_PASSWORD`, `CLICKHOUSE_MIGRATION_SQL`, `CLICKHOUSE_CONTAINER` | `bootstrap-clickhouse.sh` | Defaults `127.0.0.1:9000`, `default`, empty, `deploy/middleware/init/clickhouse/002-talgent.sql`, none |
+| `CLICKHOUSE_ADDR`, `CLICKHOUSE_MIGRATION_USER`, `CLICKHOUSE_MIGRATION_PASSWORD`, `CLICKHOUSE_MIGRATION_SQL`, `CLICKHOUSE_CONTAINER` | `bootstrap-clickhouse.sh` | Defaults `127.0.0.1:9000`, `default`, empty, every `migrations/clickhouse-*/schema.sql`, none |
 | `KAFKA_BOOTSTRAP_SERVER`, `KAFKA_PARTITIONS`, `KAFKA_REPLICATION_FACTOR`, `KAFKA_CONTAINER` | `bootstrap-kafka.sh` | Defaults `127.0.0.1:9092`, 10, 1, `kafka` |
 | `JUICEFS_CSI_VERSION`, `JUICEFS_CSI_CONTROLLER_REPLICAS`, `JUICEFS_CSI_DASHBOARD_REPLICAS`, `JUICEFS_CSI_INSTALL_CONFIRM` | `scripts/juicefs/install-csi.sh` | Defaults `v0.31.6`, 1, 0; it installs cluster-wide resources and runs only with `JUICEFS_CSI_INSTALL_CONFIRM=cluster-wide` |
 | `JUICEFS_META_URL`, `REDIS_PASSWORD` | `scripts/juicefs/metadata.sh` | The metadata Redis URL without credentials, and its password |

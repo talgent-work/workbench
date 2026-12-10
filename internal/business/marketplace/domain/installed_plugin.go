@@ -2,8 +2,10 @@ package domain
 
 import (
 	"errors"
-	"github.com/talgent-work/workbench/internal/pkg/pluginconfig"
 	"regexp"
+
+	"github.com/samber/oops"
+	"github.com/talgent-work/workbench/internal/pkg/pluginconfig"
 
 	"github.com/google/uuid"
 )
@@ -37,7 +39,7 @@ type InstalledPlugin struct {
 func Install(ownerID, slug string, manual Configuration, declarations ParameterDeclarations) (*InstalledPlugin, error) {
 	id, err := uuid.NewV7()
 	if err != nil {
-		return nil, err
+		return nil, oops.Wrap(err)
 	}
 	plugin := &InstalledPlugin{ID: id.String(), OwnerID: ownerID, Slug: slug, State: Enabled, ManualConfiguration: manual.Clone()}
 	if err := plugin.Validate(); err != nil {

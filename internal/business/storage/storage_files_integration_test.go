@@ -340,9 +340,9 @@ func TestCommittedFileChangesArePublished(t *testing.T) {
 	require.NoError(t, f.app.DeleteFile(t.Context(), at(caseInputs, "b.md"), token, domain.Actor{UserID: "user-1"}))
 
 	var changes []*storageintegrationv1.FileChangedV1
-	require.Eventually(t, func() bool { return len(f.published.all()) == 3 }, 5*time.Second, 10*time.Millisecond)
+	require.Eventually(t, func() bool { return len(f.published.Messages()) == 3 }, 5*time.Second, 10*time.Millisecond)
 	time.Sleep(50 * time.Millisecond)
-	for _, msg := range f.published.all() {
+	for _, msg := range f.published.Messages() {
 		require.Equal(t, `subject=case%3A1/inputs`, msg.Key())
 		changes = append(changes, msg.Payload().(*storageintegrationv1.FileChangedV1))
 	}
@@ -381,8 +381,8 @@ func TestAnApplicationWritesAsItself(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, f.app.DeleteFile(t.Context(), at(caseInputs, "ticket-42.md"), token, desk))
 
-	require.Eventually(t, func() bool { return len(f.published.all()) == 3 }, 5*time.Second, 10*time.Millisecond)
-	for _, msg := range f.published.all() {
+	require.Eventually(t, func() bool { return len(f.published.Messages()) == 3 }, 5*time.Second, 10*time.Millisecond)
+	for _, msg := range f.published.Messages() {
 		change := msg.Payload().(*storageintegrationv1.FileChangedV1)
 		require.Equal(t, "application-1", change.GetActorApplicationId())
 		require.Empty(t, change.GetActorUserId())

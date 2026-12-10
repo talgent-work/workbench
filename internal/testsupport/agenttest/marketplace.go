@@ -67,13 +67,13 @@ func Marketplace(t testing.TB, dsn string, authorizations ...Authorization) (str
 	providers := providertest.Declarations{providertest.GitHub()}
 	credentials := marketapp.NewProviderCredentials(store, providers, nil, plainText{}, marketapp.CredentialTiming{RequestSkew: 5 * time.Minute})
 	personal := marketapp.NewPersonalConnections(marketapp.ConnectionDependencies{Authorizations: store, Queries: marketstore.NewProviderAuthorizationQueries(jdb),
-		Providers: providers, GitHub: ownRepository{}, Credentials: credentials})
+		Providers: providers, GitHub: ownRepository{}, Credentials: credentials, Owners: marketapp.NewOwners(noApplications{})})
 	for _, id := range ids {
 		require.NoError(t, personal.ObserveAccessScope(ctx, id))
 	}
 	market := marketapp.NewApplication(nil, nil, nil, marketstore.NewProviderAuthorizationQueries(jdb), personal, marketapp.ConnectorDependencies{})
 	marketplace := connect.NewServer(authn.NewPrincipalInterceptor())
-	marketplacepublicv1connect.RegisterMarketplaceServiceHandler(marketplace, markettransport.NewHandler(market, marketapp.NewOwners(noApplications{})))
+	marketplacepublicv1connect.RegisterMarketplaceServiceHandler(marketplace, markettransport.NewHandler(market))
 	mux := http.NewServeMux()
 	connecthttp.Mount(mux, marketplace)
 	server := httptest.NewServer(mux)

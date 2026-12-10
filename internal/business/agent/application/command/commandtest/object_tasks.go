@@ -4,7 +4,7 @@ import (
 	"context"
 	"sync"
 
-	"github.com/go-jimu/components/taskqueue"
+	componenttask "github.com/go-jimu/components/task"
 )
 
 // ObjectTasks stands in for the coalescing of Agent's recovery tasks: it
@@ -15,17 +15,17 @@ type ObjectTasks struct {
 	// Objects are the objects woken, in order.
 	Objects []string
 	// Tasks are the tasks woken, in order.
-	Tasks []taskqueue.Task
+	Tasks []componenttask.Task
 	// Options are each wake's enqueue options, in order.
-	Options []taskqueue.EnqueueOptions
+	Options []componenttask.EnqueueOptions
 }
 
-func (o *ObjectTasks) Wake(_ context.Context, object string, task taskqueue.Task, opts ...taskqueue.EnqueueOption) error {
+func (o *ObjectTasks) Wake(_ context.Context, object string, task componenttask.Task, opts ...componenttask.EnqueueOption) error {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	o.Objects = append(o.Objects, object)
 	o.Tasks = append(o.Tasks, task)
-	o.Options = append(o.Options, taskqueue.NewEnqueueOptions(opts...))
+	o.Options = append(o.Options, componenttask.NewEnqueueOptions(opts...))
 	return nil
 }
 

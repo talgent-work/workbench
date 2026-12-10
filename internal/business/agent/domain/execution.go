@@ -402,5 +402,5 @@ func (e *AgentExecution) record(event Event) {
 	if e.Events == nil {
 		e.Events = NewEventCollection()
 	}
-	e.Events.Add(event)
+	e.Events.Add(name(event))
 }

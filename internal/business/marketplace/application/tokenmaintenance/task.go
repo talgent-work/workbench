@@ -4,46 +4,19 @@ import (
 	"hash/fnv"
 	"time"
 
-	componenttaskqueue "github.com/go-jimu/components/taskqueue"
+	componenttask "github.com/go-jimu/components/task"
 )
 
-const (
-	TaskTypeRefreshScan          componenttaskqueue.TaskType = "scm.github_authorization_refresh_scan.v1"
-	TaskTypeRefreshAuthorization componenttaskqueue.TaskType = "scm.github_authorization_refresh.v1"
-)
-
-type RefreshScanPayload struct{}
-
-func RegisterTaskSchemas(registry *componenttaskqueue.SchemaRegistry, cfg Config) error {
-	normalized, err := cfg.Normalize()
-	if err != nil {
-		return err
-	}
-	for _, registration := range []struct {
-		def     componenttaskqueue.Definition
-		factory func() any
-	}{
-		{def: taskDefinition(TaskTypeRefreshScan, normalized.QueueName), factory: func() any { return &RefreshScanPayload{} }},
-		{def: taskDefinition(TaskTypeRefreshAuthorization, normalized.QueueName), factory: func() any { return &RefreshAuthorizationPayload{} }},
-	} {
-		if err := registry.Register(registration.def, registration.factory); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func taskDefinition(taskType componenttaskqueue.TaskType, queue string) componenttaskqueue.Definition {
-	return componenttaskqueue.Definition{Type: taskType, Queue: queue}
-}
-
-func AuthorizationTaskEnqueueOptions(authorizationID string, cfg Config) []componenttaskqueue.EnqueueOption {
+// AuthorizationTaskEnqueueOptions is the policy of one authorization's
+// renewal: delayed by a jitter stable per authorization, unique for a scan
+// interval past it, so the scans that find it meanwhile schedule nothing more.
+func AuthorizationTaskEnqueueOptions(authorizationID string, cfg Config) []componenttask.EnqueueOption {
 	jitter := StableJitter(authorizationID, cfg.ScanInterval.Duration())
-	return []componenttaskqueue.EnqueueOption{
-		componenttaskqueue.WithDelay(jitter),
-		componenttaskqueue.WithMaxRetry(5),
-		componenttaskqueue.WithTimeout(5 * time.Minute),
-		componenttaskqueue.WithUnique(cfg.ScanInterval.Duration() + jitter),
+	return []componenttask.EnqueueOption{
+		componenttask.WithDelay(jitter),
+		componenttask.WithMaxRetry(5),
+		componenttask.WithTimeout(5 * time.Minute),
+		componenttask.WithUnique(cfg.ScanInterval.Duration() + jitter),
 	}
 }
 

@@ -43,7 +43,7 @@ var payloadJSON = protojson.UnmarshalOptions{DiscardUnknown: true}
 func (r *Reader) ListRootTurnResults(ctx context.Context, workID string) ([]query.RootTurnResult, error) {
 	conn, err := r.conn.Conn(ctx)
 	if err != nil {
-		return nil, oops.With("operation", "turn_results.connect").Wrap(err)
+		return nil, err
 	}
 	queryCtx := clickhousego.Context(ctx, clickhousego.WithParameters(clickhousego.Parameters{"work_id": workID}))
 	rows, err := conn.Query(queryCtx, rootResultsQuery)

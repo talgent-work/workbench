@@ -54,7 +54,7 @@ func encodeLaunch(launch domain.LaunchSpecification) ([]byte, error) {
 func decodeStartRequest(data []byte) (domain.LaunchSpecification, error) {
 	var request domain.LaunchSpecification
 	if err := json.Unmarshal(data, &request); err != nil {
-		return domain.LaunchSpecification{}, err
+		return domain.LaunchSpecification{}, oops.Wrap(err)
 	}
 	for i := range request.Capabilities.Plugins {
 		plugin := &request.Capabilities.Plugins[i]

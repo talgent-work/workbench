@@ -9,6 +9,7 @@ import (
 	"connectrpc.com/connect/v2"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/go-jimu/components/logging"
 	agentpublicv1 "github.com/talgent-work/contracts/gen/go/agent/public/v1"
 	agentpublicv2 "github.com/talgent-work/contracts/gen/go/agent/public/v2"
 	"github.com/talgent-work/contracts/gen/go/agent/public/v2/agentpublicv2connect"
@@ -212,7 +213,7 @@ func mapStandaloneWorkError(ctx context.Context, err error) error {
 	}
 	mapped := mapAgentError(err)
 	if code := connect.CodeOf(mapped); code == connect.CodeInternal || code == connect.CodeUnknown {
-		slog.ErrorContext(ctx, "standalone work request failed", slog.Any("error", err))
+		slog.ErrorContext(ctx, "standalone work request failed", logging.Error(err))
 		return connect.NewError(code, errUnavailable.Error()).WithCause(errUnavailable)
 	}
 	return mapped

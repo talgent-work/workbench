@@ -21,7 +21,6 @@ import (
 	"github.com/talgent-work/workbench/internal/business/dispatcher/application/command"
 	"github.com/talgent-work/workbench/internal/business/dispatcher/infrastructure/messagedelivery"
 	"github.com/talgent-work/workbench/internal/business/dispatcher/infrastructure/nativeprocess"
-	"github.com/talgent-work/workbench/internal/business/dispatcher/infrastructure/peer"
 	dispatcherredis "github.com/talgent-work/workbench/internal/business/dispatcher/infrastructure/redis"
 	transport "github.com/talgent-work/workbench/internal/business/dispatcher/transport/connectrpc"
 	"github.com/talgent-work/workbench/internal/business/dispatcher/transport/routing"
@@ -124,7 +123,7 @@ func (r *nativeReplicas) servedReplica(instance string, feedback command.Executi
 func routedMux(manager *dispatcher.NativeExecutions, ownership *dispatcherredis.Ownership, buffer *dispatcherredis.InputBuffer) *http.ServeMux {
 	app := application.NewApplication(manager, command.NewConnectExecutionHandler(manager), command.NewEnqueueInputHandler(buffer), command.NewDropInputHandler(buffer), command.NewStopExecutionHandler(manager), manager, manager, manager, manager, buffer)
 	local := transport.NewExecutionHandler(app, "control-test")
-	routed := routing.NewNativeExecutionHandler(local, ownership, ownership.Self(), "control-test", peer.NewNativeClients(http.DefaultClient))
+	routed := routing.NewNativeExecutionHandler(local, ownership, ownership.Self(), "control-test", routing.NewPeerClients(http.DefaultClient))
 	path, handler := "/"+dispatcherprivatev1connect.ExecutionServiceName+"/", connecttest.Handler(func(s *connect.Server) { dispatcherprivatev1connect.RegisterExecutionServiceHandler(s, routed) })
 	mux := http.NewServeMux()
 	mux.Handle(path, handler)

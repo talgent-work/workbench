@@ -7,6 +7,10 @@ import (
 	"github.com/talgent-work/workbench/internal/pkg/pluginconfig"
 )
 
+// ErrPluginNotPublished is a Plugin the catalog does not publish, such as one
+// withdrawn at its source.
+var ErrPluginNotPublished = fmt.Errorf("%w: plugin is not published in the catalog", ErrInvalidCapabilities)
+
 // PersonalPlugin contains facts already authorized for the starting user.
 // A disabled installation may still supply parameters for a required plugin.
 type PersonalPlugin struct {
@@ -75,6 +79,22 @@ func (input StartupCapabilityInput) SelectedSlugs() ([]string, error) {
 	}
 	slices.Sort(result)
 	return result, nil
+}
+
+// WithoutWithdrawnDefault leaves out a Plugin the catalog no longer publishes
+// when only the owner's installation selects it: an installation outlives its
+// Plugin's withdrawal, so a start goes on without it. A requirement or a
+// per-Work choice of a withdrawn Plugin is not left out and fails the start.
+func (input StartupCapabilityInput) WithoutWithdrawnDefault(slug string) (StartupCapabilityInput, bool) {
+	if slices.Contains(input.RequiredPlugins, slug) || slices.ContainsFunc(input.Plugins, func(choice PluginChoice) bool { return choice.Slug == slug }) {
+		return input, false
+	}
+	index := slices.IndexFunc(input.PersonalPlugins, func(personal PersonalPlugin) bool { return personal.Slug == slug })
+	if index < 0 {
+		return input, false
+	}
+	input.PersonalPlugins = slices.Delete(slices.Clone(input.PersonalPlugins), index, index+1)
+	return input, true
 }
 
 // NewCapabilitySnapshot is the Work capability factory. All selected plugins

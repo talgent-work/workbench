@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
+	computerintegrationv1 "github.com/talgent-work/contracts/gen/go/computer/integration/v1"
 	computerprivatev1 "github.com/talgent-work/contracts/gen/go/computer/private/v1"
 	computerpublicv1 "github.com/talgent-work/contracts/gen/go/computer/public/v1"
 )
@@ -92,6 +93,11 @@ func TestAnOwnerSetsRoomRulesThatAdmissionRespects(t *testing.T) {
 	seatedDesk := getDesk(t, c, waiting)
 	require.Equal(t, computerprivatev1.DeskState_DESK_STATE_OCCUPIED, seatedDesk.GetState(), "the room the Desk freed seats the head of the line")
 	require.True(t, seatedDesk.GetSeatedAt().AsTime().After(beforeSeating), "a seated Desk says when it was seated")
+	assigned := publishedOf[*computerintegrationv1.DeskAssignedV1](c.published.Await(t, 2))
+	require.Len(t, assigned, 1, "the seating is published as Desk Assigned")
+	require.Equal(t, waiting, assigned[0].GetDeskId())
+	require.Equal(t, computerID, assigned[0].GetComputerId())
+	require.WithinDuration(t, seatedDesk.GetSeatedAt().AsTime(), assigned[0].GetOccurredAt().AsTime(), time.Millisecond, "with the time it was seated, which the Desk stores to the millisecond")
 	require.Equal(t, computerprivatev1.DeskState_DESK_STATE_VACATED, deskState(t, c, running))
 	_, err = c.admission.GetDesk(ctx, &computerprivatev1.GetDeskRequest{DeskId: uuid.NewString()})
 	require.Equal(t, connect.CodeNotFound, connect.CodeOf(err))

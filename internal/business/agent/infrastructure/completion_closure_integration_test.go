@@ -25,7 +25,7 @@ func completionHandler(db *jimuxorm.DB) *command.CloseWorkHandler {
 }
 
 func completionHandlerOver(db *jimuxorm.DB, works domain.AgentWorkRepository) *command.CloseWorkHandler {
-	return command.NewCloseWorkHandler(works, access.NewWorkAuthorizer(infrastructure.NewWorkQueryRepository(db).WorkOwners), executionsOf(db), &commandtest.InputBuffer{})
+	return command.NewCloseWorkHandler(works, access.NewWorkAuthorizer(infrastructure.NewWorkQueryRepository(db).WorkOwners), executionsOf(db), &commandtest.InputBuffer{}, commandtest.NewTransactions())
 }
 
 // Closing a running Work for a completed Subject waits for its first input and
@@ -40,7 +40,7 @@ func TestSubjectCompletionClosureStopsTheWorkFirstAndSurvivesReconnect(t *testin
 	handler := completionHandler(f.jdb)
 	request := command.WorkControl{SubjectID: "owner", WorkID: ref, RequestID: uuid.NewString()}
 	require.ErrorIs(t, handler.Handle(ctx, request), domain.ErrWorkTransition, "an initial task input not handed off prevents closure")
-	require.NoError(t, command.NewInputAcceptance(f.sessions, &commandtest.InputBuffer{}).HandOffInitialTaskInput(ctx, ref))
+	require.NoError(t, command.NewInputAcceptance(f.sessions, &commandtest.InputBuffer{}, commandtest.NewTransactions()).HandOffInitialTaskInput(ctx, ref))
 	require.NoError(t, feedback.Handle(ctx, command.ExecutionFeedback{ProcessID: "process", WorkID: ref, Kind: command.TurnStarted, ObservationSequence: 10}))
 	require.ErrorIs(t, handler.Handle(ctx, request), domain.ErrTurnActive, "a running Turn prevents the stop closure needs")
 	require.NoError(t, feedback.Handle(ctx, command.ExecutionFeedback{ProcessID: "process", WorkID: ref, Kind: command.TurnFinished, ObservationSequence: 20, TurnCompleted: true}))
@@ -86,14 +86,14 @@ func TestCompletionAndRestartShareOneOrder(t *testing.T) {
 			observed, err := f.sessions.Get(ctx, id)
 			require.NoError(t, err)
 			require.Equal(t, domain.WorkFailed, observed.State)
-			restart := command.NewRestartWorkHandler(time.Now, f.sessions, f.agents, access.NewWorkAuthorizer(infrastructure.NewWorkQueryRepository(f.jdb).WorkOwners), computertest.Checked(startupAuthority{}), querytest.ProvidedModels(), commandtest.UnchangedPlugins{})
+			restart := command.NewRestartWorkHandler(time.Now, f.sessions, f.agents, access.NewWorkAuthorizer(infrastructure.NewWorkQueryRepository(f.jdb).WorkOwners), computertest.Checked(startupAuthority{}), querytest.ProvidedModels(), commandtest.UnchangedPlugins{}, commandtest.NewTransactions())
 			retry := command.StartWork{SubjectID: "owner", WorkID: id, RequestID: uuid.NewString()}
 			request := command.WorkControl{SubjectID: "owner", WorkID: id, RequestID: uuid.NewString()}
 			if startupFirst {
-				handler := completionHandlerOver(f.jdb, workReadBarrier{AgentWorkRepository: f.sessions, done: new(bool), after: func() {
+				handler := completionHandlerOver(f.jdb, closeReadBarrier(f.sessions, func() {
 					_, err := restart.Handle(ctx, retry)
 					require.NoError(t, err)
-				}})
+				}))
 				require.ErrorIs(t, handler.Handle(ctx, request), domain.ErrConcurrentModification)
 				actual, err := f.sessions.Get(ctx, id)
 				require.NoError(t, err)

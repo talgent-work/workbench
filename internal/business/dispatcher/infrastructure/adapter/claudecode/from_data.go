@@ -2,9 +2,10 @@ package claudecode
 
 import (
 	"encoding/json"
-	"fmt"
 	"regexp"
 	"strings"
+
+	"github.com/samber/oops"
 
 	"github.com/talgent-work/workbench/internal/business/dispatcher/infrastructure/adapter"
 
@@ -24,7 +25,7 @@ func fromAssistant(sessionID string, env *envelope, raw []byte) ([]*dispatcherpu
 		AgentID         string `json:"agent_id"`
 	}
 	if err := json.Unmarshal(raw, &body); err != nil {
-		return nil, nil, err
+		return nil, nil, oops.Wrap(err)
 	}
 	if body.IsAPIError {
 		// A provider refusal is not the Agent's prose and never history. The
@@ -123,7 +124,7 @@ func fromUser(sessionID string, env *envelope, raw []byte) ([]*dispatcherpublicv
 		IsMeta      bool   `json:"isMeta"`
 	}
 	if err := json.Unmarshal(raw, &body); err != nil {
-		return nil, err
+		return nil, oops.Wrap(err)
 	}
 
 	payload := &dispatcherpublicv1.MessagePayload{}
@@ -139,7 +140,7 @@ func fromUser(sessionID string, env *envelope, raw []byte) ([]*dispatcherpublicv
 	if len(rc) > 0 && rc[0] == '"' {
 		var s string
 		if err := json.Unmarshal(rc, &s); err != nil {
-			return nil, err
+			return nil, oops.Wrap(err)
 		}
 		if !isSkillBody(s, body.IsSynthetic || body.IsMeta) {
 			payload.Content = append(payload.Content, &dispatcherpublicv1.ContentBlock{
@@ -150,7 +151,7 @@ func fromUser(sessionID string, env *envelope, raw []byte) ([]*dispatcherpublicv
 	} else if len(rc) > 0 && rc[0] == '[' {
 		var blocks []userBody
 		if err := json.Unmarshal(rc, &blocks); err != nil {
-			return nil, err
+			return nil, oops.Wrap(err)
 		}
 		preview := toolPreview(raw, blocks)
 		for _, b := range blocks {
@@ -243,12 +244,12 @@ func toolResultDetail(raw json.RawMessage) (string, dispatcherpublicv1.MessageDe
 	if content[0] == '"' {
 		var text string
 		if err := json.Unmarshal(content, &text); err != nil {
-			return "", 0, err
+			return "", 0, oops.Wrap(err)
 		}
 		return text, dispatcherpublicv1.MessageDetailFormat_MESSAGE_DETAIL_FORMAT_TEXT, nil
 	}
 	if !json.Valid(content) {
-		return "", 0, fmt.Errorf("invalid tool result JSON")
+		return "", 0, oops.New("invalid tool result JSON")
 	}
 	return string(raw), dispatcherpublicv1.MessageDetailFormat_MESSAGE_DETAIL_FORMAT_JSON, nil
 }
@@ -265,7 +266,7 @@ func skipWhitespace(b []byte) []byte {
 func fromResult(sessionID string, raw []byte) ([]*dispatcherpublicv1.UnifiedMessage, error) {
 	var r message.ResultContent
 	if err := json.Unmarshal(raw, &r); err != nil {
-		return nil, err
+		return nil, oops.Wrap(err)
 	}
 	var messages []*dispatcherpublicv1.UnifiedMessage
 	for _, text := range r.Errors {
@@ -312,7 +313,7 @@ func fromAuthStatus(sessionID string, raw []byte) (*dispatcherpublicv1.UnifiedMe
 		Error string `json:"error"`
 	}
 	if err := json.Unmarshal(raw, &status); err != nil {
-		return nil, err
+		return nil, oops.Wrap(err)
 	}
 	if status.Error == "" {
 		return nil, nil

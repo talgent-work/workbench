@@ -3,6 +3,8 @@ package claudecode
 import (
 	"encoding/json"
 
+	"github.com/samber/oops"
+
 	dispatcherpublicv1 "github.com/talgent-work/contracts/gen/go/dispatcher/public/v1"
 	"github.com/talgent-work/workbench/internal/business/dispatcher/infrastructure/adapter/claudecode/message"
 )
@@ -14,7 +16,7 @@ func fromControlRequest(sessionID string, raw []byte) (*dispatcherpublicv1.Unifi
 		Request   json.RawMessage `json:"request"`
 	}
 	if err := json.Unmarshal(raw, &env); err != nil {
-		return nil, err
+		return nil, oops.Wrap(err)
 	}
 	var subEnv struct {
 		Subtype string `json:"subtype"`
@@ -72,7 +74,7 @@ func ControlOutcomeToMessage(sessionID string, raw []byte, toolName, toolCallID 
 		} `json:"response"`
 	}
 	if err := json.Unmarshal(raw, &env); err != nil {
-		return nil, err
+		return nil, oops.Wrap(err)
 	}
 	cancelled, failed := env.Type == "control_cancel_request", env.Response.Subtype == "error"
 	id, behavior := env.Response.RequestID, env.Response.Response.Behavior

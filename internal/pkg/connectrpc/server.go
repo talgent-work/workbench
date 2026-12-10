@@ -18,6 +18,7 @@ import (
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
 	"connectrpc.com/grpchealth/v2"
+	"github.com/samber/oops"
 	"go.uber.org/fx"
 )
 
@@ -201,7 +202,7 @@ func (s *HTTPServer) Withdraw(ctx context.Context) error {
 // Close drains the listener: running requests finish within ctx, and it
 // stops accepting.
 func (s *HTTPServer) Close(ctx context.Context) error {
-	return s.listener.server.Shutdown(ctx)
+	return oops.Wrap(s.listener.server.Shutdown(ctx))
 }
 
 // Start listens and reports readiness.

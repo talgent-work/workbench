@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strconv"
 
+	"github.com/samber/oops"
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
 )
 
@@ -48,7 +49,7 @@ func (c NativeLaunchConfig) preparationCommand(layout launchLayout, harness doma
 	}
 	catalog, err := json.Marshal(map[string]any{"name": request.Capabilities.PluginCatalog(), "owner": map[string]string{"name": "Talgent"}, "plugins": entries})
 	if err != nil {
-		return "", err
+		return "", oops.Wrap(err)
 	}
 	// Preparation degrades at the Work's supplied bound. The bound is an
 	// absolute moment evaluated when the process runs, so waiting for the
@@ -105,13 +106,14 @@ func versionedEntry(release domain.PluginRelease) (json.RawMessage, error) {
 	}
 	var entry map[string]json.RawMessage
 	if err := json.Unmarshal(release.NativeEntry, &entry); err != nil {
-		return nil, err
+		return nil, oops.Wrap(err)
 	}
 	if _, named := entry["version"]; named {
 		return release.NativeEntry, nil
 	}
 	entry["version"], _ = json.Marshal(release.Version)
-	return json.Marshal(entry)
+	versioned, err := json.Marshal(entry)
+	return versioned, oops.Wrap(err)
 }
 
 // escaped is text from a catalog as a reason shows it: its control

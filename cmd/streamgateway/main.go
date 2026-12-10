@@ -5,7 +5,7 @@ import (
 	"os"
 
 	"github.com/go-jimu/components/config/loader"
-	"github.com/go-jimu/components/sloghelper"
+	"github.com/go-jimu/components/logging"
 	"go.uber.org/fx"
 
 	"github.com/talgent-work/workbench/internal/business/streamgateway"
@@ -22,7 +22,7 @@ import (
 type Option struct {
 	fx.Out
 
-	Logger     sloghelper.Options        `json:"logger" toml:"logger" yaml:"logger"`
+	Logger     logging.Options           `json:"logger" toml:"logger" yaml:"logger"`
 	HTTP       connectrpc.Option         `json:"http" toml:"http" yaml:"http"`
 	ClickHouse pkgclickhouse.Config      `json:"clickhouse" toml:"clickhouse" yaml:"clickhouse"`
 	NATS       pkgnats.Config            `json:"nats" toml:"nats" yaml:"nats"`
@@ -33,18 +33,22 @@ type Option struct {
 func main() {
 	var opt Option
 	if err := loader.Load(&opt, loader.WithConfigurationDirectory("./configs/streamgateway", "defaults"), loader.WithConfigFilePrefix("streamgateway")); err != nil {
-		slog.Error("failed to load configuration", slog.String("error", err.Error()))
+		slog.Error("failed to load configuration", logging.Error(err))
+		os.Exit(1)
+	}
+	if err := validateOption(opt); err != nil {
+		slog.Error("invalid configuration", logging.Error(err))
 		os.Exit(1)
 	}
 
 	app := fx.New(
 		lifecyclelog.Option,
 		fx.Supply(opt),
-		internalpkg.LoggerModule,
+		internalpkg.Module,
 		telemetry.Module("streamgateway"),
 		connectrpc.Module,
-		internalpkg.LazyClickHouseModule,
-		internalpkg.NATSLazyModule,
+		pkgclickhouse.LazyModule,
+		pkgnats.Module,
 		streamgateway.Module,
 		internalpkg.Lifecycle,
 	)

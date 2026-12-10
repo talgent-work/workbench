@@ -7,7 +7,7 @@ import (
 	"os"
 
 	"github.com/go-jimu/components/config/loader"
-	"github.com/go-jimu/components/sloghelper"
+	"github.com/go-jimu/components/logging"
 	"go.uber.org/fx"
 
 	"github.com/talgent-work/workbench/internal/business/computergateway"
@@ -21,7 +21,7 @@ import (
 type Option struct {
 	fx.Out
 
-	Logger  sloghelper.Options     `json:"logger" toml:"logger" yaml:"logger"`
+	Logger  logging.Options        `json:"logger" toml:"logger" yaml:"logger"`
 	HTTP    connectrpc.Option      `json:"http" toml:"http" yaml:"http"`
 	Redis   pkgredis.Config        `json:"redis" toml:"redis" yaml:"redis"`
 	Gateway computergateway.Config `json:"gateway" toml:"gateway" yaml:"gateway"`
@@ -30,15 +30,19 @@ type Option struct {
 func main() {
 	var opt Option
 	if err := loader.Load(&opt, loader.WithConfigurationDirectory("./configs/computer-gateway", "defaults"), loader.WithConfigFilePrefix("computer-gateway")); err != nil {
-		slog.Error("failed to load configuration", slog.String("error", err.Error()))
+		slog.Error("failed to load configuration", logging.Error(err))
+		os.Exit(1)
+	}
+	if err := validateOption(opt); err != nil {
+		slog.Error("invalid configuration", logging.Error(err))
 		os.Exit(1)
 	}
 	fx.New(
 		lifecyclelog.Option,
 		fx.Supply(opt),
-		internalpkg.LoggerModule,
+		internalpkg.Module,
 		connectrpc.Module,
-		internalpkg.RedisModule,
+		pkgredis.Module,
 		computergateway.Module,
 		internalpkg.Lifecycle,
 	).Run()

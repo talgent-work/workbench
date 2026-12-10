@@ -121,7 +121,7 @@ func TestExitIsRecordedOverAConcurrentChangeOfItsExecution(t *testing.T) {
 	racing := &racingExecutions{Executions: w.executions, race: func() {
 		require.NoError(t, w.coordination.RequestProcessExit(ctx, w.work().ID))
 	}}
-	feedback := command.NewApplyExecutionFeedbackHandler(w.now, w.works, racing, w.coordination, w.harness, w.settlements)
+	feedback := command.NewApplyExecutionFeedbackHandler(w.now, w.works, racing, w.coordination, w.harness, commandtest.NewTransactions())
 	require.NoError(t, feedback.Handle(ctx, command.ExecutionFeedback{Kind: command.ExecutionExited, WorkID: w.work().ID, ProcessID: "process", ExitCode: 143}))
 	require.True(t, w.execution(t).Process.Exited, "the exit is recorded after the concurrent change")
 	require.Equal(t, "stop", w.execution(t).ExitRequest.StopRequestID, "the concurrent change is kept")

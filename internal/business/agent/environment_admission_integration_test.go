@@ -163,7 +163,7 @@ func TestAnExitRequestDuringPreparationLaunchesNothingAndWithdrawsCredentials(t 
 				t.Errorf("request the exit: %v", err)
 				return
 			}
-			if err = executions.Save(ctx, execution); !errors.Is(err, domain.ErrConcurrentModification) {
+			if err = cloud.runs.save(ctx, execution); !errors.Is(err, domain.ErrConcurrentModification) {
 				if err != nil {
 					t.Errorf("save the exit request: %v", err)
 				}

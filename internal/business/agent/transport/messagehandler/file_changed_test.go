@@ -5,11 +5,10 @@ import (
 	"testing"
 	"time"
 
-	integrationmessage "github.com/go-jimu/components/ddd/message"
+	"github.com/go-jimu/components/message"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	marketplaceintegrationv1 "github.com/talgent-work/contracts/gen/go/marketplace/integration/v1"
 	storageintegrationv1 "github.com/talgent-work/contracts/gen/go/storage/integration/v1"
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
 	"github.com/talgent-work/workbench/internal/business/agent/transport/messagehandler"
@@ -33,7 +32,6 @@ func TestFileChangesReachTheirDirectorysReaders(t *testing.T) {
 	changed := &changedInputs{}
 	at := time.Date(2026, 11, 20, 8, 30, 0, 0, time.UTC)
 	handler := messagehandler.NewFileChangedHandler(changed)
-	require.Equal(t, []integrationmessage.Kind{"storage.integration.v1.FileChangedV1"}, handler.Listening())
 	for _, fact := range []*storageintegrationv1.FileChangedV1{
 		{EventId: "e1", OccurredAt: timestamppb.New(at), Directory: directoryOf("file_home", "case:1", "inputs"), Name: "a.pdf", Operation: storageintegrationv1.FileOperation_FILE_OPERATION_CREATED},
 		{EventId: "e2", OccurredAt: timestamppb.New(at), Directory: directoryOf("file_home", "case:1", "inputs"), Name: "b.pdf", PreviousName: "a.pdf", Operation: storageintegrationv1.FileOperation_FILE_OPERATION_RENAMED},
@@ -41,9 +39,9 @@ func TestFileChangesReachTheirDirectorysReaders(t *testing.T) {
 		{EventId: "e4", OccurredAt: timestamppb.New(at), Directory: directoryOf("work", "work-2", "inputs"), Name: "b.pdf", Operation: storageintegrationv1.FileOperation_FILE_OPERATION_DELETED},
 		{Name: "report.md", Operation: storageintegrationv1.FileOperation_FILE_OPERATION_CREATED},
 	} {
-		msg, err := integrationmessage.New(integrationmessage.KindOf(fact), fact)
+		msg, err := message.New(message.KindOf(fact), fact)
 		require.NoError(t, err)
-		require.NoError(t, handler.Handle(context.Background(), msg))
+		require.NoError(t, handler.Handle(context.Background(), msg, fact))
 	}
 	caseInputs := domain.Directory{Owner: []domain.OwnerFact{{Condition: domain.ConditionFileHome, Value: "case:1"}}, Name: "inputs"}
 	workInputs := domain.Directory{Owner: []domain.OwnerFact{{Condition: domain.ConditionWork, Value: "work-2"}}, Name: "inputs"}
@@ -60,14 +58,9 @@ func TestFileChangesReachTheirDirectorysReaders(t *testing.T) {
 		{EventId: "e5", OccurredAt: timestamppb.New(at), Directory: directoryOf("work", "work-2", "inputs"), Name: "b.pdf"},
 		{EventId: "e6", Directory: directoryOf("work", "work-2", "inputs"), Name: "b.pdf", Operation: storageintegrationv1.FileOperation_FILE_OPERATION_CREATED},
 	} {
-		msg, err := integrationmessage.New(integrationmessage.KindOf(malformed), malformed)
+		msg, err := message.New(message.KindOf(malformed), malformed)
 		require.NoError(t, err)
-		require.ErrorIs(t, handler.Handle(context.Background(), msg), integrationmessage.ErrPermanent)
+		require.ErrorIs(t, handler.Handle(context.Background(), msg, malformed), message.ErrPermanent)
 	}
 	require.Len(t, *changed, 4)
-
-	other := &marketplaceintegrationv1.CredentialChangedV1{AuthorizationId: "authorization-1"}
-	msg, err := integrationmessage.New(integrationmessage.KindOf(other), other)
-	require.NoError(t, err)
-	require.Error(t, handler.Handle(context.Background(), msg))
 }

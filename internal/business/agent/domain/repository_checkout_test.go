@@ -7,6 +7,7 @@ import (
 
 	"github.com/talgent-work/workbench/internal/business/agent/application/command/commandtest"
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
+	"github.com/talgent-work/workbench/internal/testsupport/eventtest"
 )
 
 // repositoryWork is a new Work that selected the repositories github:1 and
@@ -34,7 +35,7 @@ func boundRepositoryExecution(t *testing.T, work *domain.AgentWork) *domain.Agen
 
 func checkoutsEnded(execution *domain.AgentExecution) []domain.ExecutionCheckoutsEnded {
 	var ended []domain.ExecutionCheckoutsEnded
-	for _, event := range execution.Events.Drain() {
+	for _, event := range eventtest.Stripped(execution.Events.Drain()) {
 		if typed, ok := event.(domain.ExecutionCheckoutsEnded); ok {
 			ended = append(ended, typed)
 		}

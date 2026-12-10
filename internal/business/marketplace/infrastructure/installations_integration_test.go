@@ -4,28 +4,36 @@ package infrastructure_test
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
+	"github.com/go-jimu/components/event/outbox"
+	"github.com/go-jimu/components/message"
 	jimuxorm "github.com/go-jimu/contrib/transaction/xorm"
 	"github.com/stretchr/testify/require"
 	"github.com/talgent-work/contracts/gen/go/marketplace/private/v1/marketplaceprivatev1connect"
 	marketplacepublicv1 "github.com/talgent-work/contracts/gen/go/marketplace/public/v1"
 	"github.com/talgent-work/contracts/gen/go/marketplace/public/v1/marketplacepublicv1connect"
+	"github.com/talgent-work/workbench/internal/business/marketplace"
 	"github.com/talgent-work/workbench/internal/business/marketplace/application"
+	"github.com/talgent-work/workbench/internal/business/marketplace/application/eventhandler"
 	"github.com/talgent-work/workbench/internal/business/marketplace/domain"
 	"github.com/talgent-work/workbench/internal/business/marketplace/infrastructure"
 	"github.com/talgent-work/workbench/internal/business/marketplace/infrastructure/persistence"
+	"github.com/talgent-work/workbench/internal/business/marketplace/infrastructure/publication"
 	transport "github.com/talgent-work/workbench/internal/business/marketplace/transport/connectrpc"
 	"github.com/talgent-work/workbench/internal/pkg/authn"
 	"github.com/talgent-work/workbench/internal/testsupport/connecttest"
 	"github.com/talgent-work/workbench/internal/testsupport/mysqltest"
 	"github.com/talgent-work/workbench/internal/testsupport/providertest"
+	"github.com/talgent-work/workbench/internal/testsupport/relaytest"
 	"google.golang.org/protobuf/types/known/structpb"
 	"xorm.io/xorm"
 )
@@ -69,9 +77,11 @@ func setupWithCatalog(t *testing.T, catalog application.PluginCatalogQueryReposi
 	jdb, err := jimuxorm.New(db)
 	require.NoError(t, err)
 	repository := infrastructure.NewInstalledPluginRepository(jdb)
-	app := application.NewApplication(repository, repository, catalog, persistence.NewProviderAuthorizationQueries(jdb), declaredConnections(jdb), connectorDependencies(jdb))
+	connectors, serve := connectorDependencies(t, jdb)
+	app := application.NewApplication(repository, repository, catalog, persistence.NewProviderAuthorizationQueries(jdb), declaredConnections(jdb, nil), connectors)
+	serve(app)
 	path, handler := "/"+marketplacepublicv1connect.MarketplaceServiceName+"/", connecttest.Handler(func(s *connect.Server) {
-		marketplacepublicv1connect.RegisterMarketplaceServiceHandler(s, transport.NewHandler(app, application.NewOwners(nil)))
+		marketplacepublicv1connect.RegisterMarketplaceServiceHandler(s, transport.NewHandler(app))
 	}, authn.NewPrincipalInterceptor())
 	mux := http.NewServeMux()
 	mux.Handle(path, handler)
@@ -166,7 +176,7 @@ func TestPersonalInstallationConcurrencyAndPagination(t *testing.T) {
 	results := make(chan error, 8)
 	for range 8 {
 		wg.Go(func() {
-			_, err := app.Install(ctx, application.InstallPlugin{OwnerID: "owner", Slug: "reviewer"})
+			_, err := app.Install(ctx, person("owner"), application.InstallPlugin{Slug: "reviewer"})
 			results <- err
 		})
 	}
@@ -189,28 +199,49 @@ func TestPersonalInstallationConcurrencyAndPagination(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, repository.Save(ctx, plugin))
 	}
-	first, err := app.ListInstallations(ctx, "owner", "", 2)
+	first, err := app.ListInstallations(ctx, person("owner"), "", 2)
 	require.NoError(t, err)
 	require.Equal(t, "alpha", first.Plugins[0].Slug)
 	require.Equal(t, "omega", first.Plugins[1].Slug)
-	last, err := app.ListInstallations(ctx, "owner", first.NextCursor, 2)
+	last, err := app.ListInstallations(ctx, person("owner"), first.NextCursor, 2)
 	require.NoError(t, err)
 	require.Len(t, last.Plugins, 1)
 	require.Equal(t, "reviewer", last.Plugins[0].Slug)
 	require.Empty(t, last.NextCursor)
-	other, err := app.ListInstallations(ctx, "other", "", 2)
+	other, err := app.ListInstallations(ctx, person("other"), "", 2)
 	require.NoError(t, err)
 	require.Empty(t, other.Plugins)
 }
 
 // declaredConnections declares github and an enterprise identity provider
 // whose target credentials never expire, as a deployment does.
-// connectorDependencies reach the real Connector tables; the deployment's
-// Platform Connectors are talgent and github.
-func connectorDependencies(db *jimuxorm.DB) application.ConnectorDependencies {
+// connectorDependencies reach the real Connector tables and Marketplace's
+// Outbox on them, whose Relay runs Marketplace's publications and its
+// reactions to its own events; the deployment's Platform Connectors are
+// talgent and github. The Application built on them is handed to served,
+// as the module binds it before the Relay starts.
+func connectorDependencies(t *testing.T, db *jimuxorm.DB) (application.ConnectorDependencies, func(*application.Application)) {
+	t.Helper()
 	connectors, installed := infrastructure.NewConnectorRepository(db), infrastructure.NewInstalledConnectorRepository(db)
+	served := &servedApplication{}
+	ob, _ := relaytest.Start(t, db, marketplace.Context, func(ob *outbox.Outbox, pub message.Publisher) error {
+		return errors.Join(publication.Bind(ob, pub), outbox.Bind(ob, eventhandler.RemoveDeletedConnectorInstallationName,
+			eventhandler.NewRemoveDeletedConnectorInstallation(served).Handle))
+	})
 	return application.ConnectorDependencies{Catalog: connectors, Installed: installed, CatalogQueries: connectors, InstalledQueries: installed,
-		Publishers: publisherNames{}, PlatformNames: []string{"github", "talgent"}}
+		Publishers: publisherNames{}, PlatformNames: []string{"github", "talgent"}, Transactor: db.Manager(), Events: ob}, served.set
+}
+
+// servedApplication is the Application the Relay's handlers reach, built
+// after the Relay started.
+type servedApplication struct {
+	app atomic.Pointer[application.Application]
+}
+
+func (s *servedApplication) set(app *application.Application) { s.app.Store(app) }
+
+func (s *servedApplication) RemoveDeletedConnectorInstallation(ctx context.Context, deleted domain.PrivateConnectorDeleted) error {
+	return s.app.Load().RemoveDeletedConnectorInstallation(ctx, deleted)
 }
 
 // publisherNames is Account's answer for the people and Applications the
@@ -229,7 +260,12 @@ func (publisherNames) ApplicationName(_ context.Context, id string) (string, err
 	return "Application " + id[len(id)-2:], nil
 }
 
-func declaredConnections(db *jimuxorm.DB) *application.PersonalConnections {
+func declaredConnections(db *jimuxorm.DB, owners *application.Owners) *application.PersonalConnections {
 	return application.NewPersonalConnections(application.ConnectionDependencies{Authorizations: persistence.NewProviderAuthorizations(db),
-		Queries: persistence.NewProviderAuthorizationQueries(db), Providers: providertest.Declarations{providertest.GitHub(), providertest.Enterprise()}})
+		Queries: persistence.NewProviderAuthorizationQueries(db), Providers: providertest.Declarations{providertest.GitHub(), providertest.Enterprise()}, Owners: owners})
+}
+
+// person is a request a person makes for their own.
+func person(id string) application.Requester {
+	return application.Requester{Caller: application.Caller{UserID: id}}
 }

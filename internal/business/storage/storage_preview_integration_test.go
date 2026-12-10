@@ -117,7 +117,7 @@ func TestPreviewCopyIsRenderedOnceOnOpening(t *testing.T) {
 	for range 3 {
 		require.True(t, f.requestPreview(caseInputs, "letter.docx").Rendering)
 	}
-	require.Equal(t, 1, f.queue.size(applicationtask.RenderPreviewType), "one content is one rendering")
+	require.Equal(t, 1, f.queue.size(applicationtask.RenderPreview.Kind), "one content is one rendering")
 	require.True(t, f.preview(caseInputs, "letter.docx").Rendering, "the Preview Copy's state tells a rendering in progress")
 
 	f.renderings()
@@ -130,6 +130,7 @@ func TestPreviewCopyIsRenderedOnceOnOpening(t *testing.T) {
 	require.Equal(t, "%PDF-1.7 rendered", body)
 	require.Equal(t, "application/pdf", header.Get("Content-Type"))
 	require.True(t, strings.HasPrefix(header.Get("Content-Disposition"), "inline"))
+	require.Contains(t, header.Get("Content-Disposition"), "filename=letter.pdf", "the copy is served under the file's name with a .pdf extension")
 	require.Equal(t, []string{f.files(caseInputs)["letter.docx"].Attributes.ContentDigest + ".pdf"}, previewEntries(t, f))
 
 	link, err := f.app.IssueAccessLink(t.Context(), at(caseInputs, "letter.docx"), true)
@@ -142,7 +143,7 @@ func TestPreviewCopyIsRenderedOnceOnOpening(t *testing.T) {
 	f.uploadAs(other, f.open(fileSpace(other)), "copy.docx", "", docx, false)
 	require.Equal(t, domain.PreviewShowCopy, f.preview(other, "copy.docx").Verdict.Mode)
 	f.requestPreview(other, "copy.docx")
-	require.Zero(t, f.queue.size(applicationtask.RenderPreviewType))
+	require.Zero(t, f.queue.size(applicationtask.RenderPreview.Kind))
 	require.Equal(t, 1, f.converter.conversions())
 }
 
@@ -180,7 +181,7 @@ func TestRenderingFailures(t *testing.T) {
 	f.renderings()
 	require.Equal(t, domain.PreviewVerdict{Mode: domain.PreviewRefused, Refusal: domain.PreviewRefusalEncrypted}, f.preview(caseInputs, "letter.docx").Verdict)
 	f.requestPreview(caseInputs, "letter.docx")
-	require.Zero(t, f.queue.size(applicationtask.RenderPreviewType), "a recorded failure is not rendered again")
+	require.Zero(t, f.queue.size(applicationtask.RenderPreview.Kind), "a recorded failure is not rendered again")
 
 	f.converter.answer(http.StatusInternalServerError)
 	require.True(t, f.requestPreview(caseInputs, "letter.odt").Rendering)
@@ -193,7 +194,7 @@ func TestRenderingFailures(t *testing.T) {
 	f.requestPreview(caseInputs, "sheet.ods")
 	before := f.converter.conversions()
 	f.renderings()
-	require.Equal(t, 1, f.queue.size(applicationtask.RenderPreviewType), "a busy converter is retried, not failed")
+	require.Equal(t, 1, f.queue.size(applicationtask.RenderPreview.Kind), "a busy converter is retried, not failed")
 	require.True(t, f.preview(caseInputs, "sheet.ods").Rendering)
 	f.converter.answer(http.StatusOK)
 	f.renderings()
@@ -223,7 +224,7 @@ func TestRenderingLimitsAndAdmission(t *testing.T) {
 	refused := f.requestPreview(caseInputs, "notes.docx")
 	require.Equal(t, domain.PreviewRefusalStructureMismatch, refused.Verdict.Refusal)
 	require.False(t, refused.Rendering)
-	require.Zero(t, f.queue.size(applicationtask.RenderPreviewType))
+	require.Zero(t, f.queue.size(applicationtask.RenderPreview.Kind))
 	require.Len(t, previewEntries(t, f), 1, "only the rendering's failure is recorded")
 }
 

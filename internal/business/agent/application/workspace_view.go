@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/samber/oops"
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
 )
 
@@ -167,7 +168,7 @@ func (a *Application) readableWorkspace(ctx context.Context, input ReadWorkspace
 	// Compositions that build only part of the Application, as tests do,
 	// leave the port unset; refuse instead of panicking.
 	if a.Workspaces == nil {
-		return domain.WorkspaceLocation{}, errors.New("agent: workspace views are not configured")
+		return domain.WorkspaceLocation{}, oops.New("agent: workspace views are not configured")
 	}
 	return work.LocateWorkspace()
 }

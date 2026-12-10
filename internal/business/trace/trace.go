@@ -1,15 +1,13 @@
 package trace
 
 import (
-	"errors"
 	"strings"
 
 	"connectrpc.com/connect/v2"
-	"github.com/talgent-work/contracts/gen/go/trace/public/v1/tracepublicv1connect"
-
-	chdriver "github.com/ClickHouse/clickhouse-go/v2/lib/driver"
+	"github.com/samber/oops"
 	"go.uber.org/fx"
 
+	"github.com/talgent-work/contracts/gen/go/trace/public/v1/tracepublicv1connect"
 	"github.com/talgent-work/workbench/internal/business/trace/application"
 	"github.com/talgent-work/workbench/internal/business/trace/application/query"
 	"github.com/talgent-work/workbench/internal/business/trace/infrastructure/access"
@@ -29,9 +27,19 @@ type ClickHouseConfig struct {
 // Validate requires the telemetry database; Trace has no fallback to another.
 func (c ClickHouseConfig) Validate() error {
 	if strings.TrimSpace(c.DSN) == "" {
-		return errors.New("dsn is required")
+		return oops.New("dsn is required")
 	}
 	return nil
+}
+
+// newRepository reads native telemetry over a connection of its own to the
+// telemetry database.
+func newRepository(lc fx.Lifecycle, cfg ClickHouseConfig) (*clickhouse.Repository, error) {
+	conn, err := pkgclickhouse.NewConn(lc, pkgclickhouse.Config{DSN: cfg.DSN})
+	if err != nil {
+		return nil, err
+	}
+	return clickhouse.NewRepository(conn), nil
 }
 
 // AccessConfig reaches the Work Caller access decision of each extension,
@@ -39,14 +47,12 @@ func (c ClickHouseConfig) Validate() error {
 // Ownership Query.
 type AccessConfig = access.Config
 
-// Module runs inside controlplane; its telemetry connection stays
-// private so it cannot be mistaken for the host's other ClickHouse use.
+// Module runs inside controlplane; its telemetry connection stays inside
+// its repository so it cannot be mistaken for the host's other ClickHouse
+// use.
 var Module = fx.Module(
-	"domain.trace",
-	fx.Provide(fx.Private, func(lc fx.Lifecycle, cfg ClickHouseConfig) (chdriver.Conn, error) {
-		return pkgclickhouse.NewConn(lc, pkgclickhouse.Config{DSN: cfg.DSN})
-	}),
-	fx.Provide(fx.Annotate(clickhouse.NewRepository,
+	"business.trace",
+	fx.Provide(fx.Annotate(newRepository,
 		fx.As(new(query.NativeEvidenceQueryRepository)),
 		fx.As(new(query.MeasurementQueryRepository)),
 	)),

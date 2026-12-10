@@ -33,7 +33,7 @@ func (a *Application) ReportReachable(ctx context.Context, computerID string, re
 		if err := computer.ReportSandbox(report.Sandbox); err != nil {
 			return err
 		}
-		return computer.RegainReach()
+		return computer.RegainReach(a.now())
 	})
 }
 
@@ -49,7 +49,7 @@ func (a *Application) ReportUnreachable(ctx context.Context, computerID string, 
 		if connected[computerID] {
 			return errUnchanged
 		}
-		return computer.LoseReach(since)
+		return computer.LoseReach(since, a.now())
 	})
 }
 
@@ -100,21 +100,21 @@ func (a *Application) alignPresence(ctx context.Context, computerID string) erro
 			return err
 		}
 		if connected[computerID] {
-			return computer.RegainReach()
+			return computer.RegainReach(a.now())
 		}
-		return computer.LoseReach(since)
+		return computer.LoseReach(since, a.now())
 	})
 }
 
 // errUnchanged ends a change that has nothing to save.
 var errUnchanged = errors.New("computer: unchanged")
 
-// changeComputer saves one change of a Computer, retried on a concurrent
-// one, and then publishes the Presence changes it committed.
+// changeComputer makes one change of a Computer, retried on a concurrent
+// one, and saves it with the events it recorded in one transaction. The
+// change runs before that transaction, so a remote call it makes, such as
+// asking the Gateway for a connection, holds no transaction open.
 func (a *Application) changeComputer(ctx context.Context, computerID string, change func(*domain.Computer) error) error {
-	var committed []domain.Event
-	err := retryConcurrent(ctx, func() error {
-		committed = nil
+	return retryConcurrent(ctx, func() error {
 		computer, err := a.computers.Get(ctx, computerID)
 		if err != nil {
 			return err
@@ -125,50 +125,6 @@ func (a *Application) changeComputer(ctx context.Context, computerID string, cha
 			}
 			return err
 		}
-		if err := a.computers.Save(ctx, computer); err != nil {
-			return err
-		}
-		committed = computer.Events.Drain()
-		return nil
+		return a.saveComputer(ctx, computer)
 	})
-	if err == nil {
-		a.presences.Publish(ctx, presenceChanges(committed, a.now()))
-	}
-	return err
-}
-
-// PresenceChange is a committed change of a Managed Computer's Presence:
-// Computer Became Unreachable or Computer Became Reachable, as Agent
-// consumes it.
-type PresenceChange struct {
-	ComputerID string
-	Reachable  bool
-	// Since is when the platform lost reach, for a loss.
-	Since time.Time
-	// At is when the change committed.
-	At time.Time
-}
-
-// Presences publishes Presence changes after their commit, best effort:
-// Agent also reads the Presence of each Computer its Works run on, so a lost
-// publication only delays their Disconnection record.
-type Presences interface {
-	Publish(ctx context.Context, changes []PresenceChange)
-}
-
-type noPresences struct{}
-
-func (noPresences) Publish(context.Context, []PresenceChange) {}
-
-func presenceChanges(events []domain.Event, at time.Time) []PresenceChange {
-	var changes []PresenceChange
-	for _, event := range events {
-		switch e := event.(type) {
-		case domain.ComputerBecameUnreachable:
-			changes = append(changes, PresenceChange{ComputerID: e.ComputerID, Since: e.Since, At: at})
-		case domain.ComputerBecameReachable:
-			changes = append(changes, PresenceChange{ComputerID: e.ComputerID, Reachable: true, At: at})
-		}
-	}
-	return changes
 }

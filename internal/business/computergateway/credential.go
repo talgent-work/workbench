@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/go-jimu/components/logging"
 
 	computerprivatev1 "github.com/talgent-work/contracts/gen/go/computer/private/v1"
 )
@@ -142,7 +143,7 @@ func (w *credentialWatch) check(ctx context.Context) (due, ok bool) {
 	authenticated, err := w.gateway.computers.Authenticate(call, &computerprivatev1.AuthenticateRequest{Credential: presented})
 	if err != nil {
 		if ctx.Err() == nil {
-			w.logger.WarnContext(ctx, "computer gateway: credential not checked", "error", err)
+			w.logger.WarnContext(ctx, "computer gateway: credential not checked", logging.Error(err))
 		}
 		return false, false
 	}
@@ -191,7 +192,7 @@ func (w *credentialWatch) rotate(ctx context.Context) {
 	issued, err := w.gateway.computers.RotateCredential(call, &computerprivatev1.RotateCredentialRequest{ComputerId: w.computerID, Credential: presented})
 	if err != nil {
 		if ctx.Err() == nil {
-			w.logger.WarnContext(ctx, "computer gateway: credential not rotated", "error", err)
+			w.logger.WarnContext(ctx, "computer gateway: credential not rotated", logging.Error(err))
 		}
 		return
 	}
@@ -219,7 +220,7 @@ func (w *credentialWatch) confirm(ctx context.Context) {
 	defer cancel()
 	if _, err := w.gateway.computers.ConfirmCredential(call, &computerprivatev1.ConfirmCredentialRequest{ComputerId: w.computerID, Credential: successor}); err != nil {
 		if ctx.Err() == nil {
-			w.logger.WarnContext(ctx, "computer gateway: rotated credential not confirmed", "error", err)
+			w.logger.WarnContext(ctx, "computer gateway: rotated credential not confirmed", logging.Error(err))
 		}
 		return
 	}

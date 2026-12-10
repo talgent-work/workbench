@@ -74,13 +74,44 @@ ddd-expert Go scaffold. `internal/pkg` holds what no context owns:
 A context's own contracts stay in the context, including records it publishes in a shared store;
 a context that reads another's record does so through its own adapter.
 
-`pkg.Lifecycle` orders each process's entry points: the listener, the message consumers and the
-task lanes. A process lists it after every context. The contexts composed in controlplane call
-each other's procedures over loopback, so the listener accepts calls before consumers and lanes
-start and until they drain; it reports ready only once they run. On stop, readiness is withdrawn
-first, then consumers and lanes finish what runs, then the listener drains and closes, and only
-then do contexts close their Domain Event dispatchers. Connection pools and task enqueuers stay
-open until the process exits, so those dispatchers' handlers still write, publish and enqueue.
+`pkg.Lifecycle` runs each process in one go-jimu `lifecycle.Group`. A process lists it after
+every context. It starts what the contexts run in the background first: each context's Outbox
+Relay, then the Inbox purge loops, then each context's own background work, such as Computer's
+presence sweep and Agent's sandbox observer. Then it starts the entry points: the listener,
+the message consumers and the task lanes. The contexts composed in controlplane call each other's
+procedures over loopback, so the listener accepts calls before consumers and lanes start and until
+they drain; it reports ready only once they run. On stop, readiness is withdrawn first, then
+consumers and lanes finish what runs, then the listener drains and closes, and only then do the
+Relays stop. Connection pools and task enqueuers stay open until the process exits, so handlers
+still write, publish and enqueue. Anything in the Group that stops on its own, such as a consumer
+whose commit failed or a sandbox observer whose watch was refused, shuts the process down with exit
+code 1, so it restarts.
+
+A context's Outbox is its only Domain Event dispatcher. A use case saves its Aggregates and
+dispatches their events in one transaction of the context's database, and a dispatch error rolls
+the change back. Every handler of a Domain Event, an Integration Message publication included, is
+bound to the Outbox under a stable `<context>.<handler>` name; the Relay runs it after commit until
+it succeeds, so each handler is idempotent and reads its event's `EventID` and `OccurredAt`, never
+the clock. Agent's recovery sweep stays as the last resort for what a handler has not done yet.
+
+A consumed Integration Message reaches one Message Handler per message type, which delegates to one
+use case; a handler whose effect is a write to its context's database applies the message once in
+that context's Inbox. A failure a retry may heal is handled again in place, with a backoff growing to
+a minute and no attempt limit, so its partition waits while a dependency is down and nothing is
+lost. A failure no retry can change (a payload that does not decode, a message no handler is bound
+to, or a handler error marked `message.ErrPermanent`) is dropped at once and logged at Error with the
+message's kind, ID and key. There are no retry or dead-letter topics.
+
+A queued task reaches one Task Handler per task kind, which decodes its protobuf payload and
+delegates to one use case. Each context binds its handlers to its lane before the process starts;
+the lane wraps every handler to continue the trace of the task's enqueue, log each outcome and turn a
+panic into a failure. A handler error is retried within the task's retry ceiling; one marked
+`task.ErrPermanent`, such as a payload that does not decode, ends the task at once.
+
+Every context keeps its own records in its own database, in tables named for it:
+`<context>_outbox_records` and `<context>_inbox_records`
+(`migrations/mysql-<database>/schema.sql`). The `outbox` and `inbox`
+sections of the controlplane configuration set their policies.
 
 Writes go through go-jimu's transaction Manager (`contrib/transaction/xorm`): a repository takes
 one session per statement and joins the caller's transaction with `WithinOrJoin` when it writes
@@ -99,6 +130,7 @@ more than one.
 | `plugins/talgent/` | The core plugin every Work loads |
 | `plugins/talgent-api/` | The plugin that teaches an Agent the platform's API |
 | `configs/` | Each process's default configuration |
-| `deploy/` | Kubernetes base, schemas, sandbox image, OpenSandbox and Kata assets |
+| `migrations/` | One directory per database, `<engine>-<database>`: its schema (`schema.sql`), naming the owner of every table, and its upgrade patches (`patches/`) |
+| `deploy/` | Kubernetes base, sandbox image, OpenSandbox and Kata assets |
 | `scripts/` | Deployment, image build and maintenance scripts |
 

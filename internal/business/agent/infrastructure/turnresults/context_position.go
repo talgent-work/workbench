@@ -39,7 +39,7 @@ const (
 func (r *Reader) FindCallPosition(ctx context.Context, workID, callID string) (string, bool, error) {
 	conn, err := r.conn.Conn(ctx)
 	if err != nil {
-		return "", false, oops.With("operation", "call_position.connect").Wrap(err)
+		return "", false, err
 	}
 	queryCtx := clickhousego.Context(ctx, clickhousego.WithParameters(clickhousego.Parameters{"work_id": workID, "call_id": callID, "window": strconv.Itoa(stepWindow)}))
 	rows, err := conn.Query(queryCtx, callStepQuery)

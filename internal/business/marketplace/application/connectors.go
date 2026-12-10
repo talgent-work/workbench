@@ -71,33 +71,55 @@ type ConnectorDetail struct {
 
 type ConnectorPlugin struct{ Slug, Description string }
 
+// ConnectorInstallationCommand names an owner's installation of a Connector
+// at the version the owner read.
 type ConnectorInstallationCommand struct {
-	OwnerID, ConnectorID string
-	Version              int
+	ConnectorID string
+	Version     int
 }
 
 // ListConnectors returns the owner's Connector catalog: the Platform
 // Connectors, the Published Connectors and the owner's own Private ones.
-func (a *Application) ListConnectors(ctx context.Context, owner string) ([]Connector, error) {
+func (a *Application) ListConnectors(ctx context.Context, requester Requester) ([]Connector, error) {
+	owner, err := a.owners.Resolve(ctx, requester)
+	if err != nil {
+		return nil, err
+	}
 	return a.connectorViews(ctx, owner, func(view Connector) bool { return view.Offered })
 }
 
 // ListInstalledConnectors returns required entries and the owner's
 // installations, including those of Withdrawn Connectors, which remain
 // removable.
-func (a *Application) ListInstalledConnectors(ctx context.Context, owner string) ([]Connector, error) {
+func (a *Application) ListInstalledConnectors(ctx context.Context, requester Requester) ([]Connector, error) {
+	owner, err := a.owners.Resolve(ctx, requester)
+	if err != nil {
+		return nil, err
+	}
 	return a.connectorViews(ctx, owner, func(view Connector) bool { return view.Status != ConnectorNotInstalled })
 }
 
 // ListOwnedConnectors returns every Connector the owner made, Withdrawn ones
 // included.
-func (a *Application) ListOwnedConnectors(ctx context.Context, owner string) ([]Connector, error) {
+func (a *Application) ListOwnedConnectors(ctx context.Context, requester Requester) ([]Connector, error) {
+	owner, err := a.owners.Resolve(ctx, requester)
+	if err != nil {
+		return nil, err
+	}
 	return a.connectorViews(ctx, owner, func(view Connector) bool { return view.Publisher.Own })
 }
 
 // GetConnector reads a Connector of the owner's catalog, one the owner made or
 // one the owner installed.
-func (a *Application) GetConnector(ctx context.Context, owner, id string) (ConnectorDetail, error) {
+func (a *Application) GetConnector(ctx context.Context, requester Requester, id string) (ConnectorDetail, error) {
+	owner, err := a.owners.Resolve(ctx, requester)
+	if err != nil {
+		return ConnectorDetail{}, err
+	}
+	return a.connectorDetail(ctx, owner, id)
+}
+
+func (a *Application) connectorDetail(ctx context.Context, owner, id string) (ConnectorDetail, error) {
 	views, err := a.connectorViews(ctx, owner, func(view Connector) bool { return view.ID == id })
 	if err != nil {
 		return ConnectorDetail{}, err
@@ -114,9 +136,10 @@ func (a *Application) GetConnector(ctx context.Context, owner, id string) (Conne
 
 // InstallConnector does not consult Provider authorization. Repeating it keeps
 // the existing installation and its enablement.
-func (a *Application) InstallConnector(ctx context.Context, owner, id string) (ConnectorDetail, error) {
-	if strings.TrimSpace(owner) == "" {
-		return ConnectorDetail{}, ErrUnauthenticated
+func (a *Application) InstallConnector(ctx context.Context, requester Requester, id string) (ConnectorDetail, error) {
+	owner, err := a.owners.Resolve(ctx, requester)
+	if err != nil {
+		return ConnectorDetail{}, err
 	}
 	connector, err := a.visibleConnector(ctx, owner, id)
 	if err != nil {
@@ -134,21 +157,21 @@ func (a *Application) InstallConnector(ctx context.Context, owner, id string) (C
 	} else if err != nil {
 		return ConnectorDetail{}, err
 	}
-	return a.GetConnector(ctx, owner, id)
+	return a.connectorDetail(ctx, owner, id)
 }
 
-func (a *Application) EnableConnector(ctx context.Context, command ConnectorInstallationCommand) (ConnectorDetail, error) {
-	return a.changeConnectorInstallation(ctx, command, (*domain.InstalledConnector).Enable)
+func (a *Application) EnableConnector(ctx context.Context, requester Requester, command ConnectorInstallationCommand) (ConnectorDetail, error) {
+	return a.changeConnectorInstallation(ctx, requester, command, (*domain.InstalledConnector).Enable)
 }
 
-func (a *Application) DisableConnector(ctx context.Context, command ConnectorInstallationCommand) (ConnectorDetail, error) {
-	return a.changeConnectorInstallation(ctx, command, (*domain.InstalledConnector).Disable)
+func (a *Application) DisableConnector(ctx context.Context, requester Requester, command ConnectorInstallationCommand) (ConnectorDetail, error) {
+	return a.changeConnectorInstallation(ctx, requester, command, (*domain.InstalledConnector).Disable)
 }
 
 // UninstallConnector cancels no Provider authorization and uninstalls no Plugin.
 // Uninstalling an absent installation succeeds.
-func (a *Application) UninstallConnector(ctx context.Context, command ConnectorInstallationCommand) error {
-	installation, err := a.loadConnectorInstallation(ctx, command)
+func (a *Application) UninstallConnector(ctx context.Context, requester Requester, command ConnectorInstallationCommand) error {
+	installation, err := a.loadConnectorInstallation(ctx, requester, command)
 	if errors.Is(err, domain.ErrConnectorInstallationNotFound) {
 		return nil
 	}
@@ -159,8 +182,8 @@ func (a *Application) UninstallConnector(ctx context.Context, command ConnectorI
 	return a.installedConnectors.Delete(ctx, installation)
 }
 
-func (a *Application) changeConnectorInstallation(ctx context.Context, command ConnectorInstallationCommand, change func(*domain.InstalledConnector)) (ConnectorDetail, error) {
-	installation, err := a.loadConnectorInstallation(ctx, command)
+func (a *Application) changeConnectorInstallation(ctx context.Context, requester Requester, command ConnectorInstallationCommand, change func(*domain.InstalledConnector)) (ConnectorDetail, error) {
+	installation, err := a.loadConnectorInstallation(ctx, requester, command)
 	if err != nil {
 		return ConnectorDetail{}, err
 	}
@@ -168,14 +191,15 @@ func (a *Application) changeConnectorInstallation(ctx context.Context, command C
 	if err := a.installedConnectors.Save(ctx, installation); err != nil {
 		return ConnectorDetail{}, err
 	}
-	return a.GetConnector(ctx, command.OwnerID, command.ConnectorID)
+	return a.connectorDetail(ctx, installation.OwnerID, command.ConnectorID)
 }
 
-func (a *Application) loadConnectorInstallation(ctx context.Context, command ConnectorInstallationCommand) (*domain.InstalledConnector, error) {
-	if strings.TrimSpace(command.OwnerID) == "" {
-		return nil, ErrUnauthenticated
+func (a *Application) loadConnectorInstallation(ctx context.Context, requester Requester, command ConnectorInstallationCommand) (*domain.InstalledConnector, error) {
+	owner, err := a.owners.Resolve(ctx, requester)
+	if err != nil {
+		return nil, err
 	}
-	installation, err := a.installedConnectors.Get(ctx, command.OwnerID, command.ConnectorID)
+	installation, err := a.installedConnectors.Get(ctx, owner, command.ConnectorID)
 	if err != nil {
 		return nil, err
 	}

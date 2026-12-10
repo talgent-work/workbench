@@ -7,10 +7,11 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/samber/oops"
 )
 
 // loginAttempt is one sign-in in progress: the state GitHub must echo, the
@@ -33,7 +34,7 @@ type loginAttempts struct {
 func randomToken() (string, error) {
 	raw := make([]byte, 32)
 	if _, err := rand.Read(raw); err != nil {
-		return "", err
+		return "", oops.Wrap(err)
 	}
 	return base64.RawURLEncoding.EncodeToString(raw), nil
 }
@@ -58,7 +59,7 @@ func codeChallenge(verifier string) string {
 func (l loginAttempts) encode(attempt loginAttempt) (string, error) {
 	payload, err := json.Marshal(attempt)
 	if err != nil {
-		return "", err
+		return "", oops.Wrap(err)
 	}
 	body := base64.RawURLEncoding.EncodeToString(payload)
 	return body + "." + base64.RawURLEncoding.EncodeToString(l.mac(body)), nil
@@ -104,7 +105,7 @@ func newReturnTargets(callbackURL string, others []string) (returnTargets, error
 	if callback := strings.TrimSpace(callbackURL); callback != "" {
 		parsed, err := url.Parse(callback)
 		if err != nil || parsed.Host == "" {
-			return returnTargets{}, fmt.Errorf("account auth endpoints: callback URL %q has no origin", callbackURL)
+			return returnTargets{}, oops.Errorf("account auth endpoints: callback URL %q has no origin", callbackURL)
 		}
 		others = append([]string{parsed.Scheme + "://" + parsed.Host}, others...)
 	}
@@ -112,7 +113,7 @@ func newReturnTargets(callbackURL string, others []string) (returnTargets, error
 		origin := strings.TrimRight(strings.TrimSpace(raw), "/")
 		parsed, err := url.Parse(origin)
 		if origin == "" || err != nil || (parsed.Scheme != "https" && parsed.Scheme != "http") || parsed.Host == "" || parsed.Path != "" || parsed.RawQuery != "" || parsed.Fragment != "" || parsed.User != nil {
-			return returnTargets{}, fmt.Errorf("account auth endpoints: return origin %q is not a scheme and host", raw)
+			return returnTargets{}, oops.Errorf("account auth endpoints: return origin %q is not a scheme and host", raw)
 		}
 		targets.origins[parsed.Scheme+"://"+parsed.Host] = true
 	}

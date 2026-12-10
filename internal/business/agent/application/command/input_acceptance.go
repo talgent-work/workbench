@@ -19,12 +19,13 @@ const acceptanceAttempts = 3
 type InputAcceptance struct {
 	sessions domain.AgentWorkRepository
 	buffer   DispatcherPort
+	tx       Transactions
 }
 
 var _ WorkInputs = (*InputAcceptance)(nil)
 
-func NewInputAcceptance(sessions domain.AgentWorkRepository, buffer DispatcherPort) *InputAcceptance {
-	return &InputAcceptance{sessions: sessions, buffer: buffer}
+func NewInputAcceptance(sessions domain.AgentWorkRepository, buffer DispatcherPort, tx Transactions) *InputAcceptance {
+	return &InputAcceptance{sessions: sessions, buffer: buffer, tx: tx}
 }
 
 func (h *InputAcceptance) AcceptInput(ctx context.Context, workID string, input ExecutionInput) (InputHandOff, error) {
@@ -90,7 +91,7 @@ func (h *InputAcceptance) accept(ctx context.Context, work *domain.AgentWork, ad
 		}
 		// The Work changed by accepting input is saved against the Work
 		// version the acceptance read.
-		err := h.sessions.Save(ctx, work)
+		err := CommitWork(ctx, h.tx, h.sessions, work)
 		if !errors.Is(err, domain.ErrConcurrentModification) || attempt == acceptanceAttempts {
 			return handOff, err
 		}
@@ -123,7 +124,7 @@ func (h *InputAcceptance) HandOffInitialTaskInput(ctx context.Context, workID st
 		if err != nil || !handedOff {
 			return err
 		}
-		err = h.sessions.Save(ctx, work)
+		err = CommitWork(ctx, h.tx, h.sessions, work)
 		if !errors.Is(err, domain.ErrConcurrentModification) || attempt == acceptanceAttempts {
 			return err
 		}

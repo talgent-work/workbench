@@ -7,18 +7,17 @@ package computergateway
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 	"net/http"
 	"strings"
 
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
-	goredis "github.com/redis/go-redis/v9"
+	"github.com/samber/oops"
 	"go.uber.org/fx"
 
 	"github.com/talgent-work/contracts/gen/go/computer/private/v1/computerprivatev1connect"
-	"github.com/talgent-work/workbench/internal/business/computergateway/connectionrecord"
+	"github.com/talgent-work/workbench/internal/business/computergateway/infrastructure/connectionrecord"
 	"github.com/talgent-work/workbench/internal/pkg/connectrpc"
 )
 
@@ -36,25 +35,27 @@ type Config struct {
 	ReleaseVersion string `json:"release-version" yaml:"release-version" toml:"release-version"`
 }
 
-func (c Config) validate() error {
+// Validate refuses a configuration missing what the Gateway needs to start.
+func (c Config) Validate() error {
 	for name, value := range map[string]string{"computer address": c.ComputerAddress, "control token": c.ControlToken, "replica": c.Replica, "endpoint": c.Endpoint} {
 		if strings.TrimSpace(value) == "" {
-			return errors.New("computer gateway: " + name + " is required")
+			return oops.Errorf("computer gateway: %s is required", name)
 		}
 	}
 	if c.ReleaseVersion != "" && !releaseVersion.MatchString(c.ReleaseVersion) {
-		return errors.New("computer gateway: release version must be X.Y.Z or empty")
+		return oops.New("computer gateway: release version must be X.Y.Z or empty")
 	}
 	return nil
 }
 
-var Module = fx.Module("service.computergateway",
+var Module = fx.Module("business.computergateway",
+	fx.Provide(fx.Private, connectionrecord.NewWriter, connectionrecord.NewReader),
 	fx.Provide(newGateway),
 	fx.Invoke(register),
 )
 
-func newGateway(lc fx.Lifecycle, config Config, client *http.Client, rdb *goredis.Client, logger *slog.Logger) (*Gateway, error) {
-	if err := config.validate(); err != nil {
+func newGateway(lc fx.Lifecycle, config Config, client *http.Client, records *connectionrecord.Writer, reader *connectionrecord.Reader, logger *slog.Logger) (*Gateway, error) {
+	if err := config.Validate(); err != nil {
 		return nil, err
 	}
 	token := "Bearer " + config.ControlToken
@@ -68,7 +69,7 @@ func newGateway(lc fx.Lifecycle, config Config, client *http.Client, rdb *goredi
 			return next(ctx, spec)
 		}
 	}))
-	gateway := NewGateway(computers, connectionrecord.NewWriter(rdb), connectionrecord.NewReader(rdb), Replica{Name: config.Replica, Endpoint: config.Endpoint, ControlToken: config.ControlToken, TargetVersion: config.ReleaseVersion}, logger)
+	gateway := NewGateway(computers, records, reader, Replica{Name: config.Replica, Endpoint: config.Endpoint, ControlToken: config.ControlToken, TargetVersion: config.ReleaseVersion}, logger)
 	lc.Append(fx.StopHook(gateway.Stop))
 	return gateway, nil
 }

@@ -45,7 +45,7 @@ var (
 // relay reaches Managed Computers.
 func NewManagedEnvironment(db *jimuxorm.DB, machines *ManagedComputers, models command.PlatformCatalogPort, sessions domain.AgentWorkRepository) (*ManagedEnvironment, error) {
 	if db == nil || machines == nil || models == nil || sessions == nil {
-		return nil, errors.New("agent: executions, Managed Computers, Model Configurations and Works are required for the Managed realization")
+		return nil, oops.New("agent: executions, Managed Computers, Model Configurations and Works are required for the Managed realization")
 	}
 	reconciliation, err := NewManagedReconciliation(db, machines, sessions)
 	if err != nil {
@@ -78,7 +78,7 @@ func (m ManagedEnvironment) specify(ctx context.Context, request domain.LaunchSp
 	}
 	authorizations, err := managedAuthorizations(request)
 	if err != nil {
-		return environmentSpecification{}, oops.Wrap(err)
+		return environmentSpecification{}, err
 	}
 	return environmentSpecification{document: document, authorizations: authorizations}, nil
 }

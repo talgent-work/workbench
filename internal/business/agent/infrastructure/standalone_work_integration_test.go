@@ -16,6 +16,7 @@ import (
 	"github.com/talgent-work/workbench/internal/business/agent/application"
 	"github.com/talgent-work/workbench/internal/business/agent/application/access"
 	"github.com/talgent-work/workbench/internal/business/agent/application/command"
+	"github.com/talgent-work/workbench/internal/business/agent/application/command/commandtest"
 	agentquery "github.com/talgent-work/workbench/internal/business/agent/application/query"
 	"github.com/talgent-work/workbench/internal/business/agent/application/standalonework"
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
@@ -113,7 +114,7 @@ func standaloneWorksFixture(t *testing.T, db *jimuxorm.DB, spaces *librarySpaces
 	create := creationCoordinator(db, startupAuthority{}, nil, options, &personalStartupCatalog{})
 	definitions := infrastructure.NewAgentDefinitionRepository(db, time.Now)
 	lookup := infrastructure.NewAgentDefinitionQueryRepository(db)
-	app := &application.Application{Definitions: definitions, DefinitionQueries: lookup, Works: infrastructure.NewAgentWorkRepository(db, time.Now), WorkQueries: infrastructure.NewWorkQueryRepository(db), Commands: application.Commands{
+	app := &application.Application{Transactions: commandtest.NewTransactions(), Definitions: definitions, DefinitionQueries: lookup, Works: infrastructure.NewAgentWorkRepository(db, time.Now), WorkQueries: infrastructure.NewWorkQueryRepository(db), Commands: application.Commands{
 		EnsureAgentDefinition: command.NewEnsureAgentDefinitionHandler(definitions, lookup),
 		CreateWork:            create,
 	}}

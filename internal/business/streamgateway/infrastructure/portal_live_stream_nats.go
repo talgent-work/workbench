@@ -7,7 +7,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/go-jimu/components/logging"
 	natsgo "github.com/nats-io/nats.go"
+	"github.com/samber/oops"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
@@ -151,7 +153,7 @@ func (s *natsSubscription) receive(m *natsgo.Msg) {
 	}
 	payload, err := decodeFrame(kind, m.Data)
 	if err != nil {
-		s.logger.Warn("undecodable live frame", slog.String("kind", kind), slog.Any("error", err))
+		s.logger.Warn("undecodable live frame", slog.String("kind", kind), logging.Error(err))
 		return
 	}
 	if payload != nil {
@@ -164,31 +166,31 @@ func decodeFrame(kind string, data []byte) (query.PortalLivePayload, error) {
 	case pkgnats.WorkMessageFrames:
 		var msg dispatcherpublicv1.UnifiedMessage
 		if err := portalLiveProtoJSONUnmarshal.Unmarshal(data, &msg); err != nil {
-			return nil, err
+			return nil, oops.Wrap(err)
 		}
 		return &query.UnifiedMessagePayload{Message: MessageFromProto(&msg)}, nil
 	case pkgnats.WorkStateFrames:
 		var frame streamgatewaypublicv1.WorkStateFrame
 		if err := proto.Unmarshal(data, &frame); err != nil {
-			return nil, err
+			return nil, oops.Wrap(err)
 		}
 		return &query.WorkStatePayload{Frame: workStateFromProto(&frame)}, nil
 	case pkgnats.WorkAccessFrames:
 		var frame streamgatewaypublicv1.WorkAccessFrame
 		if err := proto.Unmarshal(data, &frame); err != nil {
-			return nil, err
+			return nil, oops.Wrap(err)
 		}
 		return workAccessFromProto(&frame), nil
 	case pkgnats.WorkDiagnosticFrames:
 		var frame streamgatewaypublicv1.StreamDiagnosticFrame
 		if err := portalLiveProtoJSONUnmarshal.Unmarshal(data, &frame); err != nil {
-			return nil, err
+			return nil, oops.Wrap(err)
 		}
 		return &query.DiagnosticPayload{Frame: diagnosticFromProto(&frame)}, nil
 	case pkgnats.WorkMessageDraftFrames:
 		var frame streamgatewaypublicv1.MessageDraftFrame
 		if err := portalLiveProtoJSONUnmarshal.Unmarshal(data, &frame); err != nil {
-			return nil, err
+			return nil, oops.Wrap(err)
 		}
 		return &query.MessageDraftPayload{Frame: messageDraftFromProto(&frame)}, nil
 	default:

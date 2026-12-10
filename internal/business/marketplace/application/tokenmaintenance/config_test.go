@@ -24,8 +24,7 @@ func TestConfigNormalize_DefaultsEnabledMaintenance(t *testing.T) {
 		cfg.ProactiveRefreshWindow.Duration() != 30*time.Minute ||
 		cfg.RequestRefreshSkew.Duration() != 5*time.Minute ||
 		cfg.RefreshLeaseDuration.Duration() != 30*time.Second ||
-		cfg.BatchSize != 100 ||
-		cfg.QueueName != "scm-maintenance" {
+		cfg.BatchSize != 100 {
 		t.Fatalf("defaults=%+v", cfg)
 	}
 }

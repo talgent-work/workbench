@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/go-jimu/components/ddd/message"
+	"github.com/go-jimu/components/message"
 	"github.com/talgent-work/workbench/internal/testsupport/connecttest"
 	"github.com/talgent-work/workbench/internal/testsupport/middlewaretest"
 
@@ -41,9 +41,7 @@ func TestModuleMountsAuthenticatedSessionAPI(t *testing.T) {
 	server := connecttest.NewFronted(t)
 	app := fx.New(agent.Module, sessionStateTransport(t), fx.NopLogger, storageStub(),
 		server.Option(), fx.Supply(slog.Default(), agent.RPCConfig{ControlToken: "control", FeedbackToken: "feedback"}, personalVariableConfig(t), defaultBuiltIns), computertest.Option(&computertest.Admission{}),
-		fx.Provide(fx.Annotate(func() *xorm.Engine { return nil }, fx.ResultTags(`name:"execution"`))),
-		fx.Provide(fx.Annotate(func() *jimuxorm.DB { return nil }, fx.ResultTags(`name:"execution"`))),
-		fx.Provide(fx.Annotate(func() transaction.Transactor { return nil }, fx.ResultTags(`name:"execution"`))),
+		unreachableDatabase(t),
 		fx.Provide(func() kubernetes.Interface { return fake.NewClientset() }),
 		fx.Provide(func() command.DispatcherPort { return unusedExecutionPort{} }),
 	)
@@ -236,3 +234,18 @@ func (unusedExecutionPort) GetWorkCapabilities(context.Context, string) (command
 // defaultBuiltIns is the deployment's default: every Work requires the core
 // plugin, talgent.
 var defaultBuiltIns = agent.BuiltInPluginsConfig{Platform: []string{"talgent"}}
+
+// unreachableDatabase is the execution database of a test that never reaches
+// it: its engine connects on first use, which never comes.
+func unreachableDatabase(t *testing.T) fx.Option {
+	t.Helper()
+	engine, err := xorm.NewEngine("mysql", "unused:unused@tcp(127.0.0.1:1)/unused")
+	require.NoError(t, err)
+	db, err := jimuxorm.New(engine)
+	require.NoError(t, err)
+	return fx.Provide(
+		fx.Annotate(func() *xorm.Engine { return engine }, fx.ResultTags(`name:"execution"`)),
+		fx.Annotate(func() *jimuxorm.DB { return db }, fx.ResultTags(`name:"execution"`)),
+		fx.Annotate(func() transaction.Transactor { return db.Manager() }, fx.ResultTags(`name:"execution"`)),
+	)
+}

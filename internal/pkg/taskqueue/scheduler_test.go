@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	componenttaskqueue "github.com/go-jimu/components/taskqueue"
+	componenttask "github.com/go-jimu/components/task"
 	"github.com/hibiken/asynq"
 )
 
@@ -23,15 +23,15 @@ func TestNewLane_RejectsDuplicatePeriodicTaskNames(t *testing.T) {
 		Option{RedisAddr: "127.0.0.1:6379", QueueName: "maintenance"},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		nil,
-		[]componenttaskqueue.PeriodicTask{periodic, periodic},
+		[]componenttask.Periodic{periodic, periodic},
 	)
 
-	if !errors.Is(err, componenttaskqueue.ErrDuplicatePeriodicTask) {
-		t.Fatalf("error = %v, want ErrDuplicatePeriodicTask", err)
+	if !errors.Is(err, componenttask.ErrDuplicatePeriodic) {
+		t.Fatalf("error = %v, want ErrDuplicatePeriodic", err)
 	}
 }
 
-// A lane accepts component PeriodicTask values without
+// A lane accepts component Periodic values without
 // exposing asynq scheduler types or provider schedule strings to callers.
 func TestNewLane_AcceptsComponentPeriodicTasks(t *testing.T) {
 	periodic := newRuntimePeriodicTask(t, "taskqueue.periodic.accepted")
@@ -41,7 +41,7 @@ func TestNewLane_AcceptsComponentPeriodicTasks(t *testing.T) {
 		Option{RedisAddr: "127.0.0.1:6379", QueueName: "maintenance"},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		nil,
-		[]componenttaskqueue.PeriodicTask{periodic},
+		[]componenttask.Periodic{periodic},
 	)
 
 	if err != nil {
@@ -86,27 +86,27 @@ func TestPeriodicSchedulerLogsRefusedEnqueue(t *testing.T) {
 	}
 }
 
-func newRuntimePeriodicTask(t *testing.T, name string) componenttaskqueue.PeriodicTask {
+func newRuntimePeriodicTask(t *testing.T, name string) componenttask.Periodic {
 	t.Helper()
-	task, err := componenttaskqueue.New(
-		componenttaskqueue.Definition{Type: "taskqueue.periodic.v1", Queue: "maintenance"},
+	task, err := componenttask.New(
+		componenttask.Definition{Kind: "taskqueue.periodic.v1", Queue: "maintenance"},
 		[]byte(`{"id":"scan"}`),
-		componenttaskqueue.WithHeader("trace-id", "trace-1"),
+		componenttask.WithHeader("trace-id", "trace-1"),
 	)
 	if err != nil {
 		t.Fatalf("new component task: %v", err)
 	}
-	schedule, err := componenttaskqueue.IntervalSchedule(5 * time.Minute)
+	schedule, err := componenttask.IntervalSchedule(5 * time.Minute)
 	if err != nil {
 		t.Fatalf("interval schedule: %v", err)
 	}
-	periodic, err := componenttaskqueue.NewPeriodicTask(
+	periodic, err := componenttask.NewPeriodic(
 		name,
 		schedule,
 		task,
-		componenttaskqueue.WithUnique(10*time.Minute),
-		componenttaskqueue.WithMaxRetry(1),
-		componenttaskqueue.WithTimeout(time.Minute),
+		componenttask.WithUnique(10*time.Minute),
+		componenttask.WithMaxRetry(1),
+		componenttask.WithTimeout(time.Minute),
 	)
 	if err != nil {
 		t.Fatalf("new periodic task: %v", err)

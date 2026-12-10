@@ -2,11 +2,11 @@ package agent
 
 import (
 	"encoding/base64"
-	"errors"
 	"fmt"
 	"os"
 	"strings"
 
+	"github.com/samber/oops"
 	"github.com/talgent-work/workbench/internal/business/agent/infrastructure/sealing"
 )
 
@@ -20,7 +20,7 @@ type PersonalVariableConfig struct {
 
 func (c PersonalVariableConfig) Validate() error {
 	if strings.TrimSpace(c.KeyPath) == "" {
-		return errors.New("agent personal variables config: key-path is required")
+		return oops.New("agent personal variables config: key-path is required")
 	}
 	return nil
 }
@@ -37,7 +37,7 @@ func newPersonalVariableSealer(config PersonalVariableConfig) (*sealing.Sealer, 
 	}
 	key, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(raw)))
 	if err != nil || len(key) != sealing.KeySize {
-		return nil, errors.New("agent personal variable key must be 32 base64-encoded bytes")
+		return nil, oops.New("agent personal variable key must be 32 base64-encoded bytes")
 	}
 	return sealing.NewSealer(key)
 }

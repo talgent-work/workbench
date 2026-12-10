@@ -30,3 +30,27 @@ func TestModuleAssembles(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// The Work access client needs Agent's absolute http(s) address and the
+// control token.
+func TestAgentConfigRequiresAnAddressAndAToken(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		config  streamgateway.AgentConfig
+		wantErr bool
+	}{
+		{name: "complete", config: streamgateway.AgentConfig{Address: "http://agent:8080", ControlToken: "token"}},
+		{name: "https", config: streamgateway.AgentConfig{Address: "https://agent.example", ControlToken: "token"}},
+		{name: "zero", config: streamgateway.AgentConfig{}, wantErr: true},
+		{name: "no token", config: streamgateway.AgentConfig{Address: "http://agent:8080"}, wantErr: true},
+		{name: "blank token", config: streamgateway.AgentConfig{Address: "http://agent:8080", ControlToken: "  "}, wantErr: true},
+		{name: "no scheme", config: streamgateway.AgentConfig{Address: "agent:8080", ControlToken: "token"}, wantErr: true},
+		{name: "other scheme", config: streamgateway.AgentConfig{Address: "grpc://agent:8080", ControlToken: "token"}, wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := tc.config.Validate(); (err != nil) != tc.wantErr {
+				t.Fatalf("Validate() = %v, want error %v", err, tc.wantErr)
+			}
+		})
+	}
+}

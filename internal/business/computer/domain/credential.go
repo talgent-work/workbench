@@ -172,7 +172,7 @@ func (c *Computer) Remove(now time.Time) error {
 		return nil
 	}
 	c.State = StateRemoved
-	c.record(ComputerRemoved{ComputerID: c.ID, At: now.UTC()})
+	c.record(ComputerRemoved{EventID: newEventID(), OccurredAt: now.UTC(), ComputerID: c.ID})
 	return nil
 }
 

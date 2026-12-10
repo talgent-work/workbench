@@ -4,17 +4,17 @@
 package storage
 
 import (
-	"errors"
-	"fmt"
 	"log/slog"
 	"path"
 	"strings"
 	"time"
 
 	"connectrpc.com/connect/v2"
-	integrationmessage "github.com/go-jimu/components/ddd/message"
-	componenttaskqueue "github.com/go-jimu/components/taskqueue"
+	"github.com/go-jimu/components/event"
+	componenttask "github.com/go-jimu/components/task"
+	"github.com/go-jimu/components/transaction"
 	jimuxorm "github.com/go-jimu/contrib/transaction/xorm"
+	"github.com/samber/oops"
 	"go.uber.org/fx"
 
 	"github.com/talgent-work/contracts/gen/go/storage/private/v1/storageprivatev1connect"
@@ -24,12 +24,13 @@ import (
 	applicationtask "github.com/talgent-work/workbench/internal/business/storage/application/task"
 	"github.com/talgent-work/workbench/internal/business/storage/domain"
 	"github.com/talgent-work/workbench/internal/business/storage/infrastructure"
+	"github.com/talgent-work/workbench/internal/business/storage/infrastructure/publication"
 	storageconnect "github.com/talgent-work/workbench/internal/business/storage/transport/connectrpc"
 	storagehttp "github.com/talgent-work/workbench/internal/business/storage/transport/http"
-	"github.com/talgent-work/workbench/internal/business/storage/transport/taskprocessor"
 	"github.com/talgent-work/workbench/internal/pkg/authn"
 	"github.com/talgent-work/workbench/internal/pkg/connectrpc"
 	"github.com/talgent-work/workbench/internal/pkg/database"
+	"github.com/talgent-work/workbench/internal/pkg/eventbus"
 	pkgtaskqueue "github.com/talgent-work/workbench/internal/pkg/taskqueue"
 )
 
@@ -38,6 +39,10 @@ const defaultMaxUploadBytes = 1 << 30
 
 // Database is the Workbench core's MySQL engine, holding Directories.
 const Database = "workbench"
+
+// Context names Storage's records in the Workbench database: its Outbox
+// records live in storage_outbox_records.
+const Context = "storage"
 
 // Config is Storage's trusted deployment configuration.
 type Config struct {
@@ -102,13 +107,13 @@ func (c Config) contentCallers() ([]storageconnect.ContentCaller, error) {
 	for _, caller := range c.ContentCallers {
 		prefix, err := domain.NewMappingPrefix(caller.MappingPrefix)
 		if err != nil {
-			return nil, fmt.Errorf("storage: mapping prefix %q is not a mapped path", caller.MappingPrefix)
+			return nil, oops.Errorf("storage: mapping prefix %q is not a mapped path", caller.MappingPrefix)
 		}
 		if caller.MappingPrefix != "" {
 			mapped := domain.MappedPath(caller.MappingPrefix)
 			for _, other := range prefixes {
 				if mapped.Overlaps(other) {
-					return nil, fmt.Errorf("storage: mapping prefixes %q and %q overlap", other, mapped)
+					return nil, oops.Errorf("storage: mapping prefixes %q and %q overlap", other, mapped)
 				}
 			}
 			prefixes = append(prefixes, mapped)
@@ -145,16 +150,16 @@ type MountConfig struct {
 // Validate rejects a configuration Storage cannot serve with.
 func (c Config) Validate() error {
 	if strings.TrimSpace(c.PersistentRoot) == "" || strings.TrimSpace(c.WorkingRoot) == "" {
-		return errors.New("storage: persistent and working roots are required")
+		return oops.New("storage: persistent and working roots are required")
 	}
 	if strings.TrimSpace(c.LinkSecret) == "" {
-		return errors.New("storage: link secret is required")
+		return oops.New("storage: link secret is required")
 	}
 	if strings.TrimSpace(c.AgentToken) == "" {
-		return errors.New("storage: Agent's control token is required")
+		return oops.New("storage: Agent's control token is required")
 	}
 	if strings.TrimSpace(c.Mounts.NASClaim) == "" || strings.TrimSpace(c.Mounts.JuiceFSClaim) == "" {
-		return errors.New("storage: NAS and JuiceFS claims are required")
+		return oops.New("storage: NAS and JuiceFS claims are required")
 	}
 	if _, err := parseDuration(c.LinkTTL, time.Minute); err != nil {
 		return err
@@ -163,10 +168,10 @@ func (c Config) Validate() error {
 		return err
 	}
 	if c.WorkspaceListEntries < 0 {
-		return errors.New("storage: workspace list entries must not be negative")
+		return oops.New("storage: workspace list entries must not be negative")
 	}
 	if c.MaxUploadBytes < 0 {
-		return errors.New("storage: max upload bytes must not be negative")
+		return oops.New("storage: max upload bytes must not be negative")
 	}
 	if _, err := c.contentCallers(); err != nil {
 		return err
@@ -180,21 +185,25 @@ func parseDuration(value string, fallback time.Duration) (time.Duration, error) 
 	}
 	duration, err := time.ParseDuration(value)
 	if err != nil || duration <= 0 {
-		return 0, errors.New("storage: durations must be positive, such as 15m")
+		return 0, oops.New("storage: durations must be positive, such as 15m")
 	}
 	return duration, nil
 }
 
 var Module = fx.Module(
-	"domain.storage",
+	"business.storage",
 	database.Bind(Database),
+	// Storage's records share the Workbench database with Marketplace's and
+	// Computer's, each in its own tables.
+	eventbus.Module(Context),
+	// Every message Storage publishes leaves through its Outbox.
+	fx.Invoke(publication.Bind),
 	// Each lane's tasks go through that lane's own client.
-	fx.Provide(fx.Annotate(newApplication, fx.ParamTags(``, ``, pkgtaskqueue.EnqueuerTag(PreviewQueue), pkgtaskqueue.EnqueuerTag(MaintenanceQueue)))),
-	fx.Provide(
-		fx.Annotate(newRenderPreviewProcessor, fx.As(new(componenttaskqueue.Processor)), fx.ResultTags(pkgtaskqueue.ProcessorTag(PreviewQueue))),
-		fx.Annotate(newMaintenanceProcessors, fx.ResultTags(pkgtaskqueue.ProcessorsTag(MaintenanceQueue))),
-		fx.Annotate(applicationtask.NewLapsePreviewCopies, fx.ResultTags(pkgtaskqueue.PeriodicTaskTag(MaintenanceQueue))),
-		fx.Annotate(applicationtask.NewRepairMappedView, fx.ResultTags(pkgtaskqueue.PeriodicTaskTag(MaintenanceQueue))),
+	fx.Provide(fx.Annotate(newApplication, fx.ParamTags(``, ``, pkgtaskqueue.LaneTag(PreviewQueue), pkgtaskqueue.LaneTag(MaintenanceQueue)))),
+	fx.Provide(fx.Annotate(newMaintenanceTasks, fx.ResultTags(pkgtaskqueue.PeriodicTasksTag(MaintenanceQueue)))),
+	fx.Invoke(
+		fx.Annotate(bindPreviews, fx.ParamTags(pkgtaskqueue.LaneTag(PreviewQueue), pkgtaskqueue.LaneTag(PreviewQueue))),
+		fx.Annotate(bindMaintenance, fx.ParamTags(pkgtaskqueue.LaneTag(MaintenanceQueue), pkgtaskqueue.LaneTag(MaintenanceQueue))),
 	),
 	fx.Invoke(registerHandlers, prepareMappedView),
 )
@@ -210,27 +219,16 @@ const PreviewQueue = applicationtask.Queue
 // and lapsed Preview Copies and repairs the Mapped View on.
 const MaintenanceQueue = applicationtask.MaintenanceQueue
 
-func newApplication(config Config, db *jimuxorm.DB, renderings, maintenance componenttaskqueue.Enqueuer, bus integrationmessage.Publisher, logger *slog.Logger) (*application.Application, error) {
+func newApplication(config Config, db *jimuxorm.DB, renderings, maintenance componenttask.Enqueuer, transactor transaction.Transactor, events event.Dispatcher, logger *slog.Logger) (*application.Application, error) {
 	tasks := application.TaskLanes{Renderings: renderings, Maintenance: maintenance}
-	return assemble(config, infrastructure.NewDirectoryRepository(db), infrastructure.NewDirectoryQueries(db), tasks, bus, logger)
+	records := application.Ports{Transactor: transactor, Events: events}
+	return assemble(config, infrastructure.NewDirectoryRepository(db), infrastructure.NewDirectoryQueries(db), tasks, records, logger)
 }
 
 // prepareMappedView creates the standing paths' folders at start, which the
 // standing readers' volumes need before anything is mapped.
 func prepareMappedView(lifecycle fx.Lifecycle, app *application.Application) {
 	lifecycle.Append(fx.Hook{OnStart: app.PrepareMappedView})
-}
-
-func newRenderPreviewProcessor(app *application.Application, logger *slog.Logger) *taskprocessor.RenderPreviewProcessor {
-	return taskprocessor.NewRenderPreviewProcessor(app, logger)
-}
-
-func newMaintenanceProcessors(app *application.Application, logger *slog.Logger) []componenttaskqueue.Processor {
-	return []componenttaskqueue.Processor{
-		taskprocessor.NewRemoveReclaimedContentProcessor(app, logger),
-		taskprocessor.NewLapsePreviewCopiesProcessor(app),
-		taskprocessor.NewRepairMappedViewProcessor(app),
-	}
 }
 
 // Layouts of Storage's file systems: the Directories of each, beside
@@ -248,11 +246,11 @@ const (
 
 // assemble builds Storage's application over its mechanisms; unset link
 // lifetimes and preview settings take the application's defaults.
-func assemble(config Config, directories domain.DirectoryRepository, queries query.DirectoryQueryRepository, tasks application.TaskLanes, bus integrationmessage.Publisher, logger *slog.Logger) (*application.Application, error) {
+func assemble(config Config, directories domain.DirectoryRepository, queries query.DirectoryQueryRepository, tasks application.TaskLanes, records application.Ports, logger *slog.Logger) (*application.Application, error) {
 	if err := config.Validate(); err != nil {
 		return nil, err
 	}
-	return assembleWith(config, directories, mechanisms(config, queries, tasks, bus, logger), logger), nil
+	return assembleWith(config, directories, mechanisms(config, queries, tasks, records, logger), logger), nil
 }
 
 // assembleWith builds the application of a validated configuration over the
@@ -265,8 +263,9 @@ func assembleWith(config Config, directories domain.DirectoryRepository, ports a
 }
 
 // mechanisms are Storage's mechanisms over its configured file systems,
-// link signing, converter, publisher and task queue.
-func mechanisms(config Config, queries query.DirectoryQueryRepository, tasks application.TaskLanes, bus integrationmessage.Publisher, logger *slog.Logger) application.Ports {
+// link signing, converter and task queue, with the Transactor and Outbox of
+// records, which record the events of carried out changes.
+func mechanisms(config Config, queries query.DirectoryQueryRepository, tasks application.TaskLanes, records application.Ports, logger *slog.Logger) application.Ports {
 	uid := config.SandboxUID
 	if uid == 0 {
 		uid = nativeSandboxUID
@@ -291,7 +290,8 @@ func mechanisms(config Config, queries query.DirectoryQueryRepository, tasks app
 		}),
 		Inspection: infrastructure.ContentInspector{},
 		Converter:  infrastructure.NewGotenberg(config.Preview.GotenbergAddress, config.Preview.clientTimeout(), logger),
-		Publisher:  bus,
+		Transactor: records.Transactor,
+		Events:     records.Events,
 		Tasks:      tasks,
 	}
 }

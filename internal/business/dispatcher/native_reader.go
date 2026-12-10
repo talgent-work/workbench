@@ -5,6 +5,8 @@ import (
 	"errors"
 	"time"
 
+	"github.com/go-jimu/components/logging"
+
 	"github.com/talgent-work/workbench/internal/business/dispatcher/application/command"
 	"github.com/talgent-work/workbench/internal/business/dispatcher/infrastructure/nativeprocess"
 	"github.com/talgent-work/workbench/internal/pkg/execd"
@@ -72,7 +74,7 @@ func (m *NativeExecutions) run(entry *nativeExecution, client *execd.Client) {
 	}
 	// The sandbox side failed. Keep the snapshot so the next Connect resumes,
 	// give the stream up and let Agent decide whether to connect again.
-	m.logger.InfoContext(context.Background(), "native execution connection ended", "agent_work_id", entry.target.WorkID, "process_id", entry.target.ProcessID, "error", err)
+	m.logger.InfoContext(context.Background(), "native execution connection ended", "agent_work_id", entry.target.WorkID, "process_id", entry.target.ProcessID, logging.Error(err))
 	entry.mu.Lock()
 	m.attachmentEnded(entry, held, time.Now())
 	entry.mu.Unlock()
@@ -105,7 +107,7 @@ func (m *NativeExecutions) awaitExitAcknowledgement(ctx context.Context, entry *
 	// The process ended, but the Harness Session can resume in a new process.
 	// Retain its task state and attribution until the snapshot TTL.
 	if err := m.ownership.Abandon(release, entry.target.WorkID, entry.gen); err != nil {
-		m.logger.WarnContext(release, "acknowledged stream was not released", "agent_work_id", entry.target.WorkID, "error", err)
+		m.logger.WarnContext(release, "acknowledged stream was not released", "agent_work_id", entry.target.WorkID, logging.Error(err))
 	}
 	m.end(entry, true)
 }
@@ -119,7 +121,7 @@ func (m *NativeExecutions) endAbandoned(entry *nativeExecution) {
 	entry.mu.Unlock()
 	entry.feedback.drain(release)
 	if err := m.ownership.Abandon(release, entry.target.WorkID, entry.gen); err != nil {
-		m.logger.WarnContext(release, "ended stream was not given up", "agent_work_id", entry.target.WorkID, "error", err)
+		m.logger.WarnContext(release, "ended stream was not given up", "agent_work_id", entry.target.WorkID, logging.Error(err))
 	}
 	m.end(entry, true)
 }
@@ -142,7 +144,7 @@ func (m *NativeExecutions) reportConnectionEnded(target command.ConnectExecution
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if err := m.feedback.ReportConnectionEnded(ctx, target.WorkID, target.ProcessID); err != nil {
-		m.logger.WarnContext(ctx, "native execution connection end was not reported", "agent_work_id", target.WorkID, "process_id", target.ProcessID, "error", err)
+		m.logger.WarnContext(ctx, "native execution connection end was not reported", "agent_work_id", target.WorkID, "process_id", target.ProcessID, logging.Error(err))
 	}
 }
 

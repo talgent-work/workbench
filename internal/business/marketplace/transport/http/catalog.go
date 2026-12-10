@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/go-jimu/components/logging"
 	"github.com/talgent-work/workbench/internal/business/marketplace/application"
 )
 
@@ -71,7 +72,7 @@ func (h *CatalogHandler) writeError(w http.ResponseWriter, r *http.Request, err 
 	case errors.Is(err, application.ErrCatalogNotReady):
 		http.Error(w, "catalog is not ready", http.StatusServiceUnavailable)
 	default:
-		h.logger.ErrorContext(r.Context(), "marketplace content request failed", slog.Any("error", err))
+		h.logger.ErrorContext(r.Context(), "marketplace content request failed", logging.Error(err))
 		http.Error(w, "catalog content unavailable", http.StatusInternalServerError)
 	}
 }

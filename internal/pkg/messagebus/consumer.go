@@ -3,93 +3,58 @@ package messagebus
 import (
 	"context"
 	"log/slog"
-	"sync"
 
-	"github.com/go-jimu/components/sloghelper"
-	"go.uber.org/fx"
+	"github.com/go-jimu/components/lifecycle"
+	"github.com/go-jimu/components/logging"
 )
 
 // ConsumerTag collects the process's consumers for pkg.Lifecycle; a module
 // provides its Consumer under it.
 const ConsumerTag = `group:"messagebus.consumers"`
 
-// stoppedExitCode is the process exit code after a consumer stopped on its
-// own.
-const stoppedExitCode = 1
-
-// consumerRunner is the adapter's consumer: a run and its graceful shutdown.
+// consumerRunner is the adapter's consumer: a run, its graceful shutdown and
+// the client it closes once the run ended.
 type consumerRunner interface {
-	Run(ctx context.Context) error
-	Shutdown(ctx context.Context) error
+	lifecycle.Runner
 	Close()
 }
 
-// Consumer is one consumer group's run, an entry point of the process.
+// Consumer is one consumer group's run, an entry point pkg.Lifecycle runs in
+// the process's lifecycle.Group. Its Start returns once a broker answered;
+// its Shutdown lets running handlers finish and commit, and is forced once
+// its ctx ends. A client serves a single run, so a run that stops on its own,
+// such as after a failed commit, stops the process through the Group; its
+// restart consumes again from the last commit.
 type Consumer struct {
-	runner     consumerRunner
-	shutdowner fx.Shutdowner
-	logger     *slog.Logger
-
-	mu       sync.Mutex
-	stopping bool
-	cancel   context.CancelFunc
-	done     chan struct{}
+	// Group is the consumer group, which names the Consumer in the Group.
+	Group string
+	// Topics are the topics it consumes: the kinds its handlers are bound to.
+	Topics []string
+	lifecycle.Service
 }
 
-func newConsumer(runner consumerRunner, shutdowner fx.Shutdowner, logger *slog.Logger) *Consumer {
-	return &Consumer{runner: runner, shutdowner: shutdowner, logger: logger}
+func newConsumer(group string, runner consumerRunner, logger *slog.Logger) *Consumer {
+	// Run's ctx carries the handlers' logger only: Shutdown stops the run.
+	return &Consumer{Group: group, Service: lifecycle.Adapt("messagebus."+group, closing{runner}, lifecycle.WithRunContext(func() context.Context {
+		return logging.NewContext(context.Background(), logger)
+	}))}
 }
 
-// Start runs the consumer for the process lifetime. A client serves a single
-// run, so a consumer that stops on its own, such as after a failed commit,
-// shuts the process down with a failure exit code; its restart consumes again
-// from the last commit.
-func (c *Consumer) Start(context.Context) error {
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	c.mu.Lock()
-	c.cancel, c.done = cancel, done
-	c.mu.Unlock()
-	go func() {
-		defer close(done)
-		err := c.runner.Run(ctx)
-		c.runner.Close()
-		c.mu.Lock()
-		stopping := c.stopping
-		c.mu.Unlock()
-		if stopping {
-			return
-		}
-		attrs := []slog.Attr{}
-		if err != nil {
-			attrs = append(attrs, sloghelper.Error(err))
-		}
-		c.logger.LogAttrs(ctx, slog.LevelError, "integration message consumer stopped; shutting down", attrs...)
-		if err := c.shutdowner.Shutdown(fx.ExitCode(stoppedExitCode)); err != nil {
-			c.logger.LogAttrs(ctx, slog.LevelError, "integration message consumer could not shut the process down", sloghelper.Error(err))
-		}
-	}()
-	return nil
+// closing closes the run's client once the run ended, leaving the consumer
+// group at once so its partitions are reassigned without waiting for the
+// session timeout. It keeps the runner's readiness.
+type closing struct{ consumerRunner }
+
+func (c closing) Run(ctx context.Context) error {
+	defer c.Close()
+	return c.consumerRunner.Run(ctx)
 }
 
-// Stop lets running handlers finish and commit, then waits for the run to
-// end; once ctx ends the stop is forced and running handlers are canceled.
-func (c *Consumer) Stop(ctx context.Context) error {
-	c.mu.Lock()
-	c.stopping = true
-	cancel, done := c.cancel, c.done
-	c.mu.Unlock()
-	if done == nil {
-		return nil
+func (c closing) Ready() <-chan struct{} {
+	if readier, ok := c.consumerRunner.(lifecycle.Readier); ok {
+		return readier.Ready()
 	}
-	defer cancel()
-	if err := c.runner.Shutdown(ctx); err != nil {
-		return err
-	}
-	select {
-	case <-done:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	}
+	ready := make(chan struct{})
+	close(ready)
+	return ready
 }

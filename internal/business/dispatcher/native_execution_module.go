@@ -1,19 +1,18 @@
 package dispatcher
 
 import (
-	"errors"
 	"log/slog"
 	"net/http"
 	"strings"
 
 	"connectrpc.com/connect/v2"
+	"github.com/samber/oops"
 	"go.uber.org/fx"
 
 	"github.com/talgent-work/contracts/gen/go/dispatcher/private/v1/dispatcherprivatev1connect"
 	"github.com/talgent-work/workbench/internal/business/dispatcher/application"
 	"github.com/talgent-work/workbench/internal/business/dispatcher/application/command"
 	"github.com/talgent-work/workbench/internal/business/dispatcher/infrastructure/messagedelivery"
-	"github.com/talgent-work/workbench/internal/business/dispatcher/infrastructure/peer"
 	dispatcherredis "github.com/talgent-work/workbench/internal/business/dispatcher/infrastructure/redis"
 	dispatchertransport "github.com/talgent-work/workbench/internal/business/dispatcher/transport/connectrpc"
 	"github.com/talgent-work/workbench/internal/business/dispatcher/transport/routing"
@@ -26,7 +25,7 @@ type NativeExecutionConfig struct {
 
 func (c NativeExecutionConfig) Validate() error {
 	if strings.TrimSpace(c.ControlToken) == "" {
-		return errors.New("dispatcher: native execution control token required")
+		return oops.New("dispatcher: native execution control token required")
 	}
 	return nil
 }
@@ -36,7 +35,7 @@ var nativeExecutionModule = fx.Module("dispatcher.native-execution",
 	fx.Provide(command.NewConnectExecutionHandler, command.NewEnqueueInputHandler, command.NewDropInputHandler, command.NewStopExecutionHandler, application.NewApplication),
 	fx.Invoke(func(app *application.Application, cfg NativeExecutionConfig, server connectrpc.Server, ownership *dispatcherredis.Ownership, client *http.Client) {
 		local := dispatchertransport.NewExecutionHandler(app, cfg.ControlToken)
-		routed := routing.NewNativeExecutionHandler(local, ownership, ownership.Self(), cfg.ControlToken, peer.NewNativeClients(client))
+		routed := routing.NewNativeExecutionHandler(local, ownership, ownership.Self(), cfg.ControlToken, routing.NewPeerClients(client))
 		server.Register(func(s *connect.Server) {
 			dispatcherprivatev1connect.RegisterExecutionServiceHandler(s, routed)
 		})
@@ -47,8 +46,8 @@ func newNativeExecutionsRuntime(lc fx.Lifecycle, feedback command.ExecutionFeedb
 	if err := config.Validate(); err != nil {
 		return nil, err
 	}
-	if strings.TrimSpace(feedbackConfig.Addr) == "" || strings.TrimSpace(feedbackConfig.Token) == "" {
-		return nil, errors.New("dispatcher: Agent feedback address and token required")
+	if err := feedbackConfig.Validate(); err != nil {
+		return nil, err
 	}
 	// Execd process HTTP endpoints use HTTP/1.1, independently of internal RPC.
 	manager, err := NewNativeExecutions(http.DefaultClient, feedback, delivery, ownership, buffer, timing, logger)

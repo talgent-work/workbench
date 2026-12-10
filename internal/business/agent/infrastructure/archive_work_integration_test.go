@@ -36,8 +36,8 @@ func TestExecutionArchiveRPCRequiresAStoppedWork(t *testing.T) {
 	run := newRuns(t, f.jdb, f.sessions)
 	stoppedRun := run.latest(ctx, id)
 	authorization := access.NewWorkAuthorizer(infrastructure.NewWorkQueryRepository(f.jdb).WorkOwners)
-	handler := command.NewCloseWorkHandler(f.sessions, authorization, run.executions, &commandtest.InputBuffer{})
-	app := &application.Application{Works: f.sessions, Commands: application.Commands{CloseWork: handler}}
+	handler := command.NewCloseWorkHandler(f.sessions, authorization, run.executions, &commandtest.InputBuffer{}, commandtest.NewTransactions())
+	app := &application.Application{Transactions: commandtest.NewTransactions(), Works: f.sessions, Commands: application.Commands{CloseWork: handler}}
 	endpoint := connecttest.Handler(func(s *connect.Server) {
 		agentprivatev1connect.RegisterAgentServiceHandler(s, agenttransport.NewAgentHandler(app, "control"))
 	})
@@ -75,7 +75,7 @@ func TestExecutionArchiveRPCRequiresAStoppedWork(t *testing.T) {
 	require.Equal(t, domain.WorkClosed, closed.State)
 	require.Equal(t, before.LocatedLayout, closed.LocatedLayout)
 	require.Equal(t, before.HarnessProcess, closed.HarnessProcess, "archive keeps the last process facts")
-	create := command.NewCreateWorkHandler(time.Now, domain.BuiltInPlugins{}, &commandtest.PersonalVariables{}, f.agents, f.sessions, authorization, query.NewModelConfigurations(query.WorkModelOption{Selection: domain.WorkModelSelection{ConfigurationID: "deployment-default"}}), commandtest.StartCatalog(&creationCatalog{}, creationConnections{}), computertest.Checked(startupAuthority{}), creationPreparation(f.jdb, query.NewModelConfigurations(query.WorkModelOption{Selection: domain.WorkModelSelection{ConfigurationID: "deployment-default"}})))
+	create := command.NewCreateWorkHandler(time.Now, domain.BuiltInPlugins{}, &commandtest.PersonalVariables{}, f.agents, f.sessions, authorization, query.NewModelConfigurations(query.WorkModelOption{Selection: domain.WorkModelSelection{ConfigurationID: "deployment-default"}}), commandtest.StartCatalog(&creationCatalog{}, creationConnections{}), computertest.Checked(startupAuthority{}), creationPreparation(f.jdb, query.NewModelConfigurations(query.WorkModelOption{Selection: domain.WorkModelSelection{ConfigurationID: "deployment-default"}})), commandtest.NewTransactions())
 	created, err := create.Handle(ctx, command.CreateWork{WorkCaller: before.WorkCaller, WorkKey: domain.WorkKey{Kind: "case", ID: uuid.NewString()}, RequestID: uuid.NewString(), SubjectID: "owner", AgentID: before.AgentID})
 	require.NoError(t, err)
 	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(archive("owner", "control", created)), "a newly admitted Starting Work cannot be archived")
@@ -107,19 +107,30 @@ func TestExecutionArchiveRPCRequiresAStoppedWork(t *testing.T) {
 	require.NotContains(t, ids, created, "a closed Work leaves recovery; Storage owns its workspace reclamation")
 }
 
-// workReadBarrier runs after once the first read of a Work returns, before
-// its reader decides; no sleeps or fake SQL state.
+// workReadBarrier runs after once the at-th read of a Work returns, before
+// its reader decides; no sleeps or fake SQL state. A close reads the Work
+// twice: once to read its input buffer before its transaction, then inside
+// the transaction, whose read is the one a concurrent commit must follow.
 type workReadBarrier struct {
 	domain.AgentWorkRepository
 	after func()
-	done  *bool
+	at    int
+	reads *int
+}
+
+// closeReadBarrier runs after once a close read the Work inside its
+// transaction.
+func closeReadBarrier(works domain.AgentWorkRepository, after func()) workReadBarrier {
+	return workReadBarrier{AgentWorkRepository: works, after: after, at: 2, reads: new(int)}
 }
 
 func (r workReadBarrier) Get(ctx context.Context, id string) (*domain.AgentWork, error) {
 	work, err := r.AgentWorkRepository.Get(ctx, id)
-	if err == nil && !*r.done {
-		*r.done = true
-		r.after()
+	if err == nil {
+		*r.reads++
+		if *r.reads == r.at {
+			r.after()
+		}
 	}
 	return work, err
 }
@@ -143,13 +154,13 @@ func TestExecutionArchiveAndResumeCannotBothCommitFromStoppedRevision(t *testing
 			run := newRuns(t, f.jdb, f.sessions)
 			stoppedRun := run.latest(ctx, id)
 			authorization := access.NewWorkAuthorizer(infrastructure.NewWorkQueryRepository(f.jdb).WorkOwners)
-			resume := command.NewResumeWorkHandler(time.Now, observer, f.agents, authorization, computertest.Checked(startupAuthority{}), querytest.ProvidedModels(), commandtest.UnchangedPlugins{})
+			resume := command.NewResumeWorkHandler(time.Now, observer, f.agents, authorization, computertest.Checked(startupAuthority{}), querytest.ProvidedModels(), commandtest.UnchangedPlugins{}, commandtest.NewTransactions())
 			request := command.StartWork{SubjectID: "owner", WorkID: id, RequestID: uuid.NewString()}
 			var works domain.AgentWorkRepository = f.sessions
 			if resumeFirst {
-				works = workReadBarrier{AgentWorkRepository: f.sessions, done: new(bool), after: func() { require.NoError(t, resume.Handle(ctx, request)) }}
+				works = closeReadBarrier(f.sessions, func() { require.NoError(t, resume.Handle(ctx, request)) })
 			}
-			archive := command.NewCloseWorkHandler(works, authorization, run.executions, &commandtest.InputBuffer{})
+			archive := command.NewCloseWorkHandler(works, authorization, run.executions, &commandtest.InputBuffer{}, commandtest.NewTransactions())
 			err = archive.Handle(ctx, command.WorkControl{SubjectID: "owner", WorkID: id, RequestID: uuid.NewString()})
 			if resumeFirst {
 				require.ErrorIs(t, err, domain.ErrConcurrentModification)
@@ -185,7 +196,7 @@ func TestExecutionArchiveRecoversCloseFromAgentAfterCommitAcknowledgementLoss(t 
 	ctx := context.Background()
 	run := newRuns(t, f.jdb, f.sessions)
 	authorization := access.NewWorkAuthorizer(infrastructure.NewWorkQueryRepository(f.jdb).WorkOwners)
-	ref, err := continuedRef(id, command.NewResumeWorkHandler(time.Now, f.sessions, f.agents, authorization, computertest.Checked(startupAuthority{}), querytest.ProvidedModels(), commandtest.UnchangedPlugins{}).Handle(ctx, command.StartWork{SubjectID: "owner", WorkID: id, RequestID: uuid.NewString()}))
+	ref, err := continuedRef(id, command.NewResumeWorkHandler(time.Now, f.sessions, f.agents, authorization, computertest.Checked(startupAuthority{}), querytest.ProvidedModels(), commandtest.UnchangedPlugins{}, commandtest.NewTransactions()).Handle(ctx, command.StartWork{SubjectID: "owner", WorkID: id, RequestID: uuid.NewString()}))
 	require.NoError(t, err)
 	admitted := run.latest(ctx, ref)
 	require.NotNil(t, admitted, "the admitted start begins its execution")
@@ -197,7 +208,7 @@ func TestExecutionArchiveRecoversCloseFromAgentAfterCommitAcknowledgementLoss(t 
 	require.NoError(t, f.sessions.Save(ctx, failed))
 	lost := errors.New("archive save acknowledgement lost")
 	requestID := uuid.NewString()
-	err = command.NewCloseWorkHandler(archiveLostSave{f.sessions, lost}, authorization, run.executions, &commandtest.InputBuffer{}).Handle(ctx, command.WorkControl{SubjectID: "owner", WorkID: id, RequestID: requestID})
+	err = command.NewCloseWorkHandler(archiveLostSave{f.sessions, lost}, authorization, run.executions, &commandtest.InputBuffer{}, commandtest.NewTransactions()).Handle(ctx, command.WorkControl{SubjectID: "owner", WorkID: id, RequestID: requestID})
 	require.ErrorIs(t, err, lost)
 	unsent, err := run.executions.Latest(ctx, ref)
 	require.NoError(t, err)
@@ -212,7 +223,7 @@ func TestExecutionArchiveRecoversCloseFromAgentAfterCommitAcknowledgementLoss(t 
 	require.NoError(t, err)
 	require.Equal(t, domain.WorkClosing, closing.State)
 	require.Equal(t, requestID, closing.StopRequestReference)
-	recovery := command.NewRecoverWorkHandler(time.Now, sessions, &commandtest.InputBuffer{}, command.NewInputAcceptance(sessions, &commandtest.InputBuffer{}), &commandtest.InputSettlements{}, nil)
+	recovery := command.NewRecoverWorkHandler(time.Now, sessions, &commandtest.InputBuffer{}, command.NewInputAcceptance(sessions, &commandtest.InputBuffer{}, commandtest.NewTransactions()), commandtest.NewTransactions(), nil)
 	require.NoError(t, recovery.Handle(ctx, id))
 	stopped := newRuns(t, otherDB, sessions)
 	asked := stopped.latest(ctx, ref)

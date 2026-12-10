@@ -32,7 +32,7 @@ func variableChoiceHandler(t *testing.T, store *sessionStore) (*domain.AgentDefi
 	require.NotEmpty(t, agent.RepresentedPerson())
 	models := agentquery.NewModelConfigurations(agentquery.WorkModelOption{Selection: deploymentModel, ThinkingLevels: []string{"low"}, DefaultThinkingLevel: "low"})
 	computers := capacityCheck{others: []command.UsableComputer{{ID: managedComputer}}}
-	return agent, command.NewCreateWorkHandler(time.Now, domain.BuiltInPlugins{}, &unreadableVariables{}, agentStore{agent}, store, store, models, commandtest.StartCatalog(emptyPluginCatalog{}, authorizationcatalogtest.Empty{}), computers, store.preparation(models))
+	return agent, command.NewCreateWorkHandler(time.Now, domain.BuiltInPlugins{}, &unreadableVariables{}, agentStore{agent}, store, store, models, commandtest.StartCatalog(emptyPluginCatalog{}, authorizationcatalogtest.Empty{}), computers, store.preparation(models), commandtest.NewTransactions())
 }
 
 // A new Work of a represented person whose Personal Variables cannot be read

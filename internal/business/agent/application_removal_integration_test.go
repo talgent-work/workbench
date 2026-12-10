@@ -4,50 +4,63 @@ package agent_test
 
 import (
 	"context"
-	"log/slog"
 	"sync"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect/v2"
-	integrationmessage "github.com/go-jimu/components/ddd/message"
-	"github.com/go-jimu/components/taskqueue"
+	"github.com/go-jimu/components/event/outbox"
+	integrationmessage "github.com/go-jimu/components/message"
+	componenttask "github.com/go-jimu/components/task"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	accountintegrationv1 "github.com/talgent-work/contracts/gen/go/account/integration/v1"
 	agentprivatev1 "github.com/talgent-work/contracts/gen/go/agent/private/v1"
 	agentpublicv1 "github.com/talgent-work/contracts/gen/go/agent/public/v1"
+	"go.uber.org/fx"
 
+	"github.com/talgent-work/workbench/internal/business/agent"
 	"github.com/talgent-work/workbench/internal/business/agent/application"
 	"github.com/talgent-work/workbench/internal/business/agent/application/access"
 	"github.com/talgent-work/workbench/internal/business/agent/application/command/commandtest"
+	"github.com/talgent-work/workbench/internal/business/agent/application/eventhandler"
 	agenttask "github.com/talgent-work/workbench/internal/business/agent/application/task"
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
 	"github.com/talgent-work/workbench/internal/business/agent/transport/messagehandler"
-	"github.com/talgent-work/workbench/internal/business/agent/transport/taskprocessor"
 )
 
 // queuedTasks records the tasks a policy queues, with the options they were
 // queued under.
 type queuedTasks struct {
 	mu      sync.Mutex
-	tasks   []taskqueue.Task
+	tasks   []componenttask.Task
 	retries []int
 }
 
-func (q *queuedTasks) Enqueue(_ context.Context, task taskqueue.Task, opts ...taskqueue.EnqueueOption) error {
+func (q *queuedTasks) Enqueue(_ context.Context, task componenttask.Task, opts ...componenttask.EnqueueOption) error {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	q.tasks = append(q.tasks, task)
-	retries, _ := taskqueue.NewEnqueueOptions(opts...).MaxRetry()
+	retries, _ := componenttask.NewEnqueueOptions(opts...).MaxRetry()
 	q.retries = append(q.retries, retries)
 	return nil
 }
 
 // Account's Application Removed queues one bounded close per unclosed Work of
 // that Application, and nothing for another Application's or a person's
-// Work; each close stops a running Work first, as any close does.
+// Work; each close stops a running Work first, as any close does. The closes
+// are queued by the must-run handler of the removal's event, after the
+// removal committed, never inside its transaction.
 func TestARemovedApplicationsWorksAreClosed(t *testing.T) {
-	m := newLifecycleModule(t).start()
+	m := newLifecycleModule(t)
+	recorded := make(chan domain.ApplicationRemovalRecorded, 4)
+	m.options = append(m.options, fx.Invoke(fx.Annotate(func(ob *outbox.Outbox) error {
+		return outbox.Bind(ob, "agent.test-application-removal-recorded", func(_ context.Context, removed domain.ApplicationRemovalRecorded) error {
+			recorded <- removed
+			return nil
+		})
+	}, fx.ParamTags(agent.OutboxTag))))
+	m.start()
 	desk, billing := m.as("application", supportDesk), m.as("application", billingBot)
 	person := m.as("user", uuid.NewString())
 
@@ -77,12 +90,20 @@ func TestARemovedApplicationsWorksAreClosed(t *testing.T) {
 	require.NoError(t, err, "the Application reads its Work's stream while it exists")
 
 	queued := &queuedTasks{}
-	recovery := application.NewRecovery(m.app, queued, &commandtest.ObjectTasks{}, nil, nil, nil, nil, nil)
+	recovery := application.NewRecovery(m.app, queued, &commandtest.ObjectTasks{}, nil, nil, nil, nil, nil, m.inbox)
+	closes := eventhandler.NewRemovedApplicationCloses(recovery)
 	payload := &accountintegrationv1.ApplicationRemovedV1{EventId: uuid.NewString(), ApplicationId: supportDesk}
 	fact, err := integrationmessage.New(integrationmessage.KindOf(payload), payload, integrationmessage.WithKey(supportDesk))
 	require.NoError(t, err)
-	handler := messagehandler.NewApplicationRemovalHandler(recovery)
-	require.NoError(t, handler.Handle(m.ctx, fact))
+	handler := messagehandler.NewApplicationRemovedHandler(recovery)
+	require.NoError(t, handler.Handle(m.ctx, fact, payload))
+	require.NoError(t, handler.Handle(m.ctx, fact, payload), "a redelivered fact is applied once")
+	applied, err := m.db.Table("agent_inbox_records").Where("consumer = ? AND message_id = ?", application.ApplicationRemovedConsumer, fact.ID()).Count()
+	require.NoError(t, err)
+	require.EqualValues(t, 1, applied, "the removal commits with its Inbox record")
+	require.Empty(t, queued.tasks, "nothing is queued inside the removal's transaction")
+	removed := receiveRemoval(t, recorded)
+	require.Equal(t, supportDesk, removed.ApplicationID)
 
 	// Removed Application admits nothing: a stream it still holds is refused
 	// at its next re-admission, and so is every read and control.
@@ -93,25 +114,20 @@ func TestARemovedApplicationsWorksAreClosed(t *testing.T) {
 	_, err = desk.work.SendMessage(desk.ctx, &agentpublicv1.SendMessageRequest{WorkId: work, InputId: uuid.NewString(), Text: "late"})
 	require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
 
+	require.NoError(t, closes.Handle(m.ctx, removed))
 	require.Len(t, queued.tasks, 1, "only the removed Application's Work is closed")
 	task := queued.tasks[0]
-	require.Equal(t, agenttask.CloseRemovedApplicationWorkType, task.Type())
+	require.Equal(t, agenttask.CloseRemovedApplicationWork.Kind, task.Kind())
 	require.Equal(t, "agent:removed-application-work:"+work, task.ID())
 	require.Equal(t, agenttask.RemovedApplicationCloseRetries, queued.retries[0])
 
-	var close taskqueue.Processor
-	for _, processor := range taskprocessor.RecoveryProcessors(recovery, slog.Default()) {
-		if processor.TaskType() == agenttask.CloseRemovedApplicationWorkType {
-			close = processor
-		}
-	}
-	require.NotNil(t, close)
-	require.NoError(t, close.Process(m.ctx, task))
+	close := recoveryTask(t, recovery, agenttask.CloseRemovedApplicationWork.Kind)
+	require.NoError(t, close.Handle(m.ctx, task))
 	closing, err := m.app.Works.Get(m.ctx, work)
 	require.NoError(t, err)
 	require.Equal(t, domain.WorkStopping, closing.State, "a running Work stops before it closes")
 	require.NotEmpty(t, closing.CloseRequestReference, "the close applies once it has stopped")
-	require.NoError(t, close.Process(m.ctx, task), "a repeated close confirms it")
+	require.NoError(t, close.Handle(m.ctx, task), "a repeated close confirms it")
 
 	for i, owner := range []ownerClients{billing, person} {
 		view, err := owner.work.GetWork(owner.ctx, &agentpublicv1.GetWorkRequest{WorkId: others[i]})
@@ -122,8 +138,24 @@ func TestARemovedApplicationsWorksAreClosed(t *testing.T) {
 		require.Empty(t, untouched.CloseRequestReference, "another owner's Work is not closed")
 	}
 
+	again, err := integrationmessage.New(integrationmessage.KindOf(payload), payload, integrationmessage.WithKey(supportDesk))
+	require.NoError(t, err)
+	require.NoError(t, handler.Handle(m.ctx, again, payload), "another message of the fact asks again for the closes of the Works still unclosed")
 	queued.tasks, queued.retries = nil, nil
-	require.NoError(t, handler.Handle(m.ctx, fact), "a repeated fact queues the closes of the Works still unclosed")
+	require.NoError(t, closes.Handle(m.ctx, receiveRemoval(t, recorded)))
 	require.Len(t, queued.tasks, 1)
 	require.Equal(t, task.ID(), queued.tasks[0].ID(), "keyed by the Work, so the queued task absorbs it")
+}
+
+// receiveRemoval waits for the next ApplicationRemovalRecorded the module's
+// Outbox delivered after commit.
+func receiveRemoval(t *testing.T, recorded <-chan domain.ApplicationRemovalRecorded) domain.ApplicationRemovalRecorded {
+	t.Helper()
+	select {
+	case removed := <-recorded:
+		return removed
+	case <-time.After(30 * time.Second):
+		t.Fatal("the removal's event was not delivered after commit")
+		return domain.ApplicationRemovalRecorded{}
+	}
 }

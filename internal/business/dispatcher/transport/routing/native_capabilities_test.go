@@ -12,14 +12,13 @@ import (
 	dispatcherprivatev1 "github.com/talgent-work/contracts/gen/go/dispatcher/private/v1"
 	"github.com/talgent-work/contracts/gen/go/dispatcher/private/v1/dispatcherprivatev1connect"
 	"github.com/talgent-work/workbench/internal/business/dispatcher/application/command"
-	"github.com/talgent-work/workbench/internal/business/dispatcher/infrastructure/peer"
 )
 
 func TestCapabilitiesRouteToCurrentOwnerWithPrivateAuthentication(t *testing.T) {
 	receiver := &capabilityRouteReceiver{calls: make(chan call[dispatcherprivatev1.GetCapabilitiesRequest], 1)}
-	owner := serveNativeRoute(t, NewNativeExecutionHandler(receiver, &nativeRouteDirectory{owner: command.ExecutionOwner{Instance: "owner", Alive: true}}, "owner", "control", peer.NewNativeClients(http.DefaultClient)))
+	owner := serveNativeRoute(t, NewNativeExecutionHandler(receiver, &nativeRouteDirectory{owner: command.ExecutionOwner{Instance: "owner", Alive: true}}, "owner", "control", NewPeerClients(http.DefaultClient)))
 	lookups := make(chan string, 1)
-	ingress := serveNativeRoute(t, NewNativeExecutionHandler(&dispatcherprivatev1connect.UnimplementedExecutionServiceHandler{}, &nativeRouteDirectory{owner: command.ExecutionOwner{Instance: "owner", Addr: strings.TrimPrefix(owner.URL, "http://"), Alive: true}, lookups: lookups}, "ingress", "control", peer.NewNativeClients(http.DefaultClient)))
+	ingress := serveNativeRoute(t, NewNativeExecutionHandler(&dispatcherprivatev1connect.UnimplementedExecutionServiceHandler{}, &nativeRouteDirectory{owner: command.ExecutionOwner{Instance: "owner", Addr: strings.TrimPrefix(owner.URL, "http://"), Alive: true}, lookups: lookups}, "ingress", "control", NewPeerClients(http.DefaultClient)))
 	client := dispatcherprivatev1connect.NewExecutionServiceClient(connect.NewClient(connecthttp.NewTransport(ingress.Client(), ingress.URL)))
 	request := &dispatcherprivatev1.GetCapabilitiesRequest{WorkId: "work"}
 	_, err := client.GetCapabilities(t.Context(), request)

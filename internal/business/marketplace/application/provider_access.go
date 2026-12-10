@@ -3,7 +3,6 @@ package application
 import (
 	"context"
 	"errors"
-	"strings"
 	"time"
 
 	"github.com/talgent-work/workbench/internal/business/marketplace/application/query"
@@ -34,23 +33,32 @@ type ProviderAccessView struct {
 	AccessUnavailable bool
 }
 
-func (a *PersonalConnections) BeginPersonalAuthorization(ctx context.Context, input BeginProviderAuthorizationInput) (BeginProviderAuthorizationResult, error) {
-	if strings.TrimSpace(input.OwnerID) == "" {
-		return BeginProviderAuthorizationResult{}, ErrUnauthenticated
-	}
-	port, err := a.establishment(input.Provider)
+// BeginProviderAuthorization is an owner's request to connect a Provider,
+// returning to RedirectURI.
+type BeginProviderAuthorization struct {
+	Provider    domain.Provider
+	RedirectURI string
+}
+
+func (a *PersonalConnections) BeginPersonalAuthorization(ctx context.Context, requester Requester, begin BeginProviderAuthorization) (BeginProviderAuthorizationResult, error) {
+	owner, err := a.owners.Resolve(ctx, requester)
 	if err != nil {
 		return BeginProviderAuthorizationResult{}, err
 	}
-	return port.BeginProviderAuthorization(ctx, input)
+	port, err := a.establishment(begin.Provider)
+	if err != nil {
+		return BeginProviderAuthorizationResult{}, err
+	}
+	return port.BeginProviderAuthorization(ctx, BeginProviderAuthorizationInput{OwnerID: owner, Provider: begin.Provider, RedirectURI: begin.RedirectURI})
 }
 
 // ListAccessibleRepositories offers the repositories last observed as reachable
 // under the owner's authorization, without asking the Provider. The Provider
 // still decides each actual access when a repository is used.
-func (a *PersonalConnections) ListAccessibleRepositories(ctx context.Context, actor string, provider domain.Provider) ([]ProviderRepository, error) {
-	if strings.TrimSpace(actor) == "" {
-		return nil, ErrUnauthenticated
+func (a *PersonalConnections) ListAccessibleRepositories(ctx context.Context, requester Requester, provider domain.Provider) ([]ProviderRepository, error) {
+	actor, err := a.owners.Resolve(ctx, requester)
+	if err != nil {
+		return nil, err
 	}
 	auth, err := a.authorizations.GetByOwnerAndProvider(ctx, actor, provider)
 	if errors.Is(err, domain.ErrProviderNotFound) {
@@ -67,12 +75,20 @@ func (a *PersonalConnections) ListAccessibleRepositories(ctx context.Context, ac
 
 // GetProviderAccess describes the connection and its last observed reach.
 // Permissions are those granted when observed, or those connecting requests.
-func (a *PersonalConnections) GetProviderAccess(ctx context.Context, actor string, provider domain.Provider) (ProviderAccessView, error) {
+func (a *PersonalConnections) GetProviderAccess(ctx context.Context, requester Requester, provider domain.Provider) (ProviderAccessView, error) {
+	actor, err := a.owners.Resolve(ctx, requester)
+	if err != nil {
+		return ProviderAccessView{}, err
+	}
+	return a.providerAccess(ctx, actor, provider)
+}
+
+func (a *PersonalConnections) providerAccess(ctx context.Context, actor string, provider domain.Provider) (ProviderAccessView, error) {
 	declaration, err := a.declared(provider)
 	if err != nil {
 		return ProviderAccessView{}, err
 	}
-	state, err := a.GetPersonalConnection(ctx, actor, provider)
+	state, err := a.queries.GetProviderConnectionState(ctx, actor, provider)
 	if err != nil {
 		return ProviderAccessView{}, err
 	}
@@ -100,9 +116,10 @@ func (a *PersonalConnections) GetProviderAccess(ctx context.Context, actor strin
 // RefreshProviderAccess observes the owner's reach now, on the owner's request.
 // A failed observation keeps the last observed reach and reports it as
 // unavailable.
-func (a *PersonalConnections) RefreshProviderAccess(ctx context.Context, actor string, provider domain.Provider) (ProviderAccessView, error) {
-	if strings.TrimSpace(actor) == "" {
-		return ProviderAccessView{}, ErrUnauthenticated
+func (a *PersonalConnections) RefreshProviderAccess(ctx context.Context, requester Requester, provider domain.Provider) (ProviderAccessView, error) {
+	actor, err := a.owners.Resolve(ctx, requester)
+	if err != nil {
+		return ProviderAccessView{}, err
 	}
 	auth, err := a.authorizations.GetByOwnerAndProvider(ctx, actor, provider)
 	if err != nil && !errors.Is(err, domain.ErrProviderNotFound) {
@@ -112,7 +129,7 @@ func (a *PersonalConnections) RefreshProviderAccess(ctx context.Context, actor s
 	if auth != nil && auth.IsActive() {
 		observeErr = a.ObserveAccessScope(ctx, auth.ID)
 	}
-	view, err := a.GetProviderAccess(ctx, actor, provider)
+	view, err := a.providerAccess(ctx, actor, provider)
 	if err != nil {
 		return ProviderAccessView{}, err
 	}

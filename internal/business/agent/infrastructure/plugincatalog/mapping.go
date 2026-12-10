@@ -2,9 +2,9 @@ package plugincatalog
 
 import (
 	"encoding/json"
-	"errors"
 	"slices"
 
+	"github.com/samber/oops"
 	marketplacepublicv1 "github.com/talgent-work/contracts/gen/go/marketplace/public/v1"
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
 	"github.com/talgent-work/workbench/internal/pkg/pluginconfig"
@@ -27,7 +27,7 @@ func typedValue(value any) any {
 
 func personalPlugin(record *marketplacepublicv1.InstalledPlugin) (domain.PersonalPlugin, error) {
 	if record == nil || record.GetSlug() == "" {
-		return domain.PersonalPlugin{}, errors.New("agent: Marketplace returned an invalid personal plugin")
+		return domain.PersonalPlugin{}, oops.New("agent: Marketplace returned an invalid personal plugin")
 	}
 	configuration := pluginconfig.Configuration{}
 	for name, value := range record.GetConfiguration().AsMap() {
@@ -39,14 +39,14 @@ func personalPlugin(record *marketplacepublicv1.InstalledPlugin) (domain.Persona
 // pluginRelease maps a resolved release, which the named catalog publishes.
 func pluginRelease(record *marketplacepublicv1.PluginRelease, catalogName string) (domain.PluginRelease, error) {
 	if record == nil {
-		return domain.PluginRelease{}, errors.New("agent: Marketplace omitted a release")
+		return domain.PluginRelease{}, oops.New("agent: Marketplace omitted a release")
 	}
 	var native struct {
 		Name    string `json:"name"`
 		Version string `json:"version"`
 	}
 	if json.Unmarshal(record.GetNativeEntry(), &native) != nil || native.Name != record.GetSlug() || (native.Version != "" && native.Version != record.GetVersion()) {
-		return domain.PluginRelease{}, errors.New("agent: Marketplace returned an inconsistent native entry")
+		return domain.PluginRelease{}, oops.New("agent: Marketplace returned an inconsistent native entry")
 	}
 	release := domain.PluginRelease{CatalogName: catalogName, Slug: record.GetSlug(), Source: record.GetSource(), Version: record.GetVersion(), RetrievalRef: record.GetRetrievalRef(), NativeEntry: slices.Clone(record.GetNativeEntry()), Parameters: pluginconfig.ParameterDeclarations{}}
 	for _, component := range record.GetSkills() {

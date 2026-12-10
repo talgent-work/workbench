@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
 	"github.com/talgent-work/workbench/internal/testsupport/connectorcatalogtest"
+	"github.com/talgent-work/workbench/internal/testsupport/eventtest"
 )
 
 // visibleWork is a Work with the definition whose Owners govern it.
@@ -39,7 +40,7 @@ func humanWork(t *testing.T) visibleWork {
 
 var member = domain.ReaderAdmission{WorkCaller: domain.WorkCaller{Kind: "project", ID: "project-a"}}
 
-func drained(work visibleWork) []domain.Event { return work.Events.Drain() }
+func drained(work visibleWork) []domain.Event { return eventtest.Stripped(work.Events.Drain()) }
 
 func TestDefinitionDeclaresTheVisibilityItsWorksCapture(t *testing.T) {
 	input := domain.AgentDefinitionInput{Owners: []string{"owner"}, Purpose: "project_coordination", UsageScope: domain.UsageScope{Kind: "project", Reference: "project-a"}, Visibility: domain.VisibilityRule{Public: true}}
@@ -125,7 +126,7 @@ func TestWorkShareGrantIsIdempotentAndRevocationIsRecorded(t *testing.T) {
 	require.True(t, changed)
 	require.Empty(t, work.WorkShares)
 	events := drained(work)
-	require.Equal(t, []domain.Event{domain.WorkShareRevoked{WorkID: work.ID, ReaderID: "reader", OccurredAt: events[0].(domain.WorkShareRevoked).OccurredAt}}, events)
+	require.Equal(t, []domain.Event{domain.WorkShareRevoked{WorkID: work.ID, ReaderID: "reader"}}, events)
 }
 
 func TestRevokingAnAbsentShareChangesNothing(t *testing.T) {

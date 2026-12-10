@@ -14,6 +14,9 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/go-jimu/components/logging"
+	"github.com/samber/oops"
+
 	collogspb "go.opentelemetry.io/proto/otlp/collector/logs/v1"
 	coltracepb "go.opentelemetry.io/proto/otlp/collector/trace/v1"
 	"google.golang.org/protobuf/proto"
@@ -139,7 +142,7 @@ func readBody(w http.ResponseWriter, r *http.Request) ([]byte, int, error) {
 // platform is logged without the token.
 func (h handler) reject(w http.ResponseWriter, r *http.Request, status int, message string, cause error) {
 	if cause != nil && !errors.Is(cause, context.Canceled) {
-		h.logger.WarnContext(r.Context(), "managed telemetry not forwarded", slog.Int("status", status), slog.Any("error", cause))
+		h.logger.WarnContext(r.Context(), "managed telemetry not forwarded", slog.Int("status", status), logging.Error(cause))
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	http.Error(w, message, status)
@@ -153,7 +156,8 @@ func attributeTraces(body []byte, attributes map[string]string) ([]byte, error) 
 	for _, spans := range request.GetResourceSpans() {
 		spans.Resource = attributed(spans.GetResource(), attributes)
 	}
-	return proto.Marshal(&request)
+	encoded, err := proto.Marshal(&request)
+	return encoded, oops.Wrap(err)
 }
 
 func attributeLogs(body []byte, attributes map[string]string) ([]byte, error) {
@@ -164,5 +168,6 @@ func attributeLogs(body []byte, attributes map[string]string) ([]byte, error) {
 	for _, logs := range request.GetResourceLogs() {
 		logs.Resource = attributed(logs.GetResource(), attributes)
 	}
-	return proto.Marshal(&request)
+	encoded, err := proto.Marshal(&request)
+	return encoded, oops.Wrap(err)
 }

@@ -2,8 +2,12 @@ package command
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"strings"
+
+	"github.com/go-jimu/components/logging"
+	"github.com/samber/oops"
 
 	"github.com/talgent-work/workbench/internal/business/agent/application/access"
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
@@ -45,19 +49,37 @@ func resolveStartupCapabilities(ctx context.Context, catalog MarketplacePort, ca
 	if defaultsOwner != "" {
 		input.EnabledConnectors = connectors.EnabledConnectors
 	}
-	slugs, err := input.SelectedSlugs()
+	input, releases, err := ResolveSelectedReleases(ctx, catalog, catalogUser, input)
 	if err != nil {
 		return domain.CapabilitySnapshot{}, err
+	}
+	return domain.NewCapabilitySnapshot(input, releases)
+}
+
+// ResolveSelectedReleases resolves the current release of each Plugin the
+// input selects, as catalogUser sees the catalog. It returns the input without
+// each withdrawn Plugin that only the owner's installation selected
+// (WithoutWithdrawnDefault), with the releases in selection order.
+func ResolveSelectedReleases(ctx context.Context, catalog MarketplacePort, catalogUser string, input domain.StartupCapabilityInput) (domain.StartupCapabilityInput, []domain.PluginRelease, error) {
+	slugs, err := input.SelectedSlugs()
+	if err != nil {
+		return input, nil, err
 	}
 	releases := make([]domain.PluginRelease, 0, len(slugs))
 	for _, slug := range slugs {
 		release, err := catalog.ResolvePlugin(ctx, catalogUser, slug)
+		if errors.Is(err, domain.ErrPluginNotPublished) {
+			if rest, left := input.WithoutWithdrawnDefault(slug); left {
+				input = rest
+				continue
+			}
+		}
 		if err != nil {
-			return domain.CapabilitySnapshot{}, err
+			return input, nil, err
 		}
 		releases = append(releases, release)
 	}
-	return domain.NewCapabilitySnapshot(input, releases)
+	return input, releases, nil
 }
 
 // PluginUpgrades reads the current release declarations of each Plugin a
@@ -95,11 +117,11 @@ func (u *CatalogPluginUpgrades) CurrentReleases(ctx context.Context, catalogUser
 	for _, plugin := range capabilities.Plugins {
 		release, err := u.catalog.ResolvePlugin(ctx, catalogUser, plugin.Release.Slug)
 		if ctxErr := ctx.Err(); ctxErr != nil {
-			return nil, ctxErr
+			return nil, oops.Wrap(ctxErr)
 		}
 		if err != nil {
 			u.logger.WarnContext(ctx, "plugin's current release could not be resolved; the start uses the declarations the Work last took",
-				slog.String("plugin", plugin.Release.Slug), slog.String("last_taken_version", plugin.Release.Version), slog.Any("error", err))
+				slog.String("plugin", plugin.Release.Slug), slog.String("last_taken_version", plugin.Release.Version), logging.Error(err))
 			continue
 		}
 		releases = append(releases, release)

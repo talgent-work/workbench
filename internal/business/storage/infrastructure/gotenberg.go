@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/go-jimu/components/logging"
 	"github.com/samber/oops"
 
 	"github.com/talgent-work/workbench/internal/business/storage/application"
@@ -60,7 +61,7 @@ func (g *Gotenberg) Render(ctx context.Context, name string, content io.Reader, 
 	request.Header.Set("Content-Type", contentType)
 	response, err := g.client.Do(request)
 	if err != nil {
-		g.logger.WarnContext(ctx, "converter unreachable", "error", err)
+		g.logger.WarnContext(ctx, "converter unreachable", logging.Error(err))
 		return unreachable(ctx, err), nil, nil
 	}
 	defer response.Body.Close()
@@ -120,7 +121,7 @@ func (g *Gotenberg) keepRendering(ctx context.Context, body io.Reader, pdfLimit 
 	size, err := io.Copy(spool, io.LimitReader(body, pdfLimit+1))
 	if err != nil {
 		discard()
-		g.logger.WarnContext(ctx, "converter answer cut short", "error", err)
+		g.logger.WarnContext(ctx, "converter answer cut short", logging.Error(err))
 		return domain.ConverterResult{Outcome: domain.ConverterUnavailable}, nil, nil
 	}
 	result := domain.ConverterResult{Outcome: domain.ConverterRendered, PDFBytes: size}

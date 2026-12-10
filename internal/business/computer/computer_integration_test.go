@@ -11,6 +11,7 @@ import (
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
 	"github.com/alicebob/miniredis/v2"
+	"github.com/go-jimu/components/message"
 	goredis "github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/fx"
@@ -27,8 +28,13 @@ import (
 	"github.com/talgent-work/contracts/gen/go/computer/public/v1/computerpublicv1connect"
 	"github.com/talgent-work/workbench/internal/business/computer"
 	"github.com/talgent-work/workbench/internal/pkg/authn"
+	"github.com/talgent-work/workbench/internal/pkg/database"
+	"github.com/talgent-work/workbench/internal/pkg/eventbus"
+	"github.com/talgent-work/workbench/internal/pkg/runtimes"
 	"github.com/talgent-work/workbench/internal/testsupport/connecttest"
 	"github.com/talgent-work/workbench/internal/testsupport/mysqltest"
+	"github.com/talgent-work/workbench/internal/testsupport/relaytest"
+	"github.com/talgent-work/workbench/internal/testsupport/runtimetest"
 )
 
 type clients struct {
@@ -39,6 +45,12 @@ type clients struct {
 	// strangers calls the connection contract with a control token Computer
 	// does not accept.
 	strangers computerprivatev1connect.ConnectionServiceClient
+	// published are the messages Computer's Relay published.
+	published *relaytest.Published
+	// db is Computer's database.
+	db *xorm.Engine
+	// runtimes name what Computer runs in the process's lifecycle Group.
+	runtimes []string
 }
 
 func start(t *testing.T) clients {
@@ -54,11 +66,20 @@ func start(t *testing.T) clients {
 		ID: "01a19bc3-075a-7c57-b42b-7fdf73b611ed", Name: "Test Cloud", Namespace: "sandboxes", QuotaName: "executions",
 		Demand: map[string]string{"requests.cpu": "1", "requests.memory": "1Gi"},
 	}}
+	published := &relaytest.Published{}
+	var running []string
 	app := fx.New(computer.Module, fx.NopLogger,
-		server.Option(), fx.Supply(slog.Default(), config),
+		fx.Invoke(fx.Annotate(func(all []runtimes.Runtime) {
+			for _, runtime := range runtimes.Ordered(all) {
+				running = append(running, runtime.Name)
+			}
+		}, fx.ParamTags(runtimes.Tag))),
+		server.Option(), fx.Supply(slog.Default(), config, eventbus.OutboxOption{PollInterval: database.Duration(20 * time.Millisecond)}),
+		fx.Provide(func() message.Publisher { return published }),
 		mysqltest.Provide(t, "workbench", db),
 		fx.Provide(func() kubernetes.Interface { return kube }),
 		fx.Provide(func() *goredis.Client { return goredis.NewClient(&goredis.Options{Addr: redis.Addr()}) }),
+		runtimetest.Option(),
 	)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -71,6 +92,9 @@ func start(t *testing.T) clients {
 		connections:  computerprivatev1connect.NewConnectionServiceClient(connect.NewClient(connecthttp.NewTransport(server.Client(), server.URL), control)),
 		admission:    computerprivatev1connect.NewAdmissionServiceClient(connect.NewClient(connecthttp.NewTransport(server.Client(), server.URL), control)),
 		strangers:    computerprivatev1connect.NewConnectionServiceClient(connect.NewClient(connecthttp.NewTransport(server.Client(), server.URL), header("Authorization", "Bearer wrong"))),
+		published:    published,
+		db:           db,
+		runtimes:     running,
 	}
 }
 
@@ -99,6 +123,13 @@ const (
 	person = "0195f3c1-0000-7000-8000-000000000001"
 	other  = "0195f3c1-0000-7000-8000-000000000002"
 )
+
+// Computer's presence sweep runs in the lifecycle Group after its Relay, so
+// a sweep that stops on its own stops the process.
+func TestThePresenceSweepRunsInTheLifecycleGroup(t *testing.T) {
+	c := start(t)
+	require.Equal(t, []string{"computer.outbox", "computer.presence-sweep"}, c.runtimes)
+}
 
 func TestAPersonRegistersAMachineAndSeesItOnline(t *testing.T) {
 	c := start(t)

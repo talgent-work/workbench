@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	integrationmessage "github.com/go-jimu/components/ddd/message"
+	"github.com/go-jimu/components/message"
 
 	storageintegrationv1 "github.com/talgent-work/contracts/gen/go/storage/integration/v1"
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
@@ -24,9 +24,9 @@ var fileOperations = map[storageintegrationv1.FileOperation]domain.FileOperation
 	storageintegrationv1.FileOperation_FILE_OPERATION_DELETED:  domain.FileDeleted,
 }
 
-// FileChangedHandler consumes Storage's File Change Published Fact. Agent
-// claims the Directory by its owner and name whatever the operation; only
-// the Works reading it as their located inputs follow it.
+// FileChangedHandler receives Storage's File Changed. Agent claims the
+// Directory by its owner and name whatever the operation; only the Works
+// reading it as their located inputs follow it.
 type FileChangedHandler struct {
 	changes InputChanges
 }
@@ -35,15 +35,11 @@ func NewFileChangedHandler(changes InputChanges) *FileChangedHandler {
 	return &FileChangedHandler{changes: changes}
 }
 
-func (h *FileChangedHandler) Listening() []integrationmessage.Kind {
-	return []integrationmessage.Kind{integrationmessage.KindOf(&storageintegrationv1.FileChangedV1{})}
-}
-
-func (h *FileChangedHandler) Handle(ctx context.Context, msg integrationmessage.Message) error {
-	changed, ok := msg.Payload().(*storageintegrationv1.FileChangedV1)
-	if !ok || changed == nil {
-		return fmt.Errorf("agent file changed: unexpected payload %T", msg.Payload())
-	}
+// Handle tells the Works reading the Directory of the change. A Directory
+// without an owner is no one's inputs, and its change reaches no Work. A
+// change that names no file, operation or time can never be told: it breaks
+// Storage's contract and fails for good.
+func (h *FileChangedHandler) Handle(ctx context.Context, _ message.Message, changed *storageintegrationv1.FileChangedV1) error {
 	directory := domain.Directory{Name: changed.GetDirectory().GetName()}
 	for _, owner := range changed.GetDirectory().GetOwner() {
 		directory.Owner = append(directory.Owner, domain.OwnerFact{Condition: domain.LocatorCondition(owner.GetCondition()), Value: owner.GetValue()})
@@ -55,10 +51,8 @@ func (h *FileChangedHandler) Handle(ctx context.Context, msg integrationmessage.
 	if changed.GetOccurredAt() != nil {
 		change.At = changed.GetOccurredAt().AsTime()
 	}
-	// A change that names no file, operation or time can never be told, so
-	// the consumer drops it at once instead of handling it again.
 	if err := change.Validate(); err != nil {
-		return fmt.Errorf("%w: agent file changed %q: %w", integrationmessage.ErrPermanent, change.ID, err)
+		return fmt.Errorf("%w: agent file changed %q: %w", message.ErrPermanent, change.ID, err)
 	}
 	return h.changes.InputsChanged(ctx, change)
 }

@@ -9,8 +9,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/go-jimu/components/logging"
+	"github.com/samber/oops"
+
 	dispatcherpublicv1 "github.com/talgent-work/contracts/gen/go/dispatcher/public/v1"
-	streamgatewaypublicv1 "github.com/talgent-work/contracts/gen/go/streamgateway/public/v1"
 )
 
 const (
@@ -42,7 +44,7 @@ type DiagnosticPublisher interface {
 
 // DraftPublisher tells live readers part or all of a Message Draft.
 type DraftPublisher interface {
-	PublishDraft(ctx context.Context, frame *streamgatewaypublicv1.MessageDraftFrame) error
+	PublishDraft(ctx context.Context, draft Draft) error
 }
 
 type delivery struct {
@@ -72,7 +74,7 @@ type Sink struct {
 
 func NewSink(log MessageLog, live LivePublisher, diagnostics DiagnosticPublisher, drafts DraftPublisher, logger *slog.Logger) (*Sink, error) {
 	if log == nil || live == nil || diagnostics == nil || drafts == nil || logger == nil {
-		return nil, errors.New("dispatcher: message delivery dependencies required")
+		return nil, oops.New("dispatcher: message delivery dependencies required")
 	}
 	s := &Sink{log: log, live: live, diagnostics: diagnostics, drafts: drafts, logger: logger.With("component", "dispatcher.message_delivery"),
 		queue: make(chan delivery, queueCapacity), published: make(chan *dispatcherpublicv1.UnifiedMessage, queueCapacity), closed: make(chan struct{}), done: make(chan struct{})}
@@ -113,7 +115,7 @@ func (s *Sink) DeliverResult(ctx context.Context, msg *dispatcherpublicv1.Unifie
 	case <-s.closed:
 		return ErrSinkClosed
 	case <-ctx.Done():
-		return ctx.Err()
+		return oops.Wrap(ctx.Err())
 	}
 	select {
 	case err := <-appended:
@@ -127,7 +129,7 @@ func (s *Sink) DeliverResult(ctx context.Context, msg *dispatcherpublicv1.Unifie
 			return ErrSinkClosed
 		}
 	case <-ctx.Done():
-		return ctx.Err()
+		return oops.Wrap(ctx.Err())
 	}
 }
 
@@ -140,8 +142,8 @@ func (s *Sink) PublishNotice(ctx context.Context, workID, reason, message string
 // PublishDraft tells live readers part or all of a Message Draft. It never
 // enters the message log or its queue: a frame that cannot be published is
 // lost, and the next frame at offset 0 recovers it.
-func (s *Sink) PublishDraft(ctx context.Context, frame *streamgatewaypublicv1.MessageDraftFrame) error {
-	return s.drafts.PublishDraft(ctx, frame)
+func (s *Sink) PublishDraft(ctx context.Context, draft Draft) error {
+	return s.drafts.PublishDraft(ctx, draft)
 }
 
 // Close appends what is queued and stops the sink.
@@ -151,7 +153,7 @@ func (s *Sink) Close(ctx context.Context) error {
 	case <-s.done:
 		return nil
 	case <-ctx.Done():
-		return ctx.Err()
+		return oops.Wrap(ctx.Err())
 	}
 }
 
@@ -241,10 +243,10 @@ func (s *Sink) publishFailure(ctx context.Context, messages []*dispatcherpublicv
 			continue
 		}
 		told[work] = true
-		s.logger.WarnContext(ctx, "UnifiedMessage delivery failed", "agent_work_id", work, "messages", len(messages), "failure_kind", reason, "error", cause)
+		s.logger.WarnContext(ctx, "UnifiedMessage delivery failed", "agent_work_id", work, "messages", len(messages), "failure_kind", reason, logging.Error(cause))
 		diagnostic := Diagnostic{AgentWorkID: work, Severity: "error", Reason: reason, Message: "UnifiedMessage delivery failed", OccurredAt: time.Now().UTC()}
 		if err := s.diagnostics.PublishDiagnostic(ctx, diagnostic); err != nil {
-			s.logger.WarnContext(ctx, "publish delivery diagnostic failed", "agent_work_id", work, "failure_kind", reason, "error", err)
+			s.logger.WarnContext(ctx, "publish delivery diagnostic failed", "agent_work_id", work, "failure_kind", reason, logging.Error(err))
 		}
 	}
 }

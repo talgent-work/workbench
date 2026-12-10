@@ -1,12 +1,12 @@
 package execution
 
 import (
-	"errors"
 	"fmt"
 	"maps"
 	"regexp"
 	"slices"
 
+	"github.com/samber/oops"
 	"github.com/talgent-work/workbench/internal/business/agent/application/command"
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
 )
@@ -37,7 +37,7 @@ var errModelConfigurationNotProvided = fmt.Errorf("%w: it is not provided", doma
 // credential nor override what the Model Configuration decides.
 func validateModelTemplates(models command.PlatformCatalogPort) error {
 	if models == nil {
-		return errors.New("agent: the platform's model configurations are required")
+		return oops.New("agent: the platform's model configurations are required")
 	}
 	for _, model := range models.ProvidedModels() {
 		template := model.Template
@@ -48,7 +48,7 @@ func validateModelTemplates(models command.PlatformCatalogPort) error {
 		}
 		for key := range template.Environment {
 			if slices.Contains(modelManagedEnvironment, key) || slices.Contains(sandboxSecretEnvironment, key) || credentialName.MatchString(key) {
-				return fmt.Errorf("agent: model template %q cannot set %s", template.ID, key)
+				return oops.Errorf("agent: model template %q cannot set %s", template.ID, key)
 			}
 		}
 	}

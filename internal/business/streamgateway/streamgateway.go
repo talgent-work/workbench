@@ -3,8 +3,11 @@ package streamgateway
 
 import (
 	"net/http"
+	"net/url"
+	"strings"
 
 	"connectrpc.com/connect/v2"
+	"github.com/samber/oops"
 	"go.uber.org/fx"
 
 	"github.com/talgent-work/contracts/gen/go/streamgateway/public/v1/streamgatewaypublicv1connect"
@@ -23,6 +26,19 @@ type AgentConfig struct {
 	ControlToken string `json:"control-token" yaml:"control-token" toml:"control-token"`
 }
 
+// Validate refuses a section the Work access client cannot start from: it
+// calls Agent at an absolute http(s) address with the control token.
+func (c AgentConfig) Validate() error {
+	address, err := url.Parse(strings.TrimSpace(c.Address))
+	if err != nil || address.Host == "" || (address.Scheme != "http" && address.Scheme != "https") {
+		return oops.New("streamgateway: agent address must be an absolute http(s) URL")
+	}
+	if strings.TrimSpace(c.ControlToken) == "" {
+		return oops.New("streamgateway: agent control-token is required")
+	}
+	return nil
+}
+
 // LiveConfig bounds the live streams one process serves; a zero field takes
 // its default.
 type LiveConfig = query.WatchStreamOptions
@@ -30,7 +46,7 @@ type LiveConfig = query.WatchStreamOptions
 // Module assembles streamgateway. Runtime modules in cmd/streamgateway provide
 // ClickHouse, NATS, logging, and HTTP dependencies.
 var Module = fx.Module(
-	"service.streamgateway",
+	"business.streamgateway",
 	fx.Provide(unifiedmessagelog.NewLazyClickHouseReader),
 	fx.Provide(fx.Annotate(
 		func(client *http.Client, cfg AgentConfig) (*infrastructure.WorkAccess, error) {

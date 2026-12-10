@@ -215,14 +215,6 @@ func TestBuildMetricBucketsQueryAnchorsBucketsToStartTime(t *testing.T) {
 }
 
 func TestClickHouseMigrationUsesDedicatedPrincipal(t *testing.T) {
-	initRaw, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "..", "deploy", "middleware", "init", "clickhouse", "001-trace.sql"))
-	if err != nil {
-		t.Fatalf("read ClickHouse init SQL: %v", err)
-	}
-	if strings.Contains(string(initRaw), "DROP TABLE") {
-		t.Fatal("OTEL collection principal must not receive DROP TABLE")
-	}
-
 	bootstrapRaw, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "..", "scripts", "deploy", "bootstrap-clickhouse.sh"))
 	if err != nil {
 		t.Fatalf("read ClickHouse bootstrap script: %v", err)

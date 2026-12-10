@@ -34,13 +34,13 @@ type RequiredResponseReader func(context.Context, string) (bool, error)
 
 type GetWorkHandler struct {
 	requiredResponse RequiredResponseReader
-	definitions      domain.AgentDefinitionRepository
+	definitions      AgentDefinitionReader
 	access           access.WorkAuthorizer
-	repository       domain.AgentWorkRepository
+	repository       AgentWorkReader
 	assemble         func(*domain.AgentWork, *domain.AgentDefinition) AgentWork
 }
 
-func NewGetWorkHandler(definitions domain.AgentDefinitionRepository, repository domain.AgentWorkRepository, authorization access.WorkAuthorizer, assemble func(*domain.AgentWork, *domain.AgentDefinition) AgentWork, requiredResponse RequiredResponseReader) *GetWorkHandler {
+func NewGetWorkHandler(definitions AgentDefinitionReader, repository AgentWorkReader, authorization access.WorkAuthorizer, assemble func(*domain.AgentWork, *domain.AgentDefinition) AgentWork, requiredResponse RequiredResponseReader) *GetWorkHandler {
 	return &GetWorkHandler{definitions: definitions, repository: repository, access: authorization, assemble: assemble, requiredResponse: requiredResponse}
 }
 

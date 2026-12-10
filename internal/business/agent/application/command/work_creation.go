@@ -150,7 +150,7 @@ func (h *CreateWorkHandler) create(ctx context.Context, request CreateWork) (str
 	// created under; a competing registration of the same identity or a
 	// changed definition is a concurrent modification, after which the
 	// next attempt finds the Work or creates it again.
-	if err := h.sessions.Save(ctx, work); err != nil {
+	if err := CommitWork(ctx, h.tx, h.sessions, work); err != nil {
 		return "", err
 	}
 	// The start's execution begins once the Work commits; everything after

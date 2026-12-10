@@ -1,6 +1,9 @@
 package domain
 
-import "strings"
+import (
+	"strings"
+	"time"
+)
 
 // ApplicationScopeKind is the usage scope of an Application's definition.
 const ApplicationScopeKind = "application"
@@ -68,4 +71,27 @@ func (a *AgentDefinition) admitsApplicationOwner(requester DefinitionRequester) 
 // Application Owner (Soul authorship, Application Owner configuration).
 func (a *AgentDefinition) admitsConfiguration(requester DefinitionRequester) bool {
 	return a.IsOwner(requester.ID) || a.admitsApplicationOwner(requester)
+}
+
+// EventKindApplicationRemovalRecorded is the kind of ApplicationRemovalRecorded.
+const EventKindApplicationRemovalRecorded EventKind = "agent.definition.application_removal_recorded"
+
+// ApplicationRemovalRecorded records that an Application's Agent learned its
+// Application was removed: every Work of the Application not closed yet is
+// to be closed (Close removed Application's Works). It commits with the
+// removal, so the closes are queued after commit and never for a removal
+// that rolled back.
+type ApplicationRemovalRecorded struct {
+	EventID       string    `json:"event_id"`
+	OccurredAt    time.Time `json:"occurred_at"`
+	AgentID       string    `json:"agent_id"`
+	ApplicationID string    `json:"application_id"`
+}
+
+func (ApplicationRemovalRecorded) Kind() EventKind   { return EventKindApplicationRemovalRecorded }
+func (e ApplicationRemovalRecorded) Key() string     { return e.AgentID }
+func (e ApplicationRemovalRecorded) eventID() string { return e.EventID }
+func (e ApplicationRemovalRecorded) named(id string, at time.Time) Event {
+	e.EventID, e.OccurredAt = id, at
+	return e
 }

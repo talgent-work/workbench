@@ -9,10 +9,10 @@ import (
 // PersonalVariablesHandler reads a person's own Personal Variables: names
 // for a list, one value at a time on request.
 type PersonalVariablesHandler struct {
-	sets domain.PersonalVariableSetRepository
+	sets PersonalVariableSetReader
 }
 
-func NewPersonalVariablesHandler(sets domain.PersonalVariableSetRepository) *PersonalVariablesHandler {
+func NewPersonalVariablesHandler(sets PersonalVariableSetReader) *PersonalVariablesHandler {
 	return &PersonalVariablesHandler{sets: sets}
 }
 

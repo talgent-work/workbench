@@ -42,7 +42,7 @@ type ManagedReconciliation struct {
 
 func NewManagedReconciliation(db *jimuxorm.DB, machines *ManagedComputers, sessions domain.AgentWorkRepository) (*ManagedReconciliation, error) {
 	if db == nil || machines == nil || sessions == nil {
-		return nil, errors.New("agent: executions, Managed Computers and Works are required for reconciliation")
+		return nil, oops.New("agent: executions, Managed Computers and Works are required for reconciliation")
 	}
 	return &ManagedReconciliation{records: records{db: db}, machines: machines, sessions: sessions}, nil
 }

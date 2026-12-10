@@ -8,7 +8,7 @@ import (
 
 func readInitSchema(t *testing.T) string {
 	t.Helper()
-	body, err := os.ReadFile("../../../../../deploy/middleware/init/mysql/001_workbench.sql")
+	body, err := os.ReadFile("../../../../../migrations/mysql-workbench/schema.sql")
 	if err != nil {
 		t.Fatalf("read init schema: %v", err)
 	}

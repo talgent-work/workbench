@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 
+	"github.com/go-jimu/components/logging"
 	"github.com/talgent-work/workbench/internal/business/marketplace/application/query"
 )
 
@@ -42,7 +43,7 @@ func (a *Application) publisherNames(ctx context.Context, owners []query.Connect
 	if len(people) > 0 {
 		found, err := a.publishers.PersonNames(ctx, people)
 		if err != nil {
-			a.logger.WarnContext(ctx, "naming Connector publishers failed", slog.Any("error", err))
+			a.logger.WarnContext(ctx, "naming Connector publishers failed", logging.Error(err))
 		}
 		for id, name := range found {
 			names[query.ConnectorOwner{Kind: query.OwnerPerson, ID: id}] = name
@@ -51,7 +52,7 @@ func (a *Application) publisherNames(ctx context.Context, owners []query.Connect
 	for id := range applications {
 		name, err := a.publishers.ApplicationName(ctx, id)
 		if err != nil && !errors.Is(err, ErrApplicationUnknown) {
-			a.logger.WarnContext(ctx, "naming a Connector's publishing Application failed", slog.String("application_id", id), slog.Any("error", err))
+			a.logger.WarnContext(ctx, "naming a Connector's publishing Application failed", slog.String("application_id", id), logging.Error(err))
 		}
 		names[query.ConnectorOwner{Kind: query.OwnerApplication, ID: id}] = name
 	}

@@ -41,7 +41,7 @@ func TestConnectionEndedFromDispatcherReconnectsTheLiveExecution(t *testing.T) {
 	ctx := context.Background()
 	wakes := &commandtest.ObjectTasks{}
 	executions, executionID := liveExecution(t, "work-1")
-	recovery := application.NewRecovery(&application.Application{}, nil, wakes, executions, nil, nil, nil, nil)
+	recovery := application.NewRecovery(&application.Application{}, nil, wakes, executions, nil, nil, nil, nil, &commandtest.Inbox{})
 	handler := connecttest.Handler(func(s *connect.Server) {
 		agentprivatev1connect.RegisterExecutionFeedbackServiceHandler(s, transport.NewFeedbackHandler(&application.Application{}, recovery, "integration-secret"))
 	})

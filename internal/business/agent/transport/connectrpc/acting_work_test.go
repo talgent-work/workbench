@@ -15,6 +15,7 @@ import (
 	"github.com/talgent-work/contracts/gen/go/agent/private/v1/agentprivatev1connect"
 	agentmodule "github.com/talgent-work/workbench/internal/business/agent"
 	"github.com/talgent-work/workbench/internal/business/agent/application"
+	"github.com/talgent-work/workbench/internal/business/agent/application/command/commandtest"
 	"github.com/talgent-work/workbench/internal/business/agent/application/query"
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
 	"github.com/talgent-work/workbench/internal/testsupport/connectorcatalogtest"
@@ -32,7 +33,7 @@ func TestActingWorkAdmitsAnAgentActionOnlyWhileItsWorkActs(t *testing.T) {
 	works := &rpcSessions{items: map[string]*domain.AgentWork{}}
 	require.NoError(t, works.Save(ctx, work))
 	awaiting := false
-	app := &application.Application{Queries: application.Queries{AdmitAgentAction: query.NewAdmitAgentActionHandler(works, func(context.Context, string) (bool, error) { return awaiting, nil })}}
+	app := &application.Application{Transactions: commandtest.NewTransactions(), Queries: application.Queries{AdmitAgentAction: query.NewAdmitAgentActionHandler(works, func(context.Context, string) (bool, error) { return awaiting, nil })}}
 	server := connecttest.NewServer()
 	agentmodule.RegisterRPCHandlers(server, app, agentmodule.RPCConfig{ControlToken: "integration", FeedbackToken: "feedback"}, nil)
 	address := connecttest.Start(t, server)

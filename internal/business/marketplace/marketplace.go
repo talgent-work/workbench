@@ -1,14 +1,16 @@
 package marketplace
 
 import (
-	"errors"
 	"log/slog"
 	"net/http"
 	"path/filepath"
 	"strings"
 
 	"connectrpc.com/connect/v2"
+	"github.com/go-jimu/components/event"
+	"github.com/go-jimu/components/transaction"
 	jimuxorm "github.com/go-jimu/contrib/transaction/xorm"
+	"github.com/samber/oops"
 	"github.com/talgent-work/contracts/gen/go/marketplace/private/v1/marketplaceprivatev1connect"
 	"github.com/talgent-work/contracts/gen/go/marketplace/public/v1/marketplacepublicv1connect"
 	"github.com/talgent-work/workbench/internal/business/marketplace/application"
@@ -17,11 +19,13 @@ import (
 	"github.com/talgent-work/workbench/internal/business/marketplace/infrastructure"
 	marketplaceaccount "github.com/talgent-work/workbench/internal/business/marketplace/infrastructure/account"
 	"github.com/talgent-work/workbench/internal/business/marketplace/infrastructure/persistence"
+	"github.com/talgent-work/workbench/internal/business/marketplace/infrastructure/publication"
 	marketplaceconnect "github.com/talgent-work/workbench/internal/business/marketplace/transport/connectrpc"
 	marketplacehttp "github.com/talgent-work/workbench/internal/business/marketplace/transport/http"
 	"github.com/talgent-work/workbench/internal/pkg/authn"
 	"github.com/talgent-work/workbench/internal/pkg/connectrpc"
 	"github.com/talgent-work/workbench/internal/pkg/database"
+	"github.com/talgent-work/workbench/internal/pkg/eventbus"
 	pkgtaskqueue "github.com/talgent-work/workbench/internal/pkg/taskqueue"
 	"go.uber.org/fx"
 )
@@ -53,7 +57,7 @@ func (c Config) Validate() error {
 		return err
 	}
 	if !filepath.IsAbs(c.Directory) || strings.TrimSpace(c.Name) == "" || strings.TrimSpace(c.Owner) == "" {
-		return errors.New("marketplace: absolute catalog directory, name and owner are required")
+		return oops.New("marketplace: absolute catalog directory, name and owner are required")
 	}
 	return nil
 }
@@ -74,7 +78,16 @@ const (
 	Queue    = "marketplace"
 )
 
-var Module = fx.Module("domain.marketplace",
+// Context names Marketplace's records in the Workbench database: its Outbox
+// records live in marketplace_outbox_records.
+const Context = "marketplace"
+
+var Module = fx.Module("business.marketplace",
+	// The Outbox, Marketplace's only dispatcher, serves the connections too;
+	// every message Marketplace publishes leaves through it.
+	eventbus.Module(Context),
+	fx.Invoke(publication.Bind),
+	fx.Invoke(bindEventHandlers),
 	ConnectionsModule,
 	SynchronizationModule,
 	pkgtaskqueue.Bind(Queue),
@@ -89,9 +102,10 @@ var Module = fx.Module("domain.marketplace",
 		fx.As(new(domain.InstalledPluginRepository)), fx.As(new(query.InstalledPluginQueryRepository)),
 	)),
 	fx.Provide(infrastructure.NewConnectorRepository, infrastructure.NewInstalledConnectorRepository),
-	fx.Provide(func(config Config, connectors *infrastructure.ConnectorRepository, installed *infrastructure.InstalledConnectorRepository, account *marketplaceaccount.Client, logger *slog.Logger) application.ConnectorDependencies {
+	fx.Provide(func(config Config, connectors *infrastructure.ConnectorRepository, installed *infrastructure.InstalledConnectorRepository, account *marketplaceaccount.Client,
+		transactions transaction.Transactor, events event.Dispatcher, logger *slog.Logger) application.ConnectorDependencies {
 		return application.ConnectorDependencies{Catalog: connectors, Installed: installed, CatalogQueries: connectors, InstalledQueries: installed,
-			Publishers: account, PlatformNames: platformConnectorNames(config), Logger: logger}
+			Publishers: account, PlatformNames: platformConnectorNames(config), Transactor: transactions, Events: events, Logger: logger}
 	}),
 	fx.Invoke(registerPlatformConnectors),
 	fx.Provide(func(store *infrastructure.CatalogStore) application.PluginCatalogQueryRepository { return store }),

@@ -8,6 +8,7 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/google/uuid"
+	"github.com/samber/oops"
 )
 
 // streamBacklog bounds the frames a stream holds that its reader has not
@@ -91,7 +92,7 @@ func (t *tunnel) send(ctx context.Context, kind websocket.MessageType, data []by
 func (t *tunnel) sendJSON(ctx context.Context, frame any) error {
 	data, err := json.Marshal(frame)
 	if err != nil {
-		return err
+		return oops.Wrap(err)
 	}
 	return t.send(ctx, websocket.MessageText, data)
 }

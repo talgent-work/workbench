@@ -19,6 +19,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-jimu/components/event"
+	"github.com/go-jimu/components/event/outbox"
 	jimuxorm "github.com/go-jimu/contrib/transaction/xorm"
 	_ "github.com/go-sql-driver/mysql"
 	"github.com/lestrrat-go/jwx/v3/jwk"
@@ -26,11 +28,14 @@ import (
 	"github.com/stretchr/testify/require"
 	"xorm.io/xorm"
 
+	"github.com/talgent-work/workbench/internal/business/account"
 	"github.com/talgent-work/workbench/internal/business/account/application"
 	"github.com/talgent-work/workbench/internal/business/account/domain"
 	"github.com/talgent-work/workbench/internal/business/account/infrastructure"
+	"github.com/talgent-work/workbench/internal/business/account/infrastructure/publication"
 	accounthttp "github.com/talgent-work/workbench/internal/business/account/transport/http"
 	"github.com/talgent-work/workbench/internal/testsupport/mysqltest"
+	"github.com/talgent-work/workbench/internal/testsupport/relaytest"
 )
 
 const (
@@ -117,8 +122,10 @@ type harness struct {
 	app    *application.Application
 	keys   *infrastructure.SigningKeys
 	server *httptest.Server
-	// removals are the Application Removed facts Account published.
-	removals *recordedRemovals
+	// published are the messages Account's Relay published.
+	published *relaytest.Published
+	// events is Account's Outbox, whose dispatch a test can make fail.
+	events *interruptibleEvents
 	// signer signs with keys unless a test makes signing fail.
 	signer *switchableSigner
 }
@@ -137,28 +144,22 @@ func (s *switchableSigner) Sign(ctx context.Context, claims domain.IdentityClaim
 	return s.SigningKeys.Sign(ctx, claims)
 }
 
-// recordedRemovals records Account's Application Removed publications; fail
-// makes each publication fail after recording it.
-type recordedRemovals struct {
-	mu      sync.Mutex
-	removed []domain.ApplicationRemovedEvent
-	fail    bool
+// interruptibleEvents is Account's Outbox, unless a test makes the
+// dispatch fail after it ran, as an Outbox that cannot record the events
+// does, to see the change roll back with them.
+type interruptibleEvents struct {
+	*outbox.Outbox
+	failing atomic.Bool
 }
 
-func (r *recordedRemovals) PublishApplicationRemoved(_ context.Context, removed domain.ApplicationRemovedEvent) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.removed = append(r.removed, removed)
-	if r.fail {
-		return fmt.Errorf("broker unreachable")
+func (e *interruptibleEvents) DispatchAll(ctx context.Context, events []event.Event) error {
+	if err := e.Outbox.DispatchAll(ctx, events); err != nil {
+		return err
+	}
+	if e.failing.Load() {
+		return errors.New("events not recorded")
 	}
 	return nil
-}
-
-func (r *recordedRemovals) published() []domain.ApplicationRemovedEvent {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return append([]domain.ApplicationRemovedEvent(nil), r.removed...)
 }
 
 func newHarness(t *testing.T) *harness {
@@ -187,7 +188,8 @@ func newHarness(t *testing.T) *harness {
 	require.NoError(t, err)
 	sessions, err := infrastructure.NewLoginSessionRepository(db, make([]byte, 32))
 	require.NoError(t, err)
-	removals := &recordedRemovals{}
+	ob, published := relaytest.Start(t, db, account.Context, publication.Bind)
+	events := &interruptibleEvents{Outbox: ob}
 	signer := &switchableSigner{SigningKeys: keys}
 	app := application.NewApplication(application.Dependencies{
 		Accounts: infrastructure.NewAccountRepository(db), Sessions: sessions, GitHub: github,
@@ -196,7 +198,7 @@ func newHarness(t *testing.T) *harness {
 		AgentAccounts: infrastructure.NewAgentAccountRepository(db), AgentTokenLifetime: agentTokenLifetime,
 		Applications: infrastructure.NewApplicationRepository(db), ApplicationQueries: infrastructure.NewApplicationQueries(db), SecretUses: infrastructure.NewClientSecretUses(db),
 		ApplicationTokenLifetime: applicationTokenLifetime, SecretOverlap: secretOverlap,
-		Publisher: removals, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Transactor: db.Manager(), Events: events, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
 	require.NoError(t, app.RotateSigningKeys(context.Background()))
 	handler, err := accounthttp.NewHandler(app, accounthttp.Config{
@@ -207,7 +209,7 @@ func newHarness(t *testing.T) *harness {
 	mux.Handle(accounthttp.PathPrefix, handler)
 	server := httptest.NewTLSServer(mux)
 	t.Cleanup(server.Close)
-	return &harness{t: t, clock: c, engine: engine, github: gh, app: app, keys: keys, signer: signer, server: server, removals: removals}
+	return &harness{t: t, clock: c, engine: engine, github: gh, app: app, keys: keys, signer: signer, server: server, published: published, events: events}
 }
 
 // device is one browser: its own cookie jar, never following redirects.

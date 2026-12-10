@@ -59,7 +59,7 @@ type ExecutionFeedback struct {
 	// InputID names a settled input, or the interaction a settled reply answered.
 	InputID string
 	// InputOutcome is how the input settled; empty for a settled reply.
-	InputOutcome InputOutcome
+	InputOutcome domain.InputOutcome
 	// DetachedSince is when the attachment an AttachmentLost or
 	// AttachmentReturned report is about was lost.
 	DetachedSince time.Time
@@ -68,16 +68,16 @@ type ExecutionFeedback struct {
 }
 
 type ApplyExecutionFeedbackHandler struct {
-	buffer      DispatcherPort
-	settlements AgentPublisherPort
-	sessions    domain.AgentWorkRepository
-	executions  domain.AgentExecutionRepository
-	reports     *ExecutionCoordination
-	now         func() time.Time
+	buffer     DispatcherPort
+	sessions   domain.AgentWorkRepository
+	executions domain.AgentExecutionRepository
+	reports    *ExecutionCoordination
+	now        func() time.Time
+	tx         Transactions
 }
 
-func NewApplyExecutionFeedbackHandler(now func() time.Time, sessions domain.AgentWorkRepository, executions domain.AgentExecutionRepository, reports *ExecutionCoordination, buffer DispatcherPort, settlements AgentPublisherPort) *ApplyExecutionFeedbackHandler {
-	return &ApplyExecutionFeedbackHandler{now: now, sessions: sessions, executions: executions, reports: reports, buffer: buffer, settlements: settlements}
+func NewApplyExecutionFeedbackHandler(now func() time.Time, sessions domain.AgentWorkRepository, executions domain.AgentExecutionRepository, reports *ExecutionCoordination, buffer DispatcherPort, tx Transactions) *ApplyExecutionFeedbackHandler {
+	return &ApplyExecutionFeedbackHandler{now: now, sessions: sessions, executions: executions, reports: reports, buffer: buffer, tx: tx}
 }
 
 func (h *ApplyExecutionFeedbackHandler) Handle(ctx context.Context, feedback ExecutionFeedback) error {
@@ -152,7 +152,10 @@ func (h *ApplyExecutionFeedbackHandler) Handle(ctx context.Context, feedback Exe
 		if strings.TrimSpace(feedback.InputID) == "" {
 			return domain.ErrInvalidWork
 		}
-		err = h.recordIdleness(ctx, session)
+		if err = h.recordIdleness(ctx, session); err == nil && feedback.InputOutcome != "" {
+			// The settlement commits with the Work's idleness.
+			err = session.RecordInputSettled(feedback.InputID, feedback.InputOutcome, h.now())
+		}
 	case TurnActivity:
 		if !session.ObserveTurnActivity() {
 			return nil
@@ -168,10 +171,7 @@ func (h *ApplyExecutionFeedbackHandler) Handle(ctx context.Context, feedback Exe
 	if err != nil {
 		return err
 	}
-	if err := h.sessions.Save(ctx, session); err != nil {
-		return err
-	}
-	return h.reportSettlement(ctx, feedback)
+	return CommitWork(ctx, h.tx, h.sessions, session)
 }
 
 // launched reports whether the feedback names the execution's launched
@@ -202,7 +202,7 @@ func (h *ApplyExecutionFeedbackHandler) recordExit(ctx context.Context, executio
 		if _, changed := execution.RecordExit(feedback.ProcessID, exit); !changed {
 			return nil
 		}
-		if err = h.executions.Save(ctx, execution); !errors.Is(err, domain.ErrConcurrentModification) {
+		if err = CommitExecution(ctx, h.tx, h.executions, execution); !errors.Is(err, domain.ErrConcurrentModification) {
 			break
 		}
 	}
@@ -223,7 +223,7 @@ func (h *ApplyExecutionFeedbackHandler) confirmReady(ctx context.Context, execut
 	if err != nil || !changed {
 		return err
 	}
-	if err := h.executions.Save(ctx, execution); err != nil {
+	if err := CommitExecution(ctx, h.tx, h.executions, execution); err != nil {
 		return err
 	}
 	return h.reports.ApplyExecutionReports(ctx, execution.WorkID)
@@ -257,7 +257,7 @@ func (h *ApplyExecutionFeedbackHandler) observeProcess(ctx context.Context, exec
 	if session.State == previousState && session.HarnessProcess.Equal(previousProcess) {
 		return nil
 	}
-	return h.sessions.Save(ctx, session)
+	return CommitWork(ctx, h.tx, h.sessions, session)
 }
 
 // applyAttachment records or ends a Cloud Work's Disconnection from
@@ -293,12 +293,18 @@ func (h *ApplyExecutionFeedbackHandler) applyAttachment(ctx context.Context, ses
 }
 
 // reportSettlement tells the input's caller that it settled, for settlement
-// feedback that carries an outcome.
+// feedback that carries an outcome and that no change of the Work carries,
+// as of an exiting process: the settlement commits on its own. A commit that
+// fails fails the feedback, which is retried.
 func (h *ApplyExecutionFeedbackHandler) reportSettlement(ctx context.Context, feedback ExecutionFeedback) error {
 	if feedback.Kind != InputSettled || feedback.InputOutcome == "" || strings.TrimSpace(feedback.InputID) == "" {
 		return nil
 	}
-	return publishInputSettlement(ctx, h.settlements, InputSettlement{WorkID: feedback.WorkID, InputID: feedback.InputID, Outcome: feedback.InputOutcome, At: h.now()})
+	settled, err := domain.SettleInput(feedback.WorkID, feedback.InputID, feedback.InputOutcome, h.now())
+	if err != nil {
+		return err
+	}
+	return commitSettlements(ctx, h.tx, settled)
 }
 
 // recordIdleness supplies the current accepted-input fact after readiness or

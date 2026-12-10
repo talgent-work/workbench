@@ -16,9 +16,10 @@ const (
 	providerConnectionRecommendedActionRetryLater = "retry_later"
 )
 
-func (a *PersonalConnections) GetPersonalConnection(ctx context.Context, actor string, provider domain.Provider) (*query.ProviderConnectionState, error) {
-	if actor == "" {
-		return nil, ErrUnauthenticated
+func (a *PersonalConnections) GetPersonalConnection(ctx context.Context, requester Requester, provider domain.Provider) (*query.ProviderConnectionState, error) {
+	actor, err := a.owners.Resolve(ctx, requester)
+	if err != nil {
+		return nil, err
 	}
 	return a.queries.GetProviderConnectionState(ctx, actor, provider)
 }

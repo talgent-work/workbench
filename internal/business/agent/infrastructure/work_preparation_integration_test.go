@@ -74,7 +74,7 @@ func TestWorkPreparationIsDerivedFromTheCreationRequest(t *testing.T) {
 	reportExit(t, work, domain.HarnessExit{ExitCode: 1})
 	reportReleased(t, work)
 	require.NoError(t, f.sessions.Save(ctx, work))
-	restart := command.NewRestartWorkHandler(time.Now, f.sessions, f.agents, access.NewWorkAuthorizer(infrastructure.NewWorkQueryRepository(jdb).WorkOwners), computertest.Checked(startupAuthority{}), querytest.ProvidedModels(), commandtest.UnchangedPlugins{})
+	restart := command.NewRestartWorkHandler(time.Now, f.sessions, f.agents, access.NewWorkAuthorizer(infrastructure.NewWorkQueryRepository(jdb).WorkOwners), computertest.Checked(startupAuthority{}), querytest.ProvidedModels(), commandtest.UnchangedPlugins{}, commandtest.NewTransactions())
 	_, err = restart.Handle(ctx, command.StartWork{SubjectID: "owner", WorkID: id, RequestID: uuid.NewString()})
 	require.NoError(t, err)
 	restarted, _, err := reader.GetWorkPreparation(ctx, id)
@@ -86,7 +86,7 @@ func TestWorkPreparationIsDerivedFromTheCreationRequest(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, checkedOut.InputPrepared, "every selected repository has an outcome")
 	require.False(t, checkedOut.InputBuffered)
-	require.NoError(t, command.NewInputAcceptance(f.sessions, &commandtest.InputBuffer{}).HandOffInitialTaskInput(ctx, id))
+	require.NoError(t, command.NewInputAcceptance(f.sessions, &commandtest.InputBuffer{}, commandtest.NewTransactions()).HandOffInitialTaskInput(ctx, id))
 
 	require.NoError(t, db.Close())
 	db, err = xorm.NewEngine("mysql", f.dsn)
@@ -152,7 +152,7 @@ func TestClosedWorkKeepsItsFirstStart(t *testing.T) {
 func TestConcurrentInitialCreationRetainsOneCompleteInput(t *testing.T) {
 	f := newWorkDefinitionFixture(t, "owner")
 	ctx := t.Context()
-	create := command.NewCreateWorkHandler(time.Now, domain.BuiltInPlugins{}, &commandtest.PersonalVariables{}, f.agents, f.sessions, access.NewWorkAuthorizer(infrastructure.NewWorkQueryRepository(f.jdb).WorkOwners), creationModels(), commandtest.StartCatalog(&creationCatalog{}, creationConnections{}), computertest.Checked(startupAuthority{}), creationPreparation(f.jdb, creationModels()))
+	create := command.NewCreateWorkHandler(time.Now, domain.BuiltInPlugins{}, &commandtest.PersonalVariables{}, f.agents, f.sessions, access.NewWorkAuthorizer(infrastructure.NewWorkQueryRepository(f.jdb).WorkOwners), creationModels(), commandtest.StartCatalog(&creationCatalog{}, creationConnections{}), computertest.Checked(startupAuthority{}), creationPreparation(f.jdb, creationModels()), commandtest.NewTransactions())
 	type result struct {
 		workID string
 		err    error

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/samber/oops"
 
 	"github.com/talgent-work/workbench/internal/business/agent/application/access"
 	"github.com/talgent-work/workbench/internal/business/agent/application/query"
@@ -75,10 +76,11 @@ type CreateWorkHandler struct {
 	sessions      domain.AgentWorkRepository
 	authorization access.WorkAuthorizer
 	prepare       *PrepareWorkExecutionHandler
+	tx            Transactions
 }
 
-func NewCreateWorkHandler(now func() time.Time, builtIns domain.BuiltInPlugins, variables domain.PersonalVariableSetRepository, agents domain.AgentDefinitionRepository, sessions domain.AgentWorkRepository, authorization access.WorkAuthorizer, models query.ModelConfigurations, catalog MarketplacePort, computers ComputerPort, prepare *PrepareWorkExecutionHandler) *CreateWorkHandler {
-	return &CreateWorkHandler{now: now, builtIns: builtIns, variables: variables, catalog: catalog, computers: computers, agents: agents, sessions: sessions, authorization: authorization, models: models, prepare: prepare}
+func NewCreateWorkHandler(now func() time.Time, builtIns domain.BuiltInPlugins, variables domain.PersonalVariableSetRepository, agents domain.AgentDefinitionRepository, sessions domain.AgentWorkRepository, authorization access.WorkAuthorizer, models query.ModelConfigurations, catalog MarketplacePort, computers ComputerPort, prepare *PrepareWorkExecutionHandler, tx Transactions) *CreateWorkHandler {
+	return &CreateWorkHandler{now: now, builtIns: builtIns, variables: variables, catalog: catalog, computers: computers, agents: agents, sessions: sessions, authorization: authorization, models: models, prepare: prepare, tx: tx}
 }
 
 // creationAttempts bounds retries after a competing change of the
@@ -92,7 +94,7 @@ func (h *CreateWorkHandler) Handle(ctx context.Context, request CreateWork) (str
 	}
 	for range creationAttempts {
 		if err := ctx.Err(); err != nil {
-			return "", err
+			return "", oops.Wrap(err)
 		}
 		// Read on every attempt: a competing creation of the same request
 		// identity that committed first is found here.

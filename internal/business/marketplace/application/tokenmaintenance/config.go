@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/samber/oops"
 	"gopkg.in/yaml.v3"
 )
 
@@ -16,7 +17,6 @@ const (
 	defaultRequestRefreshSkew     = 5 * time.Minute
 	defaultRefreshLeaseDuration   = 30 * time.Second
 	defaultBatchSize              = 100
-	defaultQueueName              = "scm-maintenance"
 
 	ReasonProactivePoll  = "proactive_poll"
 	ReasonAccessExpiring = "proactive_poll/access_expiring"
@@ -35,20 +35,20 @@ func (d *Duration) UnmarshalYAML(value *yaml.Node) error {
 		case "!!str":
 			parsed, err := time.ParseDuration(value.Value)
 			if err != nil {
-				return err
+				return oops.Wrap(err)
 			}
 			*d = Duration(parsed)
 			return nil
 		case "!!int":
 			nanos, err := strconv.ParseInt(value.Value, 10, 64)
 			if err != nil {
-				return err
+				return oops.Wrap(err)
 			}
 			*d = Duration(time.Duration(nanos))
 			return nil
 		}
 	}
-	return fmt.Errorf("duration must be a string or integer nanoseconds")
+	return oops.Errorf("duration must be a string or integer nanoseconds")
 }
 
 func (d *Duration) UnmarshalJSON(data []byte) error {
@@ -56,14 +56,14 @@ func (d *Duration) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &text); err == nil {
 		parsed, err := time.ParseDuration(text)
 		if err != nil {
-			return err
+			return oops.Wrap(err)
 		}
 		*d = Duration(parsed)
 		return nil
 	}
 	var nanos int64
 	if err := json.Unmarshal(data, &nanos); err != nil {
-		return fmt.Errorf("duration must be a string or integer nanoseconds")
+		return oops.Errorf("duration must be a string or integer nanoseconds")
 	}
 	*d = Duration(time.Duration(nanos))
 	return nil
@@ -76,7 +76,6 @@ type Config struct {
 	RequestRefreshSkew     Duration `json:"request-refresh-skew" toml:"request-refresh-skew" yaml:"request-refresh-skew"`
 	RefreshLeaseDuration   Duration `json:"refresh-lease-duration" toml:"refresh-lease-duration" yaml:"refresh-lease-duration"`
 	BatchSize              int      `json:"batch-size" toml:"batch-size" yaml:"batch-size"`
-	QueueName              string   `json:"queue-name" toml:"queue-name" yaml:"queue-name"`
 }
 
 func (c Config) Normalize() (Config, error) {
@@ -98,9 +97,6 @@ func (c Config) Normalize() (Config, error) {
 	}
 	if out.BatchSize <= 0 {
 		out.BatchSize = defaultBatchSize
-	}
-	if strings.TrimSpace(out.QueueName) == "" {
-		out.QueueName = defaultQueueName
 	}
 	return out, nil
 }
@@ -128,7 +124,7 @@ func (b *Bool) UnmarshalYAML(value *yaml.Node) error {
 		case "!!bool":
 			parsed, err := strconv.ParseBool(value.Value)
 			if err != nil {
-				return err
+				return oops.Wrap(err)
 			}
 			b.value = parsed
 			b.set = true
@@ -137,7 +133,7 @@ func (b *Bool) UnmarshalYAML(value *yaml.Node) error {
 			return b.setFromString(value.Value)
 		}
 	}
-	return fmt.Errorf("bool must be a boolean or string")
+	return oops.Errorf("bool must be a boolean or string")
 }
 
 func (b *Bool) UnmarshalJSON(data []byte) error {
@@ -149,7 +145,7 @@ func (b *Bool) UnmarshalJSON(data []byte) error {
 	}
 	var text string
 	if err := json.Unmarshal(data, &text); err != nil {
-		return fmt.Errorf("bool must be a boolean or string")
+		return oops.Errorf("bool must be a boolean or string")
 	}
 	return b.setFromString(text)
 }

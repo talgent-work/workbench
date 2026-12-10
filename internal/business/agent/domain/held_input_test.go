@@ -6,6 +6,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
+	"github.com/talgent-work/workbench/internal/testsupport/eventtest"
 )
 
 // Every Work but a closed one admits input, whether running, stopping,
@@ -42,7 +43,7 @@ func TestFailedWorkClosesWithBufferedInputBeforeItsComputeRelease(t *testing.T) 
 	failed.Events.Drain()
 	require.NoError(t, failed.Close("close", domain.ClosureFacts{InputPending: true}))
 	require.Equal(t, domain.WorkClosing, failed.State, "the close waits only for the release, not for the input")
-	require.Contains(t, failed.Events.Drain(), domain.Event(domain.WorkClosingEntered{WorkID: failed.ID}), "entering Closing drops the buffered input")
+	require.Contains(t, eventtest.Stripped(failed.Events.Drain()), domain.Event(domain.WorkClosingEntered{WorkID: failed.ID}), "entering Closing drops the buffered input")
 	exited(t, failed, domain.HarnessExit{ExitCode: 1})
 	released(t, failed)
 	require.Equal(t, domain.WorkClosed, failed.State)
@@ -54,7 +55,7 @@ func TestStoppedWorkClosesWithBufferedInputBeforeItsComputeRelease(t *testing.T)
 	stopped := &domain.AgentWork{ID: "stopped", State: domain.WorkStopped, HarnessProcess: &domain.HarnessProcess{Exited: true, StartingSince: time.Now()}, Events: domain.NewEventCollection()}
 	require.NoError(t, stopped.Close("close", domain.ClosureFacts{InputPending: true}))
 	require.Equal(t, domain.WorkClosing, stopped.State, "the close waits only for the release, not for the input")
-	require.Contains(t, stopped.Events.Drain(), domain.Event(domain.WorkClosingEntered{WorkID: stopped.ID}), "entering Closing drops the buffered input")
+	require.Contains(t, eventtest.Stripped(stopped.Events.Drain()), domain.Event(domain.WorkClosingEntered{WorkID: stopped.ID}), "entering Closing drops the buffered input")
 	released(t, stopped)
 	require.Equal(t, domain.WorkClosed, stopped.State)
 }

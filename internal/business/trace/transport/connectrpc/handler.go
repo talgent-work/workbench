@@ -10,6 +10,7 @@ import (
 	"github.com/talgent-work/contracts/gen/go/trace/public/v1/tracepublicv1connect"
 	"github.com/talgent-work/workbench/internal/business/trace/application"
 	"github.com/talgent-work/workbench/internal/business/trace/application/query"
+	"github.com/talgent-work/workbench/internal/pkg/authn"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -20,7 +21,7 @@ func NewHandler(app *application.Application) *Handler { return &Handler{app: ap
 var _ tracepublicv1connect.TraceQueryServiceHandler = (*Handler)(nil)
 
 func (h *Handler) ListSpansBySession(ctx context.Context, req *tracepublicv1.ListSpansBySessionRequest) (*tracepublicv1.ListSpansBySessionResponse, error) {
-	result, err := h.app.Queries.ListSpansBySession(ctx, query.SpanListOptions{
+	result, err := h.app.Queries.ListSpansBySession(ctx, readerOf(ctx), query.SpanListOptions{
 		WorkCaller: workCallerFromProto(req.GetWorkCaller()), AgentWorkID: req.GetAgentWorkId(),
 		Limit: int(req.GetLimit()), AfterCursor: req.GetAfterCursor(), NewestFirst: req.GetNewestFirst(),
 	})
@@ -34,7 +35,7 @@ func (h *Handler) ListSpansBySession(ctx context.Context, req *tracepublicv1.Lis
 }
 
 func (h *Handler) ListSpansByOwner(ctx context.Context, req *tracepublicv1.ListSpansByOwnerRequest) (*tracepublicv1.ListSpansByOwnerResponse, error) {
-	result, err := h.app.Queries.ListSpansByOwner(ctx, query.SpanListOptions{
+	result, err := h.app.Queries.ListSpansByOwner(ctx, readerOf(ctx), query.SpanListOptions{
 		WorkCaller: workCallerFromProto(req.GetWorkCaller()), OwnerContext: req.GetOwnerContext(), OwnerID: req.GetOwnerId(), RuntimePurpose: req.GetRuntimePurpose(),
 		Limit: int(req.GetLimit()), AfterCursor: req.GetAfterCursor(),
 	})
@@ -48,7 +49,7 @@ func (h *Handler) ListSpansByOwner(ctx context.Context, req *tracepublicv1.ListS
 }
 
 func (h *Handler) GetSpan(ctx context.Context, req *tracepublicv1.GetSpanRequest) (*tracepublicv1.GetSpanResponse, error) {
-	span, err := h.app.Queries.GetSpan(ctx, query.SpanIdentity{WorkCaller: workCallerFromProto(req.GetWorkCaller()), AgentWorkID: req.GetAgentWorkId(), TraceID: req.GetTraceId(), SpanID: req.GetSpanId()})
+	span, err := h.app.Queries.GetSpan(ctx, readerOf(ctx), query.SpanIdentity{WorkCaller: workCallerFromProto(req.GetWorkCaller()), AgentWorkID: req.GetAgentWorkId(), TraceID: req.GetTraceId(), SpanID: req.GetSpanId()})
 	if err != nil {
 		return nil, mapError(err)
 	}
@@ -59,7 +60,7 @@ func (h *Handler) GetSessionTraceMetrics(ctx context.Context, req *tracepublicv1
 	if err := validateProtoTimes(req.GetStartTime(), req.GetEndTime()); err != nil {
 		return nil, mapError(err)
 	}
-	result, err := h.app.Queries.GetSessionTraceMetrics(ctx, traceMetricOptionsFromSessionRequest(req))
+	result, err := h.app.Queries.GetSessionTraceMetrics(ctx, readerOf(ctx), traceMetricOptionsFromSessionRequest(req))
 	if err != nil {
 		return nil, mapError(err)
 	}
@@ -70,7 +71,7 @@ func (h *Handler) GetWorkCallerTraceMetrics(ctx context.Context, req *tracepubli
 	if err := validateProtoTimes(req.GetStartTime(), req.GetEndTime()); err != nil {
 		return nil, mapError(err)
 	}
-	result, err := h.app.Queries.GetWorkCallerTraceMetrics(ctx, traceMetricOptionsFromWorkCallerRequest(req))
+	result, err := h.app.Queries.GetWorkCallerTraceMetrics(ctx, readerOf(ctx), traceMetricOptionsFromWorkCallerRequest(req))
 	if err != nil {
 		return nil, mapError(err)
 	}
@@ -81,7 +82,7 @@ func (h *Handler) GetPersonalTraceMetrics(ctx context.Context, req *tracepublicv
 	if err := validateProtoTimes(req.GetStartTime(), req.GetEndTime()); err != nil {
 		return nil, mapError(err)
 	}
-	result, err := h.app.Queries.GetPersonalTraceMetrics(ctx, traceMetricOptionsFromPersonalRequest(req))
+	result, err := h.app.Queries.GetPersonalTraceMetrics(ctx, readerOf(ctx), traceMetricOptionsFromPersonalRequest(req))
 	if err != nil {
 		return nil, mapError(err)
 	}
@@ -92,7 +93,7 @@ func (h *Handler) GetApplicationTraceMetrics(ctx context.Context, req *tracepubl
 	if err := validateProtoTimes(req.GetStartTime(), req.GetEndTime()); err != nil {
 		return nil, mapError(err)
 	}
-	usage, err := h.app.Queries.GetApplicationTraceMetrics(ctx, query.ApplicationUsageOptions{
+	usage, err := h.app.Queries.GetApplicationTraceMetrics(ctx, readerOf(ctx), query.ApplicationUsageOptions{
 		ApplicationID: req.GetApplicationId(),
 		TraceMetricOptions: query.TraceMetricOptions{
 			StartTime: protoTime(req.GetStartTime()), EndTime: protoTime(req.GetEndTime()),
@@ -107,7 +108,7 @@ func (h *Handler) GetApplicationTraceMetrics(ctx context.Context, req *tracepubl
 }
 
 func (h *Handler) ListSpansByApplication(ctx context.Context, req *tracepublicv1.ListSpansByApplicationRequest) (*tracepublicv1.ListSpansByApplicationResponse, error) {
-	result, err := h.app.Queries.ListSpansByApplication(ctx, query.ApplicationSpanOptions{
+	result, err := h.app.Queries.ListSpansByApplication(ctx, readerOf(ctx), query.ApplicationSpanOptions{
 		ApplicationID: req.GetApplicationId(), Labels: cloneStringMap(req.GetLabels()),
 		Limit: int(req.GetLimit()), AfterCursor: req.GetAfterCursor(),
 	})
@@ -115,6 +116,17 @@ func (h *Handler) ListSpansByApplication(ctx context.Context, req *tracepublicv1
 		return nil, mapError(err)
 	}
 	return &tracepublicv1.ListSpansByApplicationResponse{Spans: spansToProto(result.Spans), NextCursor: result.NextCursor}, nil
+}
+
+// readerOf is who the request reads for: its authenticated Application, or
+// else its authenticated person.
+func readerOf(ctx context.Context) query.Reader {
+	var reader query.Reader
+	if application, ok := authn.CurrentApplication(ctx); ok {
+		reader.ApplicationID = application.ID
+	}
+	reader.UserID, _ = authn.CurrentUserID(ctx)
+	return reader
 }
 
 func mapError(err error) error {
@@ -141,7 +153,7 @@ func (h *Handler) ListEvents(ctx context.Context, req *tracepublicv1.ListEventsR
 	if err := validateProtoTimes(req.GetStartTime(), req.GetEndTime()); err != nil {
 		return nil, mapError(err)
 	}
-	result, err := h.app.Queries.ListEvents(ctx, query.EventOptions{WorkCaller: workCallerFromProto(req.GetWorkCaller()), AgentWorkID: req.GetAgentWorkId(), TraceID: req.GetTraceId(), CallID: req.GetCallId(), StartTime: protoTime(req.GetStartTime()), EndTime: protoTime(req.GetEndTime()), Limit: int(req.GetLimit()), AfterCursor: req.GetAfterCursor()})
+	result, err := h.app.Queries.ListEvents(ctx, readerOf(ctx), query.EventOptions{WorkCaller: workCallerFromProto(req.GetWorkCaller()), AgentWorkID: req.GetAgentWorkId(), TraceID: req.GetTraceId(), CallID: req.GetCallId(), StartTime: protoTime(req.GetStartTime()), EndTime: protoTime(req.GetEndTime()), Limit: int(req.GetLimit()), AfterCursor: req.GetAfterCursor()})
 	if err != nil {
 		return nil, mapError(err)
 	}

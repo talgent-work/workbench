@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	componenttaskqueue "github.com/go-jimu/components/taskqueue"
+	componenttask "github.com/go-jimu/components/task"
 	"github.com/stretchr/testify/require"
 	"github.com/talgent-work/workbench/internal/testsupport/middlewaretest"
 )
@@ -25,21 +25,21 @@ func TestRetryLaterIsNotAFailedAttempt(t *testing.T) {
 	cfg := Option{RedisAddr: addr, RedisDB: db, WorkerConcurrency: 1, QueueName: DefaultQueueName, RetryDelayMin: Duration(100 * time.Millisecond), RetryDelayMax: Duration(200 * time.Millisecond), taskCheckInterval: testTaskCheckInterval}
 	var attempts atomic.Int32
 	done := make(chan struct{})
-	processor := componenttaskqueue.NewProcessor(testTaskType, func(context.Context, componenttaskqueue.Task) error {
+	handler := componenttask.NewRawHandler(testTaskType, func(context.Context, componenttask.Task) error {
 		if attempts.Add(1) < 3 {
 			return fmt.Errorf("%w: downstream busy", ErrRetryLater)
 		}
 		close(done)
 		return nil
 	})
-	lane, err := NewLane(cfg.QueueName, cfg, slog.New(slog.NewTextHandler(os.Stderr, nil)), []componenttaskqueue.Processor{processor}, nil)
+	lane, err := servingLane(cfg.QueueName, cfg, slog.New(slog.NewTextHandler(os.Stderr, nil)), handler)
 	require.NoError(t, err)
 	require.NoError(t, lane.Start(t.Context()))
 	defer func() { require.NoError(t, lane.Stop(context.Background())) }()
 
-	task, err := componenttaskqueue.New(testTaskDefinition, []byte("{}"), componenttaskqueue.WithID("content-1"))
+	task, err := componenttask.New(testTaskDefinition, []byte("{}"), componenttask.WithID("content-1"))
 	require.NoError(t, err)
-	require.NoError(t, NewEnqueuer(cfg, slog.Default()).Enqueue(t.Context(), task, componenttaskqueue.WithMaxRetry(1), componenttaskqueue.WithDeadline(time.Now().Add(time.Minute))))
+	require.NoError(t, NewEnqueuer(cfg, slog.Default(), nil).Enqueue(t.Context(), task, componenttask.WithMaxRetry(1), componenttask.WithDeadline(time.Now().Add(time.Minute))))
 	select {
 	case <-done:
 	case <-time.After(15 * time.Second):

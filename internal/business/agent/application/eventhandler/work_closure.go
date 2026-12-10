@@ -3,38 +3,34 @@ package eventhandler
 import (
 	"context"
 
-	domainevent "github.com/go-jimu/components/ddd/event"
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
 )
 
+// WorkRecovery is the use cases of the Work's recovery the closure handlers
+// delegate to. Each queues a task keyed by the Work, so a repeated event
+// collapses into the task already queued.
+type WorkRecovery interface {
+	// WakeWork queues the Work's recovery, which owns the consequences of
+	// closing it durably.
+	WakeWork(ctx context.Context, workID string) error
+	// RequestWorkReclamation queues the Work Reclamation Request of a Cloud
+	// Work that reached Closed.
+	RequestWorkReclamation(ctx context.Context, workID string) error
+}
+
 // WorkClosures carries out the consequences of closing a Work by waking the
-// Work's recovery, which owns them durably: a running Work is stopped first
-// and closed once its execution ends, and entering Closing empties its input
-// buffer. Without recovery wired, the periodic sweep carries them out.
-type WorkClosures struct {
-	// Wake enqueues the Work's recovery; it never fails the event.
-	Wake func(ctx context.Context, workID string)
+// Work's recovery: a running Work is stopped first and closed once its
+// execution ends, and entering Closing empties its input buffer.
+type WorkClosures struct{ recovery WorkRecovery }
+
+func NewWorkClosures(recovery WorkRecovery) *WorkClosures { return &WorkClosures{recovery: recovery} }
+
+// ExecutionEnded applies a close request the Work kept while it was running.
+func (h *WorkClosures) ExecutionEnded(ctx context.Context, ended domain.WorkExecutionEnded) error {
+	return disposition(h.recovery.WakeWork(ctx, ended.WorkID))
 }
 
-var _ domainevent.Handler = (*WorkClosures)(nil)
-
-func NewWorkClosures() *WorkClosures { return &WorkClosures{} }
-
-func (*WorkClosures) Listening() []domainevent.Kind {
-	return []domainevent.Kind{domain.EventKindExecutionEnded, domain.EventKindClosing}
-}
-
-func (h *WorkClosures) Handle(ctx context.Context, event domainevent.Event) {
-	var workID string
-	switch e := event.(type) {
-	case domain.WorkExecutionEnded:
-		workID = e.WorkID
-	case domain.WorkClosingEntered:
-		workID = e.WorkID
-	default:
-		return
-	}
-	if h.Wake != nil {
-		h.Wake(ctx, workID)
-	}
+// ClosingEntered empties the input buffer of a Work that entered Closing.
+func (h *WorkClosures) ClosingEntered(ctx context.Context, closing domain.WorkClosingEntered) error {
+	return disposition(h.recovery.WakeWork(ctx, closing.WorkID))
 }

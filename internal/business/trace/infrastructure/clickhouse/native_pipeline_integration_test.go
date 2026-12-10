@@ -31,7 +31,7 @@ func TestInjectedEvidenceRetentionAndFaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	ddl, err := os.ReadFile("../../../../../deploy/middleware/init/clickhouse/002-talgent.sql")
+	ddl, err := os.ReadFile("../../../../../migrations/clickhouse-trace/schema.sql")
 	if err != nil {
 		t.Fatal(err)
 	}

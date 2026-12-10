@@ -1,10 +1,11 @@
 package infrastructure
 
 import (
+	"bytes"
 	"encoding/json"
-	"errors"
 	"time"
 
+	"github.com/samber/oops"
 	"github.com/talgent-work/workbench/internal/business/marketplace/application/query"
 	"github.com/talgent-work/workbench/internal/business/marketplace/domain"
 )
@@ -87,7 +88,7 @@ func connectorToDO(connector *domain.Connector) (connectorDO, error) {
 	}
 	encoded, err := json.Marshal(configuration)
 	if err != nil {
-		return connectorDO{}, err
+		return connectorDO{}, oops.Wrap(err)
 	}
 	row := connectorDO{ID: connector.ID, OwnerKind: uint8(connector.Owner.Kind), OwnerID: connector.Owner.ID, Name: connector.Name, State: uint8(connector.State), Required: connector.Required,
 		Description: connector.Presentation.Description, Category: connector.Presentation.Category,
@@ -96,7 +97,7 @@ func connectorToDO(connector *domain.Connector) (connectorDO, error) {
 		row.PublishedAt = connector.PublishedAt.UnixMilli()
 	}
 	if icon := connector.Presentation.Icon; icon != nil {
-		row.IconMediaType, row.Icon, row.IconDigest = icon.MediaType, icon.Data, icon.Digest()
+		row.IconMediaType, row.Icon, row.IconDigest = icon.MediaType, bytes.Clone(icon.Data), icon.Digest()
 	}
 	return row, nil
 }
@@ -118,7 +119,7 @@ func connectorFromDO(row connectorDO) (*domain.Connector, error) {
 		connector.PublishedAt = time.UnixMilli(row.PublishedAt).UTC()
 	}
 	if row.IconMediaType != "" {
-		connector.Presentation.Icon = &domain.ConnectorIcon{MediaType: row.IconMediaType, Data: row.Icon}
+		connector.Presentation.Icon = &domain.ConnectorIcon{MediaType: row.IconMediaType, Data: bytes.Clone(row.Icon)}
 	}
 	for name, value := range connectorAuthentication {
 		if value == row.Authentication {
@@ -142,7 +143,7 @@ func catalogConnectorFromDO(row connectorDO) (query.CatalogConnector, error) {
 		Configuration: query.ConnectorConfiguration{Type: configuration.Type, URL: configuration.URL, Command: configuration.Command,
 			Arguments: configuration.Arguments, Environment: configuration.Environment, Headers: configuration.Headers}}
 	if item.Owner.Kind == "" || item.State == "" {
-		return query.CatalogConnector{}, errors.New("marketplace: corrupt Connector owner or state")
+		return query.CatalogConnector{}, oops.New("marketplace: corrupt Connector owner or state")
 	}
 	for name, value := range connectorAuthentication {
 		if value == row.Authentication {
@@ -158,7 +159,7 @@ func catalogConnectorFromDO(row connectorDO) (query.CatalogConnector, error) {
 func decodeConnectorConfiguration(raw string) (connectorConfigurationRecord, error) {
 	var configuration connectorConfigurationRecord
 	if err := json.Unmarshal([]byte(raw), &configuration); err != nil {
-		return connectorConfigurationRecord{}, errors.New("marketplace: corrupt Connector configuration")
+		return connectorConfigurationRecord{}, oops.New("marketplace: corrupt Connector configuration")
 	}
 	return configuration, nil
 }

@@ -59,6 +59,9 @@ func TestTheDeployedConfigurationIsValid(t *testing.T) {
 			t.Setenv(key, value)
 		}
 	}
+	// The deployment leaves the optional minimum version empty, which admits
+	// every release; a stand-in would be no version.
+	t.Setenv("COMPUTER_MINIMUM_VERSION", "")
 	for _, match := range regexp.MustCompile(`\$\{([A-Z0-9_]+)(:[^}]*)?\}`).FindAllStringSubmatch(defaults, -1) {
 		if _, set := os.LookupEnv(match[1]); !set && (match[2] == "" || match[2] == ":") {
 			t.Setenv(match[1], "stand-in")

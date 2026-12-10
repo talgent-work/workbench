@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/samber/oops"
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
 )
 
@@ -83,7 +84,7 @@ func (h *PersonalVariablesHandler) Remove(ctx context.Context, input RemovePerso
 func (h *PersonalVariablesHandler) change(ctx context.Context, requester string, apply func(*domain.PersonalVariableSet) (bool, error)) error {
 	for range personalVariableAttempts {
 		if err := ctx.Err(); err != nil {
-			return err
+			return oops.Wrap(err)
 		}
 		set, err := h.sets.Get(ctx, requester)
 		if err != nil {

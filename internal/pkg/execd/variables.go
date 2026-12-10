@@ -32,7 +32,7 @@ type VariableCreation struct {
 // nor the request's log carry a value.
 func (c *Client) CreateWithVariables(ctx context.Context, cwd, command string, variables map[string]string) (VariableCreation, error) {
 	if variables == nil {
-		return VariableCreation{}, errors.New("execd: working directory, command and variables required")
+		return VariableCreation{}, oops.New("execd: working directory, command and variables required")
 	}
 	answer, err := c.create(ctx, cwd, command, variables)
 	if err != nil {
@@ -49,7 +49,10 @@ func (c *Client) CreateWithVariables(ctx context.Context, cwd, command string, v
 // for a caller whose endpoint bounds it.
 func CreationBytes(cwd, command string, variables map[string]string) (int, error) {
 	body, err := json.Marshal(newCreation(cwd, command, variables))
-	return len(body), err
+	if err != nil {
+		return 0, oops.Wrap(err)
+	}
+	return len(body), nil
 }
 
 // AwaitsVariables reports whether the process was reserved with variables
@@ -58,7 +61,7 @@ func CreationBytes(cwd, command string, variables map[string]string) (int, error
 // again. An unknown process awaits nothing.
 func (c *Client) AwaitsVariables(ctx context.Context, id string) (bool, error) {
 	if !validID(id) {
-		return false, errors.New("execd: invalid process handle")
+		return false, oops.New("execd: invalid process handle")
 	}
 	body, err := c.request(ctx, http.MethodGet, c.endpoint("pty", id), nil)
 	var response *responseError
@@ -73,7 +76,7 @@ func (c *Client) AwaitsVariables(ctx context.Context, id string) (bool, error) {
 		Awaiting  bool   `json:"awaiting_personal_variables"`
 	}
 	if json.Unmarshal(body, &status) != nil || status.SessionID != id {
-		return false, errors.New("execd: invalid process status")
+		return false, oops.New("execd: invalid process status")
 	}
 	return status.Awaiting, nil
 }
@@ -83,7 +86,7 @@ func (c *Client) AwaitsVariables(ctx context.Context, id string) (bool, error) {
 // value.
 func (c *Client) RestoreVariables(ctx context.Context, id string, variables map[string]string) error {
 	if !validID(id) || variables == nil {
-		return errors.New("execd: process handle and variables required")
+		return oops.New("execd: process handle and variables required")
 	}
 	_, err := c.request(ctx, http.MethodPut, c.endpoint("pty", id, "personal_variables"), struct {
 		Variables map[string]string `json:"personal_variables"`
@@ -117,7 +120,7 @@ type creationAnswer struct {
 // create reserves a process, with variables when they are not nil.
 func (c *Client) create(ctx context.Context, cwd, command string, variables map[string]string) (creationAnswer, error) {
 	if strings.TrimSpace(cwd) == "" || strings.TrimSpace(command) == "" {
-		return creationAnswer{}, errors.New("execd: working directory and command required")
+		return creationAnswer{}, oops.New("execd: working directory and command required")
 	}
 	body, err := c.request(ctx, http.MethodPost, c.endpoint("pty"), newCreation(cwd, command, variables))
 	if err != nil {
@@ -128,7 +131,7 @@ func (c *Client) create(ctx context.Context, cwd, command string, variables map[
 		return creationAnswer{}, oops.With("operation", "create").Wrap(err)
 	}
 	if !validID(answer.SessionID) {
-		return creationAnswer{}, errors.New("execd: invalid process handle")
+		return creationAnswer{}, oops.New("execd: invalid process handle")
 	}
 	return answer, nil
 }

@@ -2,7 +2,6 @@ package marketplace
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -10,9 +9,11 @@ import (
 	"slices"
 	"strings"
 
+	"go.uber.org/fx"
+
+	"github.com/samber/oops"
 	"github.com/talgent-work/workbench/internal/business/marketplace/application"
 	"github.com/talgent-work/workbench/internal/business/marketplace/domain"
-	"go.uber.org/fx"
 )
 
 // PlatformConnectorEntry registers one platform Connector people install,
@@ -50,7 +51,7 @@ type PlatformConnectorConfig struct {
 func (c PlatformConnectorConfig) publication() (application.PlatformConnector, error) {
 	address, err := url.Parse(strings.TrimRight(strings.TrimSpace(c.GatewayAddress), "/"))
 	if err != nil || (address.Scheme != "http" && address.Scheme != "https") || address.Host == "" || address.RawQuery != "" || address.Fragment != "" {
-		return application.PlatformConnector{}, errors.New("marketplace: the platform Connector needs the Gateway's address")
+		return application.PlatformConnector{}, oops.New("marketplace: the platform Connector needs the Gateway's address")
 	}
 	// The sandbox's Credential Proxy adds the Work's Identity Token to every
 	// request to the Gateway; the configuration names none.
@@ -60,13 +61,14 @@ func (c PlatformConnectorConfig) publication() (application.PlatformConnector, e
 }
 
 func (c PlatformConnectorEntry) publication(name string) application.PlatformConnector {
-	configuration := domain.MCPConfiguration{Type: c.Type, URL: c.URL, Command: c.Command, Arguments: c.Arguments, Headers: c.Headers}
+	var environment map[string]string
 	for _, variable := range c.CredentialEnvironment {
-		if configuration.Environment == nil {
-			configuration.Environment = map[string]string{}
+		if environment == nil {
+			environment = map[string]string{}
 		}
-		configuration.Environment[variable] = "${" + variable + "}"
+		environment[variable] = "${" + variable + "}"
 	}
+	configuration := domain.MCPConfiguration{Type: c.Type, URL: c.URL, Command: c.Command, Arguments: c.Arguments, Headers: c.Headers, Environment: environment}
 	// The Connector's address must lie within the declared target, which
 	// publication checks against the Provider declarations.
 	binding := domain.ProviderAccessBinding{Provider: c.Provider, Target: c.Target, Authentication: "credential_proxy"}
@@ -91,7 +93,7 @@ func connectorPublications(config Config) ([]application.PlatformConnector, erro
 		entry := config.Connectors[name]
 		provider, declared := config.Providers[entry.Provider]
 		if !declared {
-			return nil, fmt.Errorf("marketplace: Connector %s names Provider %q, which is not declared", name, entry.Provider)
+			return nil, oops.Errorf("marketplace: Connector %s names Provider %q, which is not declared", name, entry.Provider)
 		}
 		if enabled, err := provider.enabled(entry.Provider); err != nil || !enabled {
 			if err != nil {
@@ -118,8 +120,7 @@ func registerPlatformConnectors(lifecycle fx.Lifecycle, app *application.Applica
 		}
 		for _, publication := range publications {
 			if err := app.EstablishPlatformConnector(ctx, publication); err != nil {
-				logger.ErrorContext(ctx, "platform Connector publication failed", slog.String("connector", publication.Name), slog.Any("error", err))
-				return err
+				return fmt.Errorf("marketplace: publish platform Connector %s: %w", publication.Name, err)
 			}
 		}
 		logger.InfoContext(ctx, "platform Connectors published", slog.Int("count", len(publications)))

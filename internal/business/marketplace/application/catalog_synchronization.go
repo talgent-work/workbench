@@ -6,7 +6,7 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/go-jimu/components/taskqueue"
+	componenttask "github.com/go-jimu/components/task"
 	"github.com/google/uuid"
 	catalogtask "github.com/talgent-work/workbench/internal/business/marketplace/application/task"
 	"github.com/talgent-work/workbench/internal/pkg/pluginconfig"
@@ -46,13 +46,13 @@ type SynchronizationRuns interface {
 type CatalogSynchronization struct {
 	runs         SynchronizationRuns
 	synchronizer PluginSourcePort
-	enqueuer     taskqueue.Enqueuer
+	enqueuer     componenttask.Enqueuer
 	timeout      time.Duration
 	enabled      bool
 	logger       *slog.Logger
 }
 
-func NewCatalogSynchronization(runs SynchronizationRuns, synchronizer PluginSourcePort, enqueuer taskqueue.Enqueuer, timeout time.Duration, enabled bool, logger *slog.Logger) *CatalogSynchronization {
+func NewCatalogSynchronization(runs SynchronizationRuns, synchronizer PluginSourcePort, enqueuer componenttask.Enqueuer, timeout time.Duration, enabled bool, logger *slog.Logger) *CatalogSynchronization {
 	return &CatalogSynchronization{runs, synchronizer, enqueuer, timeout, enabled, logger}
 }
 func (a *CatalogSynchronization) Request(ctx context.Context, force bool) (*SynchronizationRun, error) {
@@ -67,13 +67,13 @@ func (a *CatalogSynchronization) Request(ctx context.Context, force bool) (*Sync
 	if run.Status != "queued" {
 		return run, nil
 	}
-	queued, err := catalogtask.NewSynchronization(run.ID)
+	queued, err := catalogtask.NewSynchronizeCatalog(run.ID)
 	if err != nil {
 		return nil, err
 	}
 	// Retrying a queued reservation also closes the database/Redis crash gap.
-	options := []taskqueue.EnqueueOption{taskqueue.WithUnique(a.timeout), taskqueue.WithMaxRetry(0), taskqueue.WithDeadline(time.UnixMilli(run.Deadline)), taskqueue.WithTimeout(a.timeout)}
-	if err := taskqueue.NewEnqueueOptions(options...).Validate(); err != nil {
+	options := []componenttask.EnqueueOption{componenttask.WithUnique(a.timeout), componenttask.WithMaxRetry(0), componenttask.WithDeadline(time.UnixMilli(run.Deadline)), componenttask.WithTimeout(a.timeout)}
+	if err := componenttask.NewEnqueueOptions(options...).Validate(); err != nil {
 		return nil, err
 	}
 	if err := a.enqueuer.Enqueue(ctx, queued, options...); err != nil {

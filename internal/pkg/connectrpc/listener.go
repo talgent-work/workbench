@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/go-jimu/components/sloghelper"
+	"github.com/go-jimu/components/logging"
 	"github.com/samber/oops"
 	"go.uber.org/fx"
 )
@@ -85,9 +85,9 @@ func (l *listener) serve(logger *slog.Logger, shutdowner fx.Shutdowner) {
 		if err == nil || errors.Is(err, http.ErrServerClosed) {
 			return
 		}
-		logger.Error("rpc server stopped; shutting down", sloghelper.Error(oops.Wrap(err)))
+		logger.Error("rpc server stopped; shutting down", logging.Error(oops.Wrap(err)))
 		if err := shutdowner.Shutdown(fx.ExitCode(failedExitCode)); err != nil {
-			logger.Error("rpc server could not shut the process down", sloghelper.Error(err))
+			logger.Error("rpc server could not shut the process down", logging.Error(err))
 		}
 	}()
 }

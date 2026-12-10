@@ -2,13 +2,12 @@ package connectrpc_test
 
 import (
 	"context"
-	"log/slog"
 	"slices"
 	"sync"
 	"testing"
 	"time"
 
-	domainevent "github.com/go-jimu/components/ddd/event"
+	domainevent "github.com/go-jimu/components/event"
 	"github.com/stretchr/testify/require"
 
 	"github.com/talgent-work/workbench/internal/business/agent/application/command"
@@ -21,27 +20,34 @@ import (
 // launches.
 const launchedProcess = "process"
 
-// syncEvents hands each Domain Event to its subscribers at once, so the
-// Policies a saved change triggers have run when its save returns.
+// syncEvents hands each Domain Event to its must-run handlers at once, so
+// the Policies a saved change triggers have run when its save returns. A
+// handler's error is what the Relay would retry; the fixture leaves it, as
+// the Work's recovery does.
 type syncEvents struct {
 	mu       sync.Mutex
-	handlers []domainevent.Handler
+	handlers map[domainevent.Kind][]func(context.Context, domainevent.Event) error
 }
 
-func (d *syncEvents) subscribe(handler domainevent.Handler) {
+// subscribe binds handle to the events of its type, as outbox.Bind does.
+func subscribe[E domainevent.Event](d *syncEvents, handle func(context.Context, E) error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.handlers = append(d.handlers, handler)
+	if d.handlers == nil {
+		d.handlers = map[domainevent.Kind][]func(context.Context, domainevent.Event) error{}
+	}
+	var kind E
+	d.handlers[kind.Kind()] = append(d.handlers[kind.Kind()], func(ctx context.Context, e domainevent.Event) error {
+		return handle(ctx, e.(E))
+	})
 }
 
 func (d *syncEvents) Dispatch(ctx context.Context, event domainevent.Event) error {
 	d.mu.Lock()
-	handlers := slices.Clone(d.handlers)
+	handlers := slices.Clone(d.handlers[event.Kind()])
 	d.mu.Unlock()
-	for _, handler := range handlers {
-		if slices.Contains(handler.Listening(), event.Kind()) {
-			handler.Handle(ctx, event)
-		}
+	for _, handle := range handlers {
+		_ = handle(ctx, event)
 	}
 	return nil
 }
@@ -54,8 +60,6 @@ func (d *syncEvents) DispatchAll(ctx context.Context, events []domainevent.Event
 	}
 	return nil
 }
-
-func (*syncEvents) Close(context.Context) error { return nil }
 
 // rpcExecutions keeps AgentExecutions in memory under an optimistic version
 // and dispatches the Domain Events of each save. An execution seated at its
@@ -200,12 +204,17 @@ func loadedExecution(saved domain.AgentExecution) *domain.AgentExecution {
 func executionWorld(now func() time.Time, works domain.AgentWorkRepository, computers command.ComputerPort, buffer command.DispatcherPort) (*syncEvents, *rpcExecutions, *command.ExecutionCoordination) {
 	events := &syncEvents{}
 	executions := &rpcExecutions{events: events, now: now}
-	coordination := command.NewExecutionCoordination(now, works, commandtest.Definitions{}, &commandtest.PersonalVariables{}, executions, computers, buffer)
-	logger := slog.Default()
-	events.subscribe(eventhandler.NewBeginExecution(coordination, logger))
-	events.subscribe(eventhandler.NewRequestProcessExit(coordination, logger))
-	events.subscribe(eventhandler.NewRetireExecution(coordination, logger))
-	events.subscribe(eventhandler.NewApplyExecutionReport(coordination, logger))
-	events.subscribe(eventhandler.NewConfirmComputeRelease(coordination, logger))
+	coordination := command.NewExecutionCoordination(now, works, commandtest.Definitions{}, &commandtest.PersonalVariables{}, executions, computers, buffer, commandtest.NewTransactions())
+	reports := eventhandler.NewApplyExecutionReport(coordination)
+	subscribe(events, eventhandler.NewBeginExecution(coordination).Handle)
+	subscribe(events, eventhandler.NewRequestProcessExit(coordination).Handle)
+	subscribe(events, eventhandler.NewRetireExecution(coordination).Handle)
+	subscribe(events, reports.Ready)
+	subscribe(events, reports.StartFailed)
+	subscribe(events, reports.StartRejected)
+	subscribe(events, reports.StartAbandoned)
+	subscribe(events, reports.EnvironmentLost)
+	subscribe(events, reports.Exited)
+	subscribe(events, eventhandler.NewConfirmComputeRelease(coordination).Handle)
 	return events, executions, coordination
 }

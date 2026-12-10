@@ -7,13 +7,13 @@ import (
 	"time"
 
 	"connectrpc.com/connect/v2"
-	domainevent "github.com/go-jimu/components/ddd/event"
-	componenttaskqueue "github.com/go-jimu/components/taskqueue"
+	"github.com/go-jimu/components/event"
+	componenttask "github.com/go-jimu/components/task"
+	"github.com/go-jimu/components/transaction"
 	"go.uber.org/fx"
 
 	"github.com/talgent-work/contracts/gen/go/marketplace/private/v1/marketplaceprivatev1connect"
 	"github.com/talgent-work/workbench/internal/business/marketplace/application"
-	"github.com/talgent-work/workbench/internal/business/marketplace/application/messagepublisher"
 	"github.com/talgent-work/workbench/internal/business/marketplace/application/query"
 	"github.com/talgent-work/workbench/internal/business/marketplace/application/scopemaintenance"
 	"github.com/talgent-work/workbench/internal/business/marketplace/application/tokenmaintenance"
@@ -26,7 +26,6 @@ import (
 	marketplacehttp "github.com/talgent-work/workbench/internal/business/marketplace/transport/http"
 	"github.com/talgent-work/workbench/internal/pkg/connectrpc"
 	"github.com/talgent-work/workbench/internal/pkg/database"
-	"github.com/talgent-work/workbench/internal/pkg/eventbus"
 )
 
 type ConnectionConfig struct {
@@ -66,19 +65,14 @@ var ConnectionsModule = fx.Module(
 	}),
 	fx.Provide(persistence.NewProviderAuthorizations),
 	// Every save of an authorization goes through the store that dispatches
-	// its recorded credential changes.
+	// its recorded credential changes to Marketplace's Outbox in the save's
+	// transaction.
 	fx.Provide(fx.Annotate(
-		func(repository *persistence.ProviderAuthorizations, events *domainevent.InMemoryDispatcher, logger *slog.Logger) *application.CredentialChangeDispatch {
-			return application.NewCredentialChangeDispatch(repository, events, logger)
+		func(repository *persistence.ProviderAuthorizations, transactions transaction.Transactor, events event.Dispatcher) *application.CredentialChangeDispatch {
+			return application.NewCredentialChangeDispatch(repository, transactions, events)
 		},
 		fx.As(new(domain.ProviderAuthorizationRepository)), fx.As(new(application.AuthorizationStore)),
 	)),
-	fx.Provide(eventbus.NewDispatcher, fx.Private),
-	fx.Provide(messagepublisher.NewCredentialChangePublisher),
-	fx.Invoke(func(lc fx.Lifecycle, events *domainevent.InMemoryDispatcher, publisher *messagepublisher.CredentialChangePublisher, logger *slog.Logger) {
-		events.Subscribe(eventbus.Logging(logger, publisher))
-		lc.Append(fx.Hook{OnStop: events.Close})
-	}),
 	fx.Provide(func(catalog *providerCatalog, cfg scmgithub.Config, cipher application.CredentialCipher, httpClient *http.Client) (application.ProviderAuthorizationPorts, error) {
 		ports := providerPorts{}
 		if cfg.Enabled {
@@ -113,11 +107,8 @@ var ConnectionsModule = fx.Module(
 	}),
 	fx.Provide(scmgithub.NewCatalog, fx.Private),
 	fx.Provide(fx.Annotate(scopemaintenance.NewScheduler, fx.As(new(application.MarketplaceTaskQueuePort)), fx.As(fx.Self()))),
-	fx.Provide(func(candidates query.ProviderAuthorizationQueryRepository, scheduler *scopemaintenance.Scheduler) *scopemaintenance.ReconcileScanProcessor {
-		return scopemaintenance.NewReconcileScanProcessor(candidates, scheduler, time.Now)
-	}),
-	fx.Provide(func(connections *application.PersonalConnections) *scopemaintenance.ObserveProcessor {
-		return scopemaintenance.NewObserveProcessor(connections)
+	fx.Provide(func(candidates query.ProviderAuthorizationQueryRepository, scheduler *scopemaintenance.Scheduler) *scopemaintenance.ReconcileScan {
+		return scopemaintenance.NewReconcileScan(candidates, scheduler, time.Now)
 	}),
 	fx.Provide(scmgithub.NewAuthorizer, scmgithub.NewCredentialSupplier, fx.Private),
 	fx.Provide(fx.Annotate(scmgithub.NewGitHub, fx.As(new(application.GitHubPort)))),
@@ -127,19 +118,16 @@ var ConnectionsModule = fx.Module(
 	fx.Provide(func(
 		authorizations domain.ProviderAuthorizationRepository,
 		candidates query.ProviderAuthorizationQueryRepository,
-		enqueuer componenttaskqueue.Enqueuer,
-		registry *componenttaskqueue.SchemaRegistry,
+		enqueuer componenttask.Enqueuer,
 		cfg tokenmaintenance.Config,
-	) *tokenmaintenance.RefreshScanProcessor {
-		return tokenmaintenance.NewRefreshScanProcessor(authorizations, candidates, enqueuer, registry, cfg, time.Now)
-	}),
-	fx.Provide(func(credentials *application.ProviderCredentials) *tokenmaintenance.RefreshAuthorizationProcessor {
-		return tokenmaintenance.NewRefreshAuthorizationProcessor(credentials)
+	) *tokenmaintenance.RefreshScan {
+		return tokenmaintenance.NewRefreshScan(authorizations, candidates, enqueuer, cfg, time.Now)
 	}),
 	fx.Provide(func(store application.AuthorizationStore, queries query.ProviderAuthorizationQueryRepository, providers application.ProviderDeclarations,
-		github application.GitHubPort, oauth application.OAuthProviderPort, tasks application.MarketplaceTaskQueuePort, credentials *application.ProviderCredentials) *application.PersonalConnections {
+		github application.GitHubPort, oauth application.OAuthProviderPort, tasks application.MarketplaceTaskQueuePort, credentials *application.ProviderCredentials,
+		owners *application.Owners) *application.PersonalConnections {
 		return application.NewPersonalConnections(application.ConnectionDependencies{Authorizations: store, Queries: queries, Providers: providers,
-			GitHub: github, OAuth: oauth, Tasks: tasks, Credentials: credentials})
+			GitHub: github, OAuth: oauth, Tasks: tasks, Credentials: credentials, Owners: owners})
 	}),
 	TaskqueueModule,
 	fx.Invoke(func(params connectionHandlerParams) {

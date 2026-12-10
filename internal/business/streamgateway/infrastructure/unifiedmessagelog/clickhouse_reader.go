@@ -136,7 +136,7 @@ func scanMessages(rows driver.Rows) ([]*query.Message, error) {
 	for rows.Next() {
 		m, err := scanMessage(rows)
 		if err != nil {
-			return nil, oops.Wrap(err)
+			return nil, err
 		}
 		out = append(out, m)
 	}
@@ -150,7 +150,7 @@ func scanMessage(rows driver.Rows) (*query.Message, error) {
 		&do.ToolCallID, &do.InteractionID,
 		&do.PayloadJSON, &do.Timestamp, &do.DetailFormat, &do.DetailLength,
 	); err != nil {
-		return nil, err
+		return nil, oops.Wrap(err)
 	}
 	return doToMessage(&do)
 }

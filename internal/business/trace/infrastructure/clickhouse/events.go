@@ -90,7 +90,7 @@ func (r *Repository) readEvents(ctx context.Context, statement string, params cl
 		e.WorkKey = query.ParseWorkKey(e.ResourceAttributes["talgent.work_key"])
 		e.AgentWorkID = e.ResourceAttributes["talgent.agent_work_id"]
 		if e.next, err = encodeEvidenceCursor(e.Timestamp, session, sequence); err != nil {
-			return nil, oops.With("operation", "trace.events").Wrap(err)
+			return nil, err
 		}
 		read = append(read, e)
 	}

@@ -58,24 +58,24 @@ type ManagedAddresses struct {
 func NewManagedComputers(client *http.Client, relayAddress string, addresses ManagedAddresses, controlToken string, computers command.ComputerPort) (*ManagedComputers, error) {
 	relay, err := url.Parse(relayAddress)
 	if client == nil || computers == nil || err != nil || relay.Host == "" || (relay.Scheme != "http" && relay.Scheme != "https") || relay.User != nil || relay.RawQuery != "" || relay.Fragment != "" || strings.TrimSpace(controlToken) == "" {
-		return nil, errors.New("agent: HTTP client, Computer lookup, HTTP(S) relay address and control token are required for Managed Computers")
+		return nil, oops.New("agent: HTTP client, Computer lookup, HTTP(S) relay address and control token are required for Managed Computers")
 	}
 	gateway, err := url.Parse(addresses.Gateway)
 	// The machine reaches it over the internet with the Work's Identity Token.
 	if err != nil || gateway.Scheme != "https" || gateway.Host == "" || gateway.User != nil || gateway.RawQuery != "" || gateway.Fragment != "" {
-		return nil, errors.New("agent: the platform Connector's public HTTPS address is required for Managed Computers")
+		return nil, oops.New("agent: the platform Connector's public HTTPS address is required for Managed Computers")
 	}
 	api := ""
 	if addresses.API != "" {
 		var ok bool
 		if api, ok = sameOrigin(gateway, addresses.API); !ok {
-			return nil, errors.New("agent: the entry's public API address must be the platform Connector's origin")
+			return nil, oops.New("agent: the entry's public API address must be the platform Connector's origin")
 		}
 	}
 	telemetry, err := url.Parse(addresses.Telemetry)
 	// The machine sends it its telemetry token over the internet.
 	if err != nil || telemetry.Scheme != "https" || telemetry.Host == "" || telemetry.User != nil || telemetry.RawQuery != "" || telemetry.Fragment != "" {
-		return nil, errors.New("agent: the platform's public HTTPS telemetry address is required for Managed Computers")
+		return nil, oops.New("agent: the platform's public HTTPS telemetry address is required for Managed Computers")
 	}
 	h := *client
 	// Redirects would carry the control or execd token to another endpoint.

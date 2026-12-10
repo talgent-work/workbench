@@ -64,7 +64,7 @@ func (p *Pipe) Signal(ctx context.Context, signal string) error {
 	switch signal {
 	case "SIGINT", "SIGTERM", "SIGKILL":
 	default:
-		return errors.New("execd: unsupported process signal")
+		return oops.New("execd: unsupported process signal")
 	}
 	frame, _ := json.Marshal(struct {
 		Type   string `json:"type"`

@@ -10,10 +10,10 @@ import (
 // Instructions for one of its Owners or an Application's Agent's Application
 // Owner.
 type GetAgentWorkspaceInstructionsHandler struct {
-	agents domain.AgentDefinitionRepository
+	agents AgentDefinitionReader
 }
 
-func NewGetAgentWorkspaceInstructionsHandler(agents domain.AgentDefinitionRepository) *GetAgentWorkspaceInstructionsHandler {
+func NewGetAgentWorkspaceInstructionsHandler(agents AgentDefinitionReader) *GetAgentWorkspaceInstructionsHandler {
 	return &GetAgentWorkspaceInstructionsHandler{agents: agents}
 }
 

@@ -2,11 +2,16 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"time"
 
-	domainevent "github.com/go-jimu/components/ddd/event"
+	"github.com/go-jimu/components/logging"
+
+	domainevent "github.com/go-jimu/components/event"
+	"github.com/go-jimu/components/transaction"
 	jimuxorm "github.com/go-jimu/contrib/transaction/xorm"
+	"github.com/talgent-work/workbench/internal/business/agent/application/command"
 	"github.com/talgent-work/workbench/internal/business/agent/application/eventhandler"
 	"github.com/talgent-work/workbench/internal/business/agent/application/query"
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
@@ -15,19 +20,20 @@ import (
 	pkgnats "github.com/talgent-work/workbench/internal/pkg/nats"
 )
 
-// committedWorks decorates persistence at composition, after the transaction.
-// A live frame is best effort. Its failure cannot undo a committed Session; reads
-// and reconnect continue using the same authoritative work projection. The
-// Work's Domain Events are dispatched once its change is committed, except
-// that a closure's Work Reclamation Request is queued before it commits.
+// committedWorks is Work persistence as Agent's use cases save to it, in
+// the transaction each use case opens with its events (command.Transactions).
+// It saves only in a transaction, and registers what follows a committed
+// change on it: the Work's live frame is published and its recovery woken,
+// each best effort, since a frame lost is made up when a reader reconnects,
+// and a wake lost by the recovery sweep.
 type committedWorks struct {
 	*infrastructure.AgentWorkRepository
 	*workStateUpdates
-	events domainevent.Dispatcher
-	// reclamations is wired by RecoveryModule, whose queue delivers each
-	// Work Reclamation Request; without it no request is made.
-	reclamations *eventhandler.WorkReclamations
 }
+
+// errSavedOutsideTransaction reports a Root saved outside a use case's
+// transaction, where the events it recorded would never be dispatched.
+var errSavedOutsideTransaction = errors.New("agent: a Root is saved only in a use case's transaction")
 
 type workStateUpdates struct {
 	reader query.WorkQueryRepository
@@ -43,48 +49,46 @@ func newWorkStateUpdates(reader query.WorkQueryRepository, stream eventhandler.L
 }
 
 // newLiveStreamPublisher frames a Work's state as a reader's admission does.
-func newLiveStreamPublisher(conn *pkgnats.LazyConn) (eventhandler.LiveStreamPort, error) {
+func newLiveStreamPublisher(conn *pkgnats.LazyConn) (*infrastructure.LiveStreamPublisher, error) {
 	return infrastructure.NewLiveStreamPublisher(conn, connectrpc.WorkStateFrame)
 }
-func newCommittedWorks(db *jimuxorm.DB, now func() time.Time, updates *workStateUpdates, events domainevent.Dispatcher) *committedWorks {
-	return &committedWorks{AgentWorkRepository: infrastructure.NewAgentWorkRepository(db, now), workStateUpdates: updates, events: events}
+
+func newCommittedWorks(db *jimuxorm.DB, now func() time.Time, updates *workStateUpdates) *committedWorks {
+	return &committedWorks{AgentWorkRepository: infrastructure.NewAgentWorkRepository(db, now), workStateUpdates: updates}
 }
 
-// committed follows a committed change of the Work.
-func (r *committedWorks) committed(ctx context.Context, work *domain.AgentWork) {
-	r.workCommitted(ctx, work.ID)
-	if work.Events == nil || work.Events.Len() == 0 {
-		return
+func (r *committedWorks) Save(ctx context.Context, work *domain.AgentWork) error {
+	if !transaction.InTransaction(ctx) {
+		return errSavedOutsideTransaction
 	}
-	// A lost event is made up by recovery, which reads the retained facts;
-	// WorkClosed's reclamation request was queued before the commit.
-	if err := r.events.DispatchAll(ctx, work.Events.Drain()); err != nil {
-		r.logger.WarnContext(ctx, "dispatch Work events failed", slog.String("agent_work_id", work.ID), slog.Any("error", err))
-	}
-}
-func (r *committedWorks) Save(ctx context.Context, session *domain.AgentWork) error {
-	if err := r.requestReclamation(ctx, session); err != nil {
+	if err := r.AgentWorkRepository.Save(ctx, work); err != nil {
 		return err
 	}
-	if err := r.AgentWorkRepository.Save(ctx, session); err != nil {
-		return err
-	}
-	r.committed(ctx, session)
-	return nil
+	return transaction.AfterCommit(ctx, func(ctx context.Context) { r.workCommitted(ctx, work.ID) })
 }
 
-// requestReclamation queues the Work Reclamation Request of a closure the
-// change records before the change commits; the pending events stay with the
-// Work for their dispatch after the commit.
-func (r *committedWorks) requestReclamation(ctx context.Context, work *domain.AgentWork) error {
-	if r.reclamations == nil || work.Events == nil || work.Events.Len() == 0 {
-		return nil
+// transactions is Agent's database as its use cases commit to it: a use
+// case's transaction, which an Inbox's joins, and the Outbox its events are
+// dispatched to in that transaction.
+type transactions struct {
+	db     *jimuxorm.DB
+	events domainevent.Dispatcher
+}
+
+func newTransactions(db *jimuxorm.DB, events domainevent.Dispatcher) command.Transactions {
+	return transactions{db: db, events: events}
+}
+
+func (t transactions) Within(ctx context.Context, fn func(context.Context) error) error {
+	return t.db.Manager().WithinOrJoin(ctx, fn)
+}
+
+func (t transactions) Dispatch(ctx context.Context, events ...domain.Event) error {
+	dispatched := make([]domainevent.Event, len(events))
+	for i, e := range events {
+		dispatched[i] = e
 	}
-	pending := work.Events.Drain()
-	for _, event := range pending {
-		work.Events.Add(event)
-	}
-	return r.reclamations.Request(ctx, pending)
+	return t.events.DispatchAll(ctx, dispatched)
 }
 
 // workCommitted follows a committed Work change: its live frame, and the
@@ -108,6 +112,6 @@ func (r *workStateUpdates) publish(ctx context.Context, id string) {
 		err = r.stream.PublishWorkState(ctx, state)
 	}
 	if err != nil {
-		r.logger.WarnContext(ctx, "publish committed Session state failed", slog.String("agent_work_id", id), slog.Any("error", err))
+		r.logger.WarnContext(ctx, "publish committed Session state failed", slog.String("agent_work_id", id), logging.Error(err))
 	}
 }

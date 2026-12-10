@@ -16,7 +16,7 @@ import (
 func TestListProvidersNamesEachTargetsHostsAndPaths(t *testing.T) {
 	app := newTestApplication(t)
 
-	providers, err := app.ListProviders(t.Context(), "owner")
+	providers, err := app.ListProviders(t.Context(), person("owner"))
 	require.NoError(t, err)
 	require.Len(t, providers, 1)
 	require.Equal(t, []query.ProviderTarget{
@@ -37,7 +37,7 @@ func TestProviderReadsUseTheRetainedScopeWithoutAskingTheProvider(t *testing.T) 
 		scopeAccount("2", "acme", githubRepository("github:2", "acme/api"), shared),
 	}
 
-	view, err := app.GetProviderAccess(t.Context(), "owner", domain.ProviderGitHub)
+	view, err := app.GetProviderAccess(t.Context(), person("owner"), domain.ProviderGitHub)
 	require.NoError(t, err)
 	require.Empty(t, view.Accounts, "nothing observed yet")
 	require.True(t, view.ObservedAt.IsZero())
@@ -45,20 +45,20 @@ func TestProviderReadsUseTheRetainedScopeWithoutAskingTheProvider(t *testing.T) 
 	require.NoError(t, app.ObserveAccessScope(t.Context(), authorization.ID))
 	require.EqualValues(t, 1, app.observer.observations.Load())
 
-	repositories, err := app.ListAccessibleRepositories(t.Context(), "owner", domain.ProviderGitHub)
+	repositories, err := app.ListAccessibleRepositories(t.Context(), person("owner"), domain.ProviderGitHub)
 	require.NoError(t, err)
 	var names []string
 	for _, repository := range repositories {
 		names = append(names, repository.RepoName)
 	}
 	require.Equal(t, []string{"acme/api", "acme/shared", "octocat/dotfiles"}, names, "one authorization reaches personal and organization installations")
-	view, err = app.GetProviderAccess(t.Context(), "owner", domain.ProviderGitHub)
+	view, err = app.GetProviderAccess(t.Context(), person("owner"), domain.ProviderGitHub)
 	require.NoError(t, err)
 	require.Len(t, view.Accounts, 2)
 	require.False(t, view.ObservedAt.IsZero())
 	require.EqualValues(t, 1, app.observer.observations.Load(), "reads never observe")
 
-	_, err = app.ListAccessibleRepositories(t.Context(), "", domain.ProviderGitHub)
+	_, err = app.ListAccessibleRepositories(t.Context(), person(""), domain.ProviderGitHub)
 	require.ErrorIs(t, err, ErrUnauthenticated)
 }
 
@@ -71,7 +71,7 @@ func TestRefreshObservesAndAFailureKeepsTheLastScope(t *testing.T) {
 	app.observer.now = first
 	app.observer.accounts = []domain.ScopeAccount{scopeAccount("2", "acme", githubRepository("github:2", "acme/api"))}
 	app.observer.permissions = []domain.ScopePermission{{Name: "contents", Access: "write"}}
-	view, err := app.RefreshProviderAccess(t.Context(), "owner", domain.ProviderGitHub)
+	view, err := app.RefreshProviderAccess(t.Context(), person("owner"), domain.ProviderGitHub)
 	require.NoError(t, err)
 	require.False(t, view.AccessUnavailable)
 	require.Len(t, view.Accounts, 1)
@@ -80,7 +80,7 @@ func TestRefreshObservesAndAFailureKeepsTheLastScope(t *testing.T) {
 	require.NotEmpty(t, view.ManageURL)
 
 	app.observer.observeErr = errors.Join(ErrProviderUnavailable, errors.New("github unavailable"))
-	view, err = app.RefreshProviderAccess(t.Context(), "owner", domain.ProviderGitHub)
+	view, err = app.RefreshProviderAccess(t.Context(), person("owner"), domain.ProviderGitHub)
 	require.NoError(t, err, "a failed observation does not fail the page")
 	require.True(t, view.AccessUnavailable)
 	require.Len(t, view.Accounts, 1, "the last observed scope stays")
@@ -99,7 +99,7 @@ func TestRemovedInstallationNarrowsScopeWithoutChangingAuthorization(t *testing.
 
 	app.observer.accounts = nil
 	require.NoError(t, app.ObserveAccessScope(t.Context(), authorization.ID))
-	view, err := app.GetProviderAccess(t.Context(), "owner", domain.ProviderGitHub)
+	view, err := app.GetProviderAccess(t.Context(), person("owner"), domain.ProviderGitHub)
 	require.NoError(t, err)
 	require.Empty(t, view.Accounts)
 	require.Equal(t, string(domain.ProviderAuthorizationActive), view.State.Status, "losing an installation is not an authorization-level fact")
@@ -108,13 +108,13 @@ func TestRemovedInstallationNarrowsScopeWithoutChangingAuthorization(t *testing.
 func TestProviderAccessWithoutConnectionShowsRequestedPermissions(t *testing.T) {
 	app := newTestApplication(t)
 	app.observer.requested = []ProviderPermission{{Name: "contents", Access: "write"}, {Name: "pull_requests", Access: "write"}}
-	view, err := app.GetProviderAccess(t.Context(), "owner", domain.ProviderGitHub)
+	view, err := app.GetProviderAccess(t.Context(), person("owner"), domain.ProviderGitHub)
 	require.NoError(t, err)
 	require.Equal(t, "none", view.State.Status)
 	require.Empty(t, view.Accounts)
 	require.Equal(t, app.observer.requested, view.Permissions)
 
-	view, err = app.RefreshProviderAccess(t.Context(), "owner", domain.ProviderGitHub)
+	view, err = app.RefreshProviderAccess(t.Context(), person("owner"), domain.ProviderGitHub)
 	require.NoError(t, err)
 	require.Zero(t, app.observer.observations.Load(), "without an Active authorization there is nothing to observe")
 	require.Equal(t, "none", view.State.Status)
@@ -145,17 +145,17 @@ func TestAuthorizationObservesItsScopeOnTheSpot(t *testing.T) {
 	app := newTestApplication(t)
 	app.authorizer.authorization = mustAuthorization(t, "owner", "octocat")
 	app.observer.accounts = []domain.ScopeAccount{scopeAccount("2", "acme", githubRepository("github:2", "acme/api"))}
-	complete := CompleteProviderAuthorizationInput{OwnerID: "owner", Provider: domain.ProviderGitHub, Code: "code", State: "state"}
-	info, err := app.CompletePersonalAuthorization(t.Context(), complete)
+	complete := CompleteProviderAuthorization{Provider: domain.ProviderGitHub, Code: "code", State: "state"}
+	info, err := app.CompletePersonalAuthorization(t.Context(), person("owner"), complete)
 	require.NoError(t, err)
-	repositories, err := app.ListAccessibleRepositories(t.Context(), "owner", domain.ProviderGitHub)
+	repositories, err := app.ListAccessibleRepositories(t.Context(), person("owner"), domain.ProviderGitHub)
 	require.NoError(t, err)
 	require.Len(t, repositories, 1)
 	require.Empty(t, app.observations.scheduled)
 
 	app.authorizer.authorization = mustAuthorization(t, "owner", "hubot")
 	app.observer.observeErr = errors.Join(ErrProviderUnavailable, errors.New("github unavailable"))
-	_, err = app.CompletePersonalAuthorization(t.Context(), complete)
+	_, err = app.CompletePersonalAuthorization(t.Context(), person("owner"), complete)
 	require.NoError(t, err, "a failed observation does not fail the authorization")
 	require.Equal(t, []string{info.ID}, app.observations.scheduled)
 }

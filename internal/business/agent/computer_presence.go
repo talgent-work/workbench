@@ -1,10 +1,12 @@
 package agent
 
 import (
+	"errors"
 	"log/slog"
 
 	"go.uber.org/fx"
 
+	"github.com/go-jimu/components/message"
 	"github.com/talgent-work/workbench/internal/business/agent/application/command"
 	"github.com/talgent-work/workbench/internal/business/agent/transport/messagehandler"
 	"github.com/talgent-work/workbench/internal/pkg/messagebus"
@@ -16,6 +18,10 @@ import (
 type ComputerPresenceConfig struct {
 	ConsumerGroup string `json:"consumer-group" yaml:"consumer-group" toml:"consumer-group"`
 }
+
+// Validate admits every section: an empty consumer group takes the default
+// group.
+func (c ComputerPresenceConfig) Validate() error { return nil }
 
 const defaultComputerPresenceGroup = "agent-computer-presence"
 
@@ -31,6 +37,15 @@ var ComputerPresenceModule = fx.Module("agent.computer_presence",
 	fx.Provide(fx.Annotate(newComputerPresenceConsumer, fx.ResultTags(messagebus.ConsumerTag))),
 )
 
-func newComputerPresenceConsumer(cfg ComputerPresenceConfig, bus messagebus.Option, shutdowner fx.Shutdowner, reach *command.ComputerReachHandler, reconnection *command.ComputerReconnectionHandler, logger *slog.Logger) (*messagebus.Consumer, error) {
-	return messagebus.NewConsumer(bus, consumerGroup(cfg.ConsumerGroup, defaultComputerPresenceGroup), shutdowner, logger, messagehandler.NewComputerPresenceHandler(reach, reconnection))
+func newComputerPresenceConsumer(cfg ComputerPresenceConfig, bus messagebus.Option, payloads *message.PayloadRegistry, reach *command.ComputerReachHandler, reconnection *command.ComputerReconnectionHandler, logger *slog.Logger) (*messagebus.Consumer, error) {
+	lost := messagehandler.NewComputerBecameUnreachableHandler(reach)
+	back := messagehandler.NewComputerBecameReachableHandler(command.NewComputerReturnHandler(reach, reconnection))
+	removed := messagehandler.NewComputerRemovedHandler(reach)
+	return messagebus.NewConsumer(bus, consumerGroup(cfg.ConsumerGroup, defaultComputerPresenceGroup), payloads, logger, func(s message.Subscriber) error {
+		return errors.Join(
+			message.Bind(payloads, s, lost.Handle),
+			message.Bind(payloads, s, back.Handle),
+			message.Bind(payloads, s, removed.Handle),
+		)
+	})
 }

@@ -20,6 +20,7 @@ import (
 	"github.com/talgent-work/contracts/gen/go/agent/public/v1/agentpublicv1connect"
 	"github.com/talgent-work/workbench/internal/business/agent/application"
 	"github.com/talgent-work/workbench/internal/business/agent/application/access"
+	"github.com/talgent-work/workbench/internal/business/agent/application/command/commandtest"
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
 	transport "github.com/talgent-work/workbench/internal/business/agent/transport/connectrpc"
 	"github.com/talgent-work/workbench/internal/pkg/authn"
@@ -30,7 +31,7 @@ func TestServiceAccessResultsThroughAuthenticatedPublicAPI(t *testing.T) {
 	work, _ := f.createWithAuthorization(t, t.Context(), domain.CapabilitySnapshot{Connectors: []domain.SelectedConnector{connectorcatalogtest.Required().SelectedConnector}}, domain.WorkAuthorizationInput{OwnerID: "lifecycle-owner", Available: []domain.PersonalAuthorization{{OwnerID: "lifecycle-owner", AuthorizationID: uuid.NewString(), Provider: "github", Service: "github"}}})
 	db, err := jimuxorm.New(f.db)
 	require.NoError(t, err)
-	app := &application.Application{Works: f.works, WorkPrincipals: serviceObservationAccess{workID: work.ID}, ExecutionQueries: NewExecutionQueryRepository(db)}
+	app := &application.Application{Transactions: commandtest.NewTransactions(), Works: f.works, WorkPrincipals: serviceObservationAccess{workID: work.ID}, ExecutionQueries: NewExecutionQueryRepository(db)}
 	mux := http.NewServeMux()
 	mux.Handle("/"+agentpublicv1connect.AgentWorkServiceName+"/", connecttest.Handler(func(s *connect.Server) {
 		agentpublicv1connect.RegisterAgentWorkServiceHandler(s, transport.NewWorkHandler(app))

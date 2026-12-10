@@ -15,30 +15,24 @@ import (
 	"github.com/talgent-work/workbench/internal/business/computer/domain"
 	"github.com/talgent-work/workbench/internal/business/computer/infrastructure"
 	"github.com/talgent-work/workbench/internal/business/computer/infrastructure/registration"
+	"github.com/talgent-work/workbench/internal/testsupport/eventtest"
 )
 
 type managedFixture struct {
-	app       *application.Application
-	memory    *memory
-	redis     *miniredis.Miniredis
-	presences *presences
-	now       time.Time
-}
-
-// presences records the Presence changes published after their commit.
-type presences struct{ published []application.PresenceChange }
-
-func (p *presences) Publish(_ context.Context, changes []application.PresenceChange) {
-	p.published = append(p.published, changes...)
+	app    *application.Application
+	memory *memory
+	redis  *miniredis.Miniredis
+	events *dispatched
+	now    time.Time
 }
 
 func newManaged(t *testing.T) *managedFixture {
 	t.Helper()
 	server := miniredis.RunT(t)
 	rdb := goredis.NewClient(&goredis.Options{Addr: server.Addr()})
-	f := &managedFixture{memory: &memory{computers: map[string]domain.Computer{}, desks: map[string]domain.Desk{}}, redis: server, presences: &presences{}, now: time.Now().UTC()}
+	f := &managedFixture{memory: &memory{computers: map[string]domain.Computer{}, desks: map[string]domain.Desk{}}, redis: server, events: &dispatched{}, now: time.Now().UTC()}
 	f.app = application.NewApplication(application.Dependencies{Computers: f.memory, Desks: desks{f.memory}, Transactions: inline{}, CloudCapacity: &quota{room: oneRun}, Queries: queries{f.memory},
-		Registrations: registration.NewStore(rdb), Connections: infrastructure.NewGatewayConnections(rdb), Presences: f.presences, Now: func() time.Time { return f.now }})
+		Registrations: registration.NewStore(rdb), Connections: infrastructure.NewGatewayConnections(rdb), Events: f.events, Now: func() time.Time { return f.now }})
 	return f
 }
 
@@ -158,18 +152,22 @@ func TestPresenceFollowsTheComputersConnection(t *testing.T) {
 	require.NoError(t, f.app.ReportReachable(ctx, id, application.MachineReport{Versions: domain.ReportedVersions{TalgentComputer: "0.1.0"}}))
 	require.True(t, f.memory.computers[id].Presence.Reachable)
 	require.Equal(t, "0.1.0", f.memory.computers[id].Versions.TalgentComputer)
-	require.Equal(t, []application.PresenceChange{{ComputerID: id, Reachable: true, At: f.now}}, f.presences.published, "regaining reach is published after its commit")
+	reachable := dispatchedOf[domain.ComputerBecameReachable](f.events)
+	require.Equal(t, []domain.ComputerBecameReachable{{ComputerID: id}}, eventtest.Named(t, reachable), "regaining reach is dispatched with its change")
+	require.Equal(t, f.now, reachable[0].OccurredAt)
 
 	require.NoError(t, f.app.ReportUnreachable(ctx, id, f.now), "a late report of an older connection is ignored while one is open")
 	require.True(t, f.memory.computers[id].Presence.Reachable)
 	require.NoError(t, f.app.ReportReachable(ctx, id, application.MachineReport{Versions: domain.ReportedVersions{TalgentComputer: "0.1.0"}}))
-	require.Len(t, f.presences.published, 1, "an unchanged Presence publishes nothing")
+	require.Len(t, presenceChanges(f.events), 1, "an unchanged Presence dispatches nothing")
 
 	f.disconnect(id)
 	lostAt := f.now
 	require.NoError(t, f.app.ReportUnreachable(ctx, id, lostAt))
 	require.Equal(t, domain.Presence{UnreachableSince: lostAt}, f.memory.computers[id].Presence)
-	require.Equal(t, application.PresenceChange{ComputerID: id, Since: lostAt, At: f.now}, f.presences.published[1], "losing reach is published with its time")
+	unreachable := dispatchedOf[domain.ComputerBecameUnreachable](f.events)
+	require.Equal(t, []domain.ComputerBecameUnreachable{{ComputerID: id, Since: lostAt}}, eventtest.Named(t, unreachable), "losing reach is dispatched with its time")
+	require.Equal(t, f.now, unreachable[0].OccurredAt)
 
 	// A replica that stopped abruptly leaves its record to expire; the sweep
 	// records the loss.
@@ -183,7 +181,8 @@ func TestPresenceFollowsTheComputersConnection(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 1, lost)
 	require.False(t, f.memory.computers[id].Presence.Reachable)
-	require.False(t, f.presences.published[len(f.presences.published)-1].Reachable, "the sweep publishes the loss it records")
+	changes := presenceChanges(f.events)
+	require.IsType(t, domain.ComputerBecameUnreachable{}, changes[len(changes)-1], "the sweep dispatches the loss it records")
 
 	// A loss reported late, after the machine reconnected, is put right by
 	// the next sweep.
@@ -192,6 +191,20 @@ func TestPresenceFollowsTheComputersConnection(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 1, regained)
 	require.True(t, f.memory.computers[id].Presence.Reachable)
+}
+
+// presenceChanges returns the dispatched Presence changes, in order.
+func presenceChanges(d *dispatched) []domain.Event {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	var changes []domain.Event
+	for _, event := range d.events {
+		switch event.(type) {
+		case domain.ComputerBecameReachable, domain.ComputerBecameUnreachable:
+			changes = append(changes, event)
+		}
+	}
+	return changes
 }
 
 func TestAConnectionReportsItsTalgentComputerVersion(t *testing.T) {

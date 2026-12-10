@@ -71,7 +71,7 @@ func (f workCreationFixture) creation(registrar domain.AgentWorkRepository, comp
 	if registrar == nil {
 		registrar = f.sessions
 	}
-	return command.NewCreateWorkHandler(time.Now, domain.BuiltInPlugins{}, &commandtest.PersonalVariables{}, f.agents, registrar, access.NewWorkAuthorizer(infrastructure.NewWorkQueryRepository(f.jdb).WorkOwners), deploymentModels(), commandtest.StartCatalog(&creationCatalog{}, creationConnections{}), computer, creationPreparation(f.jdb, deploymentModels()))
+	return command.NewCreateWorkHandler(time.Now, domain.BuiltInPlugins{}, &commandtest.PersonalVariables{}, f.agents, registrar, access.NewWorkAuthorizer(infrastructure.NewWorkQueryRepository(f.jdb).WorkOwners), deploymentModels(), commandtest.StartCatalog(&creationCatalog{}, creationConnections{}), computer, creationPreparation(f.jdb, deploymentModels()), commandtest.NewTransactions())
 }
 
 // A repeated creation returns the Work its request identity derives,
@@ -152,7 +152,7 @@ func TestWorksWithoutWorkKeyAreCreatedPerRequest(t *testing.T) {
 	require.True(t, holds(firstID), "a new Work holds its initial task input")
 	require.True(t, holds(secondID))
 	buffer := &commandtest.InputBuffer{}
-	require.NoError(t, command.NewInputAcceptance(f.sessions, buffer).HandOffInitialTaskInput(ctx, firstID))
+	require.NoError(t, command.NewInputAcceptance(f.sessions, buffer, commandtest.NewTransactions()).HandOffInitialTaskInput(ctx, firstID))
 	require.Equal(t, []command.ExecutionInput{first.InitialExecution.Input}, buffer.Inputs)
 	require.False(t, holds(firstID), "a handed-off initial task input leaves the Work")
 	require.True(t, holds(secondID), "another Work's hand-off is not this one's")

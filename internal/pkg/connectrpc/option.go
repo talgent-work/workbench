@@ -1,9 +1,10 @@
 package connectrpc
 
 import (
-	"errors"
 	"strings"
 	"time"
+
+	"github.com/samber/oops"
 )
 
 // Option configures the process's one RPC/HTTP listener.
@@ -19,10 +20,10 @@ type Option struct {
 // Validate requires a listen address and a non-negative shutdown delay.
 func (o Option) Validate() error {
 	if strings.TrimSpace(o.Addr) == "" {
-		return errors.New("connectrpc: addr is required")
+		return oops.New("connectrpc: addr is required")
 	}
 	if o.ShutdownDelay < 0 {
-		return errors.New("connectrpc: shutdown-delay must not be negative")
+		return oops.New("connectrpc: shutdown-delay must not be negative")
 	}
 	return nil
 }

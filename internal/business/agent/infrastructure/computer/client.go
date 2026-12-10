@@ -10,6 +10,7 @@ import (
 
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
+	"github.com/go-jimu/components/logging"
 	"github.com/samber/oops"
 
 	computerprivatev1 "github.com/talgent-work/contracts/gen/go/computer/private/v1"
@@ -61,9 +62,36 @@ type Client struct {
 
 var _ command.ComputerPort = (*Client)(nil)
 
+// Validate requires Computer's address and the control token Agent presents
+// to it, and, with a relay address, the public addresses Managed Computers
+// reach the platform at; their forms are checked where they are used.
+func (c Config) Validate() error {
+	if err := c.requireAdmission(); err != nil {
+		return err
+	}
+	if strings.TrimSpace(c.RelayAddress) == "" {
+		return nil
+	}
+	for name, value := range map[string]string{"mcp-address": c.MCPAddress, "workspace-file-address": c.WorkspaceFileAddress, "telemetry-address": c.TelemetryAddress, "telemetry-collector-address": c.TelemetryCollectorAddress} {
+		if strings.TrimSpace(value) == "" {
+			return oops.With("field", name).Errorf("agent: %s is required with relay-address", name)
+		}
+	}
+	return nil
+}
+
+// requireAdmission requires what the admission client itself needs:
+// Computer's address and the control token.
+func (c Config) requireAdmission() error {
+	if strings.TrimSpace(c.Address) == "" || strings.TrimSpace(c.Token) == "" {
+		return oops.New("agent: Computer address and control token are required")
+	}
+	return nil
+}
+
 func NewClient(httpClient connecthttp.HTTPClient, config Config, logger *slog.Logger) (*Client, error) {
-	if strings.TrimSpace(config.Address) == "" || strings.TrimSpace(config.Token) == "" {
-		return nil, errors.New("agent: Computer address and control token are required")
+	if err := config.requireAdmission(); err != nil {
+		return nil, err
 	}
 	return &Client{admission: computerprivatev1connect.NewAdmissionServiceClient(connect.NewClient(connecthttp.NewTransport(httpClient, config.Address, connecthttp.WithReadMaxBytes(0)))), token: config.Token, logger: logger}, nil
 }
@@ -166,7 +194,7 @@ func (c *Client) ReleaseUnusedDesk(ctx context.Context, deskID string) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), releaseTimeout)
 	defer cancel()
 	if err := c.LeaveDesk(ctx, deskID); err != nil {
-		c.logger.WarnContext(ctx, "unused desk left to reconciliation", slog.String("desk_id", deskID), slog.Any("error", err))
+		c.logger.WarnContext(ctx, "unused desk left to reconciliation", slog.String("desk_id", deskID), logging.Error(err))
 	}
 }
 

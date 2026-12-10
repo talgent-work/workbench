@@ -20,11 +20,11 @@ import (
 )
 
 func restartHandler(sessions *feedbackSessionStore, agents *startupAgentStore, computers command.ComputerPort) *command.RestartWorkHandler {
-	return command.NewRestartWorkHandler(time.Now, sessions, agents, sessionAccess{}, computers, querytest.ProvidedModels(), commandtest.UnchangedPlugins{})
+	return command.NewRestartWorkHandler(time.Now, sessions, agents, sessionAccess{}, computers, querytest.ProvidedModels(), commandtest.UnchangedPlugins{}, commandtest.NewTransactions())
 }
 
 func resumeHandler(sessions *feedbackSessionStore, agents *startupAgentStore, computers command.ComputerPort) *command.ResumeWorkHandler {
-	return command.NewResumeWorkHandler(time.Now, sessions, agents, sessionAccess{}, computers, querytest.ProvidedModels(), commandtest.UnchangedPlugins{})
+	return command.NewResumeWorkHandler(time.Now, sessions, agents, sessionAccess{}, computers, querytest.ProvidedModels(), commandtest.UnchangedPlugins{}, commandtest.NewTransactions())
 }
 
 // A Restart commits the Work with its start, on the Desk its request
@@ -121,7 +121,7 @@ func TestRepeatedRestartRequestIsIdempotent(t *testing.T) {
 
 func TestRestartAuthorizationPrecedesRepositoryAccess(t *testing.T) {
 	denied := errors.New("denied")
-	_, err := command.NewRestartWorkHandler(time.Now, nil, nil, sessionAccess{err: denied}, computertest.Checked(nil), querytest.ProvidedModels(), commandtest.UnchangedPlugins{}).Handle(context.Background(), command.StartWork{RequestID: uuid.Must(uuid.NewV7()).String()})
+	_, err := command.NewRestartWorkHandler(time.Now, nil, nil, sessionAccess{err: denied}, computertest.Checked(nil), querytest.ProvidedModels(), commandtest.UnchangedPlugins{}, commandtest.NewTransactions()).Handle(context.Background(), command.StartWork{RequestID: uuid.Must(uuid.NewV7()).String()})
 	require.ErrorIs(t, err, denied)
 }
 
@@ -169,9 +169,9 @@ func TestResumeAndRestartRejectAWithdrawnModelConfiguration(t *testing.T) {
 			request := command.StartWork{RequestID: uuid.Must(uuid.NewV7()).String(), SubjectID: "owner", WorkID: session.ID}
 			var err error
 			if restart {
-				_, err = command.NewRestartWorkHandler(time.Now, sessions, agents, sessionAccess{}, capacityCheck{}, provided, commandtest.UnchangedPlugins{}).Handle(context.Background(), request)
+				_, err = command.NewRestartWorkHandler(time.Now, sessions, agents, sessionAccess{}, capacityCheck{}, provided, commandtest.UnchangedPlugins{}, commandtest.NewTransactions()).Handle(context.Background(), request)
 			} else {
-				err = command.NewResumeWorkHandler(time.Now, sessions, agents, sessionAccess{}, capacityCheck{}, provided, commandtest.UnchangedPlugins{}).Handle(context.Background(), request)
+				err = command.NewResumeWorkHandler(time.Now, sessions, agents, sessionAccess{}, capacityCheck{}, provided, commandtest.UnchangedPlugins{}, commandtest.NewTransactions()).Handle(context.Background(), request)
 			}
 			require.ErrorIs(t, err, domain.ErrModelConfigurationWithdrawn)
 			require.Equal(t, state, sessions.session.State, "the Work keeps its state")

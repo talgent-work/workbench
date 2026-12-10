@@ -5,8 +5,8 @@ package workspacereading
 
 import (
 	"context"
-	"errors"
 
+	"github.com/samber/oops"
 	"github.com/talgent-work/workbench/internal/business/agent/application"
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
 )
@@ -39,12 +39,12 @@ var _ application.WorkspaceReadingPort = (*Workspaces)(nil)
 // links; files and links are nil otherwise.
 func NewWorkspaces(storage StorageViews, files managedFiles, links *application.WorkspaceFileSigner) (*Workspaces, error) {
 	if storage == nil {
-		return nil, errors.New("agent: Storage's workspaces are required")
+		return nil, oops.New("agent: Storage's workspaces are required")
 	}
 	workspaces := &Workspaces{storage: storage}
 	if files != nil {
 		if links == nil {
-			return nil, errors.New("agent: a link signer is required for Managed workspaces")
+			return nil, oops.New("agent: a link signer is required for Managed workspaces")
 		}
 		workspaces.managed = &managedWorkspaces{files: files, links: links, previews: storage}
 	}

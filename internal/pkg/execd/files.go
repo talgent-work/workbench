@@ -83,7 +83,7 @@ func (c *Client) Upload(ctx context.Context, path string, mode os.FileMode, cont
 // execd's file API; a file already gone is removed.
 func (c *Client) Remove(ctx context.Context, path string) error {
 	if !strings.HasPrefix(path, "/") || strings.ContainsRune(path, 0) {
-		return errors.New("execd: absolute file path required")
+		return oops.New("execd: absolute file path required")
 	}
 	endpoint := c.endpoint("files")
 	endpoint.RawQuery = url.Values{"path": {path}}.Encode()

@@ -21,7 +21,7 @@ import (
 
 	computerprivatev1 "github.com/talgent-work/contracts/gen/go/computer/private/v1"
 	"github.com/talgent-work/contracts/gen/go/computer/private/v1/computerprivatev1connect"
-	"github.com/talgent-work/workbench/internal/business/computergateway/connectionrecord"
+	"github.com/talgent-work/workbench/internal/business/computergateway/infrastructure/connectionrecord"
 )
 
 // computer stands in for Computer's connection contract.

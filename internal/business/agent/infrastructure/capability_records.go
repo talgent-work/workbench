@@ -3,6 +3,7 @@ package infrastructure
 import (
 	"encoding/json"
 
+	"github.com/samber/oops"
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
 	"github.com/talgent-work/workbench/internal/pkg/pluginconfig"
 )
@@ -96,7 +97,7 @@ func encodeCapabilities(value domain.CapabilityConfiguration, defaults domain.Wo
 func decodeCapabilities(body string) (domain.CapabilityConfiguration, domain.WorkDefaults, error) {
 	var record definitionCapabilitiesRecord
 	if err := json.Unmarshal([]byte(body), &record); err != nil {
-		return domain.CapabilityConfiguration{}, domain.WorkDefaults{}, err
+		return domain.CapabilityConfiguration{}, domain.WorkDefaults{}, oops.Wrap(err)
 	}
 	value := domain.CapabilityConfiguration{Prompt: record.Prompt, RequiredPlugins: record.RequiredPlugins}
 	defaults := domain.WorkDefaults{StartupAgent: record.StartupAgent, ModelConfigurationID: record.DefaultModel, ThinkingLevel: record.DefaultThinkingLevel}
@@ -149,7 +150,7 @@ func encodeCapabilitySnapshot(value domain.CapabilitySnapshot) (string, error) {
 func decodeCapabilitySnapshot(body string) (domain.CapabilitySnapshot, error) {
 	var record snapshotRecord
 	if err := json.Unmarshal([]byte(body), &record); err != nil {
-		return domain.CapabilitySnapshot{}, err
+		return domain.CapabilitySnapshot{}, oops.Wrap(err)
 	}
 	value := domain.CapabilitySnapshot{Prompt: record.Prompt, StartupAgent: record.StartupAgent, Sandbox: record.Sandbox}
 	if record.Connectors != nil {

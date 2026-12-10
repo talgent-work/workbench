@@ -1,7 +1,6 @@
 package agent
 
 import (
-	"errors"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -10,16 +9,16 @@ import (
 
 	sdk "github.com/alibaba/OpenSandbox/sdks/sandbox/go"
 	jimuxorm "github.com/go-jimu/contrib/transaction/xorm"
+	"github.com/samber/oops"
 	"github.com/talgent-work/workbench/internal/business/agent/application/command"
 	"github.com/talgent-work/workbench/internal/business/agent/application/query"
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
 	"github.com/talgent-work/workbench/internal/business/agent/infrastructure/execution"
+	"github.com/talgent-work/workbench/internal/business/agent/infrastructure/opensandbox"
 	"github.com/talgent-work/workbench/internal/business/agent/infrastructure/platformcatalog"
 	"github.com/talgent-work/workbench/internal/business/agent/transport/telemetryingest"
 	"github.com/talgent-work/workbench/internal/pkg/connectrpc"
 	"github.com/talgent-work/workbench/internal/pkg/database"
-	pkgkubernetes "github.com/talgent-work/workbench/internal/pkg/kubernetes"
-	"github.com/talgent-work/workbench/internal/pkg/opensandbox"
 	"go.uber.org/fx"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -77,14 +76,14 @@ const (
 // terms are the configured lease terms, defaults filling what is unset;
 // Sandboxes validates them.
 func (c ExecutionLeaseConfig) terms() domain.LeaseTerms {
-	terms := domain.LeaseTerms{Duration: c.Duration.Duration(), RenewalThreshold: c.RenewalThreshold.Duration()}
-	if terms.Duration == 0 {
-		terms.Duration = defaultLeaseDuration
+	duration, threshold := c.Duration.Duration(), c.RenewalThreshold.Duration()
+	if duration == 0 {
+		duration = defaultLeaseDuration
 	}
-	if terms.RenewalThreshold == 0 {
-		terms.RenewalThreshold = defaultLeaseRenewalThreshold
+	if threshold == 0 {
+		threshold = defaultLeaseRenewalThreshold
 	}
-	return terms
+	return domain.LeaseTerms{Duration: duration, RenewalThreshold: threshold}
 }
 
 // defaultServerCreationTimeout is the sandbox creation timeout the deployed
@@ -120,7 +119,7 @@ func (cfg ExecutionConfig) creationWait() domain.CreationWait {
 func (cfg ExecutionConfig) Validate() error {
 	// A create's answer only matters within the Startup Deadline.
 	if cfg.SandboxCreationTimeout.Duration() < 0 || cfg.creationWait().Validate() != nil {
-		return errors.New("agent: the sandbox creation timeout must not be negative and must leave room within the Startup Deadline")
+		return oops.New("agent: the sandbox creation timeout must not be negative and must leave room within the Startup Deadline")
 	}
 	if err := cfg.Native.Validate(); err != nil {
 		return err
@@ -129,7 +128,7 @@ func (cfg ExecutionConfig) Validate() error {
 		return err
 	}
 	if strings.TrimSpace(cfg.SandboxNamespace) == "" {
-		return errors.New("agent: sandbox namespace is required")
+		return oops.New("agent: sandbox namespace is required")
 	}
 	if _, err := execution.ParseSandboxNetworks(cfg.EnterpriseNetworks, cfg.ClusterNetworks); err != nil {
 		return err
@@ -153,20 +152,23 @@ func newExecutionSandboxes(cfg ExecutionConfig, client *sdk.LifecycleClient, clu
 	for name, value := range cfg.Requests {
 		quantity, err := resource.ParseQuantity(value)
 		if err != nil {
-			return nil, err
+			return nil, oops.With("operation", "sandbox.requests", "resource", name).Wrap(err)
 		}
 		resources.Requests[corev1.ResourceName(name)] = quantity
 	}
 	for name, value := range cfg.Limits {
 		quantity, err := resource.ParseQuantity(value)
 		if err != nil {
-			return nil, err
+			return nil, oops.With("operation", "sandbox.limits", "resource", name).Wrap(err)
 		}
 		resources.Limits[corev1.ResourceName(name)] = quantity
 	}
 	return execution.NewSandboxes(client, pods, execution.SandboxConfig{CreationTimeout: cfg.creationTimeout(), CreationWait: cfg.creationWait(), Image: cfg.Image, Resources: resources, Environment: cfg.Environment, Models: models, Networks: networks, NetworkDeny: cfg.NetworkDeny, NetworkAllow: cfg.NetworkAllow, Lease: cfg.Lease.terms()})
 }
 
+// ExecutionModule realizes Agent's executions in sandboxes and on Managed
+// Computers. It requires the cluster's clients, which the process composes
+// from internal/pkg/kubernetes's Module.
 var ExecutionModule = fx.Module("agent.execution-integration",
 	database.Bind("execution"),
 	fx.Provide(
@@ -189,7 +191,6 @@ var ExecutionModule = fx.Module("agent.execution-integration",
 		func(locks *database.AdvisoryLocks, db *jimuxorm.DB, client *sdk.LifecycleClient, models command.PlatformCatalogPort, cfg ExecutionConfig) (*execution.SandboxCredentials, error) {
 			return execution.NewSandboxCredentials(locks, db, client, models, http.DefaultClient, cfg.CredentialTransport)
 		},
-		pkgkubernetes.NewClientset,
 		newManagedEnvironment,
 		func(db *jimuxorm.DB, s *execution.Sandboxes, credentials *execution.SandboxCredentials, cfg ExecutionConfig, updates *workStateUpdates, managed *execution.ManagedEnvironment) *execution.Provisioning {
 			p := execution.NewProvisioning(db, s, credentials, cfg.Native, time.Now, managed)
@@ -209,14 +210,14 @@ var ExecutionModule = fx.Module("agent.execution-integration",
 func (c ExecutionClientConfig) validate() error {
 	u, err := url.Parse(c.Address)
 	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.RawQuery != "" || u.Fragment != "" || strings.TrimSpace(c.Token) == "" {
-		return errors.New("agent: authenticated HTTP(S) execution endpoint required")
+		return oops.New("agent: authenticated HTTP(S) execution endpoint required")
 	}
 	return nil
 }
 
 func newDispatcherControl(client *http.Client, cfg ExecutionConfig) (*execution.DispatcherControl, error) {
 	if client == nil {
-		return nil, errors.New("agent: execution HTTP client required")
+		return nil, oops.New("agent: execution HTTP client required")
 	}
 	if err := cfg.Dispatcher.validate(); err != nil {
 		return nil, err

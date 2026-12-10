@@ -110,3 +110,6 @@ func gitHubDeclaration() domain.ProviderDeclaration {
 			{Name: "github-remote-mcp", Hosts: []domain.HostPattern{"api.githubcopilot.com"}, Paths: []domain.PathPattern{"/mcp", "/mcp/"}},
 		}}
 }
+
+// person is a request a person makes for their own.
+func person(id string) Requester { return Requester{Caller: Caller{UserID: id}} }

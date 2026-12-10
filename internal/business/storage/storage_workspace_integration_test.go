@@ -92,6 +92,14 @@ func TestWorkspaceFileLinks(t *testing.T) {
 	_, body, _ = f.get(link.URL)
 	require.Equal(t, "second, longer", body, "a download link reads the file as it is now")
 
+	f.workspaceFile("work-1", "docs/brief.md", "brief")
+	nested, err := f.app.IssueWorkspaceFileLink(t.Context(), layout, "docs/brief.md")
+	require.NoError(t, err)
+	status, body, header := f.get(nested.URL)
+	require.Equal(t, http.StatusOK, status)
+	require.Equal(t, "brief", body)
+	require.Contains(t, header.Get("Content-Disposition"), `filename=brief.md`, "a nested file is served under its own name")
+
 	workspace := f.folder(workDirectory("work-1", "workspace"))
 	require.NoError(t, os.Symlink("notes.txt", filepath.Join(workspace, "alias.txt")))
 	_, err = f.app.IssueWorkspaceFileLink(t.Context(), layout, "alias.txt")
@@ -205,5 +213,5 @@ func TestRenamesAndDeletionsLeaveNoLinkReachingTheWrongFile(t *testing.T) {
 	require.Empty(t, f.files(caseInputs)["b.md"].ShareLinks)
 
 	// Two uploads, the rename, the deletion and the last upload published.
-	require.Eventually(t, func() bool { return len(f.published.all()) == 5 }, 5*time.Second, 10*time.Millisecond)
+	require.Eventually(t, func() bool { return len(f.published.Messages()) == 5 }, 5*time.Second, 10*time.Millisecond)
 }

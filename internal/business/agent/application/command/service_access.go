@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/samber/oops"
 	"github.com/talgent-work/workbench/internal/business/agent/application/access"
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
 )
@@ -66,7 +67,7 @@ func (a *ServiceAccess) Resolve(ctx context.Context, owner, workID string, requi
 		material, err := a.supply.SupplyServiceCredential(ctx, ServiceCredentialRequest{OwnerID: owner, AuthorizationID: ref.AuthorizationID, Target: requirement.Target})
 		if err != nil {
 			if ctx.Err() != nil {
-				return ServiceAccessResult{}, ctx.Err()
+				return ServiceAccessResult{}, oops.Wrap(ctx.Err())
 			}
 			reason, temporary := refusal(err)
 			result.Unavailable = append(result.Unavailable, UnavailableService{Service: requirement.Service, Target: requirement.Target, Reason: reason, Temporary: temporary})

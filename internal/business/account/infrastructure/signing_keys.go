@@ -8,7 +8,6 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"strings"
 	"sync"
 	"time"
@@ -57,11 +56,11 @@ type SigningKeyConfig struct {
 func (c SigningKeyConfig) validate() error {
 	switch {
 	case strings.TrimSpace(c.Issuer) == "" || strings.TrimSpace(c.Audience) == "":
-		return errors.New("account signing keys: issuer and audience are required")
+		return oops.New("account signing keys: issuer and audience are required")
 	case len(c.MasterKey) != 32:
-		return errors.New("account signing keys: master key must be 32 bytes")
+		return oops.New("account signing keys: master key must be 32 bytes")
 	case c.Overlap <= 0 || c.LongestTokenLifetime <= 0 || c.RotationInterval <= 2*c.Overlap:
-		return errors.New("account signing keys: rotation interval must exceed twice the overlap, and lifetimes must be positive")
+		return oops.New("account signing keys: rotation interval must exceed twice the overlap, and lifetimes must be positive")
 	}
 	return nil
 }
@@ -132,11 +131,11 @@ func (s *SigningKeys) Sign(ctx context.Context, claims domain.IdentityClaims) (s
 	case domain.PrincipalApplication:
 		// An Application's token states only who it is.
 	default:
-		return "", fmt.Errorf("account signing keys: unknown principal %q", claims.Principal)
+		return "", oops.Errorf("account signing keys: unknown principal %q", claims.Principal)
 	}
 	token, err := builder.Build()
 	if err != nil {
-		return "", err
+		return "", oops.Wrap(err)
 	}
 	signed, err := jwt.Sign(token, jwt.WithKey(jwa.ES256(), key.private))
 	if err != nil {
@@ -185,7 +184,7 @@ func (s *SigningKeys) signingKey(ctx context.Context) (storedKey, error) {
 			return storedKey{}, err
 		}
 	}
-	return storedKey{}, errors.New("account signing keys: no active signing key")
+	return storedKey{}, oops.New("account signing keys: no active signing key")
 }
 
 func (s *SigningKeys) ReferenceSession(ctx context.Context, token string) (application.SessionReference, error) {
@@ -235,7 +234,8 @@ func (s *SigningKeys) PublishedKeys(ctx context.Context) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return json.Marshal(set)
+	published, err := json.Marshal(set)
+	return published, oops.Wrap(err)
 }
 
 func publicSet(keys []storedKey, include func(storedKey) bool) (jwk.Set, error) {
@@ -245,7 +245,7 @@ func publicSet(keys []storedKey, include func(storedKey) bool) (jwk.Set, error) 
 			continue
 		}
 		if err := set.AddKey(key.public); err != nil {
-			return nil, err
+			return nil, oops.Wrap(err)
 		}
 	}
 	return set, nil
@@ -312,26 +312,26 @@ func (s *SigningKeys) provision(ctx context.Context, generation uint32, activate
 func (s *SigningKeys) newKeyRow(generation uint32, activatesAt time.Time) (*signingKeyDO, error) {
 	id, err := uuid.NewV7()
 	if err != nil {
-		return nil, err
+		return nil, oops.Wrap(err)
 	}
 	private, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
-		return nil, err
+		return nil, oops.Wrap(err)
 	}
 	public, err := jwk.Import(&private.PublicKey)
 	if err != nil {
-		return nil, err
+		return nil, oops.Wrap(err)
 	}
 	if err := describeKey(public, id.String()); err != nil {
 		return nil, err
 	}
 	publicJSON, err := json.Marshal(public)
 	if err != nil {
-		return nil, err
+		return nil, oops.Wrap(err)
 	}
 	der, err := x509.MarshalPKCS8PrivateKey(private)
 	if err != nil {
-		return nil, err
+		return nil, oops.Wrap(err)
 	}
 	sealed, err := s.sealer.seal(der, id.String())
 	if err != nil {
@@ -352,13 +352,14 @@ func (s *SigningKeys) newKeyRow(generation uint32, activatesAt time.Time) (*sign
 }
 
 func describeKey(key jwk.Key, kid string) error {
+	failed := oops.With("operation", "signing_key.describe", "kid", kid)
 	if err := key.Set(jwk.KeyIDKey, kid); err != nil {
-		return err
+		return failed.Wrap(err)
 	}
 	if err := key.Set(jwk.AlgorithmKey, jwa.ES256()); err != nil {
-		return err
+		return failed.Wrap(err)
 	}
-	return key.Set(jwk.KeyUsageKey, "sig")
+	return failed.Wrap(key.Set(jwk.KeyUsageKey, "sig"))
 }
 
 // forgetRetired removes keys no session they issued for can still present.
@@ -425,7 +426,7 @@ func (s *SigningKeys) load(ctx context.Context) ([]storedKey, error) {
 	for i := range rows {
 		key, err := s.restore(&rows[i])
 		if err != nil {
-			return nil, oops.With("operation", "signing_key.restore").With("kid", rows[i].ID).Wrap(err)
+			return nil, err
 		}
 		keys = append(keys, key)
 	}
@@ -433,8 +434,9 @@ func (s *SigningKeys) load(ctx context.Context) ([]storedKey, error) {
 }
 
 func (s *SigningKeys) restore(row *signingKeyDO) (storedKey, error) {
+	failed := oops.With("operation", "signing_key.restore", "kid", row.ID)
 	if row.Algorithm != signingAlgorithm {
-		return storedKey{}, fmt.Errorf("unsupported signing algorithm %q", row.Algorithm)
+		return storedKey{}, failed.Errorf("unsupported signing algorithm %q", row.Algorithm)
 	}
 	der, err := s.sealer.open(row.SealedPrivateKey, row.ID)
 	if err != nil {
@@ -442,22 +444,22 @@ func (s *SigningKeys) restore(row *signingKeyDO) (storedKey, error) {
 	}
 	raw, err := x509.ParsePKCS8PrivateKey(der)
 	if err != nil {
-		return storedKey{}, err
+		return storedKey{}, failed.Wrap(err)
 	}
 	privateKey, ok := raw.(*ecdsa.PrivateKey)
 	if !ok {
-		return storedKey{}, errors.New("signing key is not ECDSA")
+		return storedKey{}, failed.New("signing key is not ECDSA")
 	}
 	private, err := jwk.Import(privateKey)
 	if err != nil {
-		return storedKey{}, err
+		return storedKey{}, failed.Wrap(err)
 	}
 	if err := describeKey(private, row.ID); err != nil {
 		return storedKey{}, err
 	}
 	public, err := jwk.ParseKey([]byte(row.PublicJWK))
 	if err != nil {
-		return storedKey{}, err
+		return storedKey{}, failed.Wrap(err)
 	}
 	return storedKey{
 		id:          row.ID,

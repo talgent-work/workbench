@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/samber/oops"
 	"golang.org/x/sys/unix"
 
 	"github.com/talgent-work/workbench/internal/business/storage/application"
@@ -16,11 +17,11 @@ import (
 // symbolic link, creating missing components with mode when create is set.
 func openDirectory(root, relative string, create bool, mode uint32) (int, error) {
 	if strings.TrimSpace(root) == "" {
-		return -1, errors.New("storage: root is required")
+		return -1, oops.New("storage: root is required")
 	}
 	fd, err := unix.Open(root, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
 	if err != nil {
-		return -1, err
+		return -1, oops.Wrap(err)
 	}
 	clean := path.Clean(relative)
 	if clean == "." {
@@ -46,11 +47,11 @@ func openChildDirectory(parent int, name string, create bool, mode uint32) (int,
 	fd, err := unix.Openat(parent, name, flags, 0)
 	if errors.Is(err, unix.ENOENT) && create {
 		if mkdirErr := unix.Mkdirat(parent, name, mode); mkdirErr != nil && !errors.Is(mkdirErr, unix.EEXIST) {
-			return -1, mkdirErr
+			return -1, oops.Wrap(mkdirErr)
 		}
 		fd, err = unix.Openat(parent, name, flags, 0)
 	}
-	return fd, err
+	return fd, oops.Wrap(err)
 }
 
 // Extended attributes kept with each file, which the Mapped View carries to
@@ -90,7 +91,7 @@ func writeAttributes(fd int, attributes application.FileAttributes) error {
 			return unix.ERANGE
 		}
 		if err := unix.Fsetxattr(fd, key, []byte(value), 0); err != nil {
-			return err
+			return oops.Wrap(err)
 		}
 	}
 	return nil
@@ -108,7 +109,7 @@ func readAttributes(fd int) (application.FileAttributes, error) {
 			// An empty value is never written, and a file system without
 			// extended attributes, such as an NFS v4.1 share, records none.
 		default:
-			return application.FileAttributes{}, err
+			return application.FileAttributes{}, oops.Wrap(err)
 		}
 	}
 	return application.FileAttributes{

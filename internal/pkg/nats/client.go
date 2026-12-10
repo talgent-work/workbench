@@ -4,15 +4,26 @@ package nats
 import (
 	"context"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
+	"github.com/go-jimu/components/logging"
 	natsgo "github.com/nats-io/nats.go"
+	"github.com/samber/oops"
 	"go.uber.org/fx"
 )
 
 type Config struct {
 	URL string `json:"url" toml:"url" yaml:"url"`
+}
+
+// Validate requires the server URL the connection dials on first use.
+func (c Config) Validate() error {
+	if strings.TrimSpace(c.URL) == "" {
+		return oops.New("nats: url is required")
+	}
+	return nil
 }
 
 // The client library reconnects a lost connection on its own, restoring its
@@ -77,7 +88,7 @@ func (c *LazyConn) Close() error {
 }
 
 func (c *LazyConn) connect() (*natsgo.Conn, error) {
-	return natsgo.Connect(
+	conn, err := natsgo.Connect(
 		c.cfg.URL,
 		natsgo.Timeout(connectTimeout),
 		natsgo.RetryOnFailedConnect(true),
@@ -88,7 +99,7 @@ func (c *LazyConn) connect() (*natsgo.Conn, error) {
 			c.logger.Info("NATS connected")
 		}),
 		natsgo.DisconnectErrHandler(func(_ *natsgo.Conn, err error) {
-			c.logger.Warn("NATS disconnected; reconnecting", slog.Any("error", err))
+			c.logger.Warn("NATS disconnected; reconnecting", logging.Error(err))
 		}),
 		natsgo.ReconnectHandler(func(*natsgo.Conn) {
 			c.logger.Info("NATS reconnected")
@@ -101,7 +112,17 @@ func (c *LazyConn) connect() (*natsgo.Conn, error) {
 				return
 			}
 			c.logger.Error("NATS connection closed after exhausting its reconnection attempts; the next use dials again",
-				slog.Int("attempts", reconnectAttempts), slog.Any("error", nc.LastError()))
+				slog.Int("attempts", reconnectAttempts), logging.Error(nc.LastError()))
 		}),
 	)
+	if err != nil {
+		return nil, oops.Wrap(err)
+	}
+	return conn, nil
 }
+
+// Module provides the process's one NATS connection, dialled on first use.
+var Module = fx.Module("internal.pkg.nats",
+	fx.Provide(NewLazyConn),
+	fx.Invoke(func(*LazyConn) {}),
+)

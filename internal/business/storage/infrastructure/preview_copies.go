@@ -154,7 +154,7 @@ func (p *PreviewCopies) commit(staged, name string) error {
 
 func (p *PreviewCopies) Remove(ctx context.Context, key domain.PreviewKey) error {
 	if err := ctx.Err(); err != nil {
-		return err
+		return oops.Wrap(err)
 	}
 	var failures []error
 	for _, suffix := range []string{renderedSuffix, failedSuffix, renderingSuffix} {

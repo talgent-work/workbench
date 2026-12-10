@@ -6,6 +6,9 @@ import (
 	"fmt"
 	"log/slog"
 
+	"github.com/go-jimu/components/logging"
+	"github.com/samber/oops"
+
 	"github.com/google/uuid"
 
 	"github.com/talgent-work/workbench/internal/business/agent/application/query"
@@ -28,16 +31,17 @@ type ComputerReconnectionHandler struct {
 	resume       *ResumeWorkHandler
 	environments ExecutionEnvironmentPort
 	logger       *slog.Logger
+	tx           Transactions
 }
 
-func NewComputerReconnectionHandler(computers ComputerPort, sessions domain.AgentWorkRepository, agents domain.AgentDefinitionRepository, works query.ExecutionQueryRepository, buffer DispatcherPort, resume *ResumeWorkHandler, environments ExecutionEnvironmentPort, logger *slog.Logger) (*ComputerReconnectionHandler, error) {
+func NewComputerReconnectionHandler(computers ComputerPort, sessions domain.AgentWorkRepository, agents domain.AgentDefinitionRepository, works query.ExecutionQueryRepository, buffer DispatcherPort, resume *ResumeWorkHandler, environments ExecutionEnvironmentPort, logger *slog.Logger, tx Transactions) (*ComputerReconnectionHandler, error) {
 	if computers == nil || sessions == nil || agents == nil || works == nil || buffer == nil || resume == nil || environments == nil {
-		return nil, errors.New("agent: Computer, Works, definitions, input buffer, Resume and execution environments are required to apply a reconnection")
+		return nil, oops.New("agent: Computer, Works, definitions, input buffer, Resume and execution environments are required to apply a reconnection")
 	}
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return &ComputerReconnectionHandler{computers: computers, sessions: sessions, agents: agents, works: works, buffer: buffer, resume: resume, environments: environments, logger: logger}, nil
+	return &ComputerReconnectionHandler{computers: computers, sessions: sessions, agents: agents, works: works, buffer: buffer, resume: resume, environments: environments, logger: logger, tx: tx}, nil
 }
 
 // Reconnected reconciles a Managed Computer that is reachable now and retries
@@ -68,7 +72,7 @@ func (h *ComputerReconnectionHandler) Reconnected(ctx context.Context, computerI
 		}
 		for _, id := range ids {
 			if err := h.retryResume(ctx, id); err != nil {
-				h.logger.WarnContext(ctx, "agent: owed Resume not retried on reconnection; the Work's recovery retries it", "computer_id", computerID, "work_id", id, "error", err)
+				h.logger.WarnContext(ctx, "agent: owed Resume not retried on reconnection; the Work's recovery retries it", "computer_id", computerID, "work_id", id, logging.Error(err))
 			}
 		}
 		after = ids[len(ids)-1]
@@ -124,7 +128,7 @@ func (h *ComputerReconnectionHandler) retryResume(ctx context.Context, workID st
 		return errors.Join(err, recorded)
 	}
 	h.logger.ErrorContext(ctx, "owed resume abandoned", slog.String("work_id", workID), slog.String("computer_id", work.ComputerID),
-		slog.Int("attempts", domain.ReachResumeAttempts), slog.Any("error", err))
+		slog.Int("attempts", domain.ReachResumeAttempts), logging.Error(err))
 	return nil
 }
 
@@ -142,7 +146,7 @@ func (h *ComputerReconnectionHandler) requestResume(ctx context.Context, workID 
 	}
 	resume, changed := work.ResumeOnReconnection(buffered.Pending())
 	if changed {
-		return h.sessions.Save(ctx, work)
+		return CommitWork(ctx, h.tx, h.sessions, work)
 	}
 	if !resume {
 		return nil
@@ -179,7 +183,7 @@ func (h *ComputerReconnectionHandler) applyToWork(ctx context.Context, workID st
 		if !apply(work) {
 			return nil
 		}
-		if err = h.sessions.Save(ctx, work); !errors.Is(err, domain.ErrConcurrentModification) {
+		if err = CommitWork(ctx, h.tx, h.sessions, work); !errors.Is(err, domain.ErrConcurrentModification) {
 			return err
 		}
 	}

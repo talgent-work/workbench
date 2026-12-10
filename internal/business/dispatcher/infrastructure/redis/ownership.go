@@ -60,6 +60,22 @@ type Ownership struct {
 	snapshotTTL time.Duration
 }
 
+// Replica names this replica in the replica set: the instance its liveness
+// and owned Works are kept under, and the address peers route a Work to.
+type Replica struct {
+	InstanceID, Addr string
+}
+
+// NewReplicaOwnership returns this replica's Ownership under cfg, unset
+// durations taking their defaults.
+func NewReplicaOwnership(rdb *goredis.Client, replica Replica, cfg OwnershipConfig) (*Ownership, error) {
+	cfg = cfg.WithDefaults()
+	if err := cfg.Validate(); err != nil {
+		return nil, err
+	}
+	return NewOwnership(rdb, replica.InstanceID, replica.Addr, cfg.TTL.Duration(), cfg.SnapshotTTL.Duration()), nil
+}
+
 func NewOwnership(rdb *goredis.Client, self, addr string, ttl, snapshotTTL time.Duration) *Ownership {
 	return &Ownership{rdb: rdb, self: self, addr: addr, ttl: ttl, snapshotTTL: snapshotTTL}
 }

@@ -5,11 +5,12 @@ import (
 
 	"github.com/stretchr/testify/require"
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
+	"github.com/talgent-work/workbench/internal/testsupport/eventtest"
 )
 
 func closedEvents(events []domain.Event) []domain.WorkClosedEvent {
 	var closed []domain.WorkClosedEvent
-	for _, event := range events {
+	for _, event := range eventtest.Stripped(events) {
 		if e, ok := event.(domain.WorkClosedEvent); ok {
 			closed = append(closed, e)
 		}

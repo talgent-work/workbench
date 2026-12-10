@@ -92,16 +92,25 @@ type moduleRuns struct {
 	mu           sync.Mutex
 	executions   domain.AgentExecutionRepository
 	coordination *command.ExecutionCoordination
+	tx           command.Transactions
 }
 
-// option captures the module's repository and coordination; a restarted
-// module is captured again.
+// option captures the module's repository, coordination and transactions; a
+// restarted module is captured again.
 func (r *moduleRuns) option() fx.Option {
-	return fx.Invoke(func(executions domain.AgentExecutionRepository, coordination *command.ExecutionCoordination) {
+	return fx.Invoke(func(executions domain.AgentExecutionRepository, coordination *command.ExecutionCoordination, tx command.Transactions) {
 		r.mu.Lock()
 		defer r.mu.Unlock()
-		r.executions, r.coordination = executions, coordination
+		r.executions, r.coordination, r.tx = executions, coordination, tx
 	})
+}
+
+// save commits an execution with its events, as the module's use cases do.
+func (r *moduleRuns) save(ctx context.Context, execution *domain.AgentExecution) error {
+	r.mu.Lock()
+	executions, tx := r.executions, r.tx
+	r.mu.Unlock()
+	return command.CommitExecution(ctx, tx, executions, execution)
 }
 
 func (r *moduleRuns) parts() (domain.AgentExecutionRepository, *command.ExecutionCoordination) {
@@ -137,14 +146,13 @@ func (r *moduleRuns) await(t *testing.T, ctx context.Context, workID string, wan
 // saves it, again after a concurrent change.
 func (r *moduleRuns) update(t *testing.T, ctx context.Context, workID string, change func(*domain.AgentExecution) bool) {
 	t.Helper()
-	executions, _ := r.parts()
 	for range 20 {
 		execution := r.latest(t, ctx, workID)
 		require.NotNil(t, execution)
 		if !change(execution) {
 			return
 		}
-		err := executions.Save(ctx, execution)
+		err := r.save(ctx, execution)
 		if !errors.Is(err, domain.ErrConcurrentModification) {
 			require.NoError(t, err)
 			return

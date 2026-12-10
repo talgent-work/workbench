@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/go-jimu/components/logging"
+	"github.com/samber/oops"
 	"github.com/talgent-work/workbench/internal/business/marketplace/application"
 	"github.com/talgent-work/workbench/internal/business/marketplace/domain"
 )
@@ -34,7 +36,7 @@ type WebhookHandler struct {
 
 func NewWebhookHandler(secret string, app GitHubWebhookApplication, logger *slog.Logger) (*WebhookHandler, error) {
 	if app == nil {
-		return nil, fmt.Errorf("github webhook handler requires Marketplace application")
+		return nil, oops.New("github webhook handler requires Marketplace application")
 	}
 	if logger == nil {
 		logger = slog.Default()
@@ -81,7 +83,7 @@ func (h *WebhookHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			slog.String("delivery_id", delivery),
 			slog.String("event", event),
 			slog.String("action", action),
-			slog.Any("error", err),
+			logging.Error(err),
 		)
 		http.Error(w, "github webhook handling failed", code)
 		return

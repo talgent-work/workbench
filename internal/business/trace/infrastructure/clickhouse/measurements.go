@@ -126,7 +126,7 @@ func (r *Repository) queryMetricBuckets(ctx context.Context, scope metricScope, 
 
 	buckets, err := scanMetricBuckets(rows)
 	if err != nil {
-		return nil, oops.With("operation", "trace.scan").Wrap(err)
+		return nil, err
 	}
 	return &query.TraceMetricResult{
 		Buckets: buckets,
@@ -243,14 +243,14 @@ func scanMetricBuckets(rows driver.Rows) ([]query.TraceMetricBucket, error) {
 			&bucket.UnknownCount,
 			&bucket.Gaps,
 		); err != nil {
-			return nil, err
+			return nil, oops.Wrap(err)
 		}
 		bucket.BucketSeconds = int(bucketSeconds)
 		bucket.WorkCaller, bucket.WorkKey = query.ParseWorkCaller(workCaller), query.ParseWorkKey(workKey)
 		out = append(out, bucket)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return nil, oops.Wrap(err)
 	}
 	return out, nil
 }

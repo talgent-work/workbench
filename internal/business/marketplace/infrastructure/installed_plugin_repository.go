@@ -50,7 +50,7 @@ func (r *InstalledPluginRepository) Save(ctx context.Context, plugin *domain.Ins
 	}
 	encoded, err := json.Marshal(plugin.ManualConfiguration)
 	if err != nil {
-		return errors.New("marketplace: cannot encode personal configuration")
+		return oops.New("marketplace: cannot encode personal configuration")
 	}
 	row := installationToDO(plugin, string(encoded))
 	row.UpdatedAt = time.Now().UnixMilli()

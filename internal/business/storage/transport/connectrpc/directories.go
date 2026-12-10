@@ -230,9 +230,9 @@ func (h *DirectoryHandler) ReplaceContent(ctx context.Context, request *storagep
 	if err := h.contentCaller(ctx); err != nil {
 		return nil, err
 	}
-	files := make([]application.ContentFile, 0, len(request.GetFiles()))
-	for _, file := range request.GetFiles() {
-		files = append(files, application.ContentFile{Path: domain.ContentPath(file.GetPath()), Content: file.GetContent()})
+	files, err := contentFilesFromProto(request.GetFiles())
+	if err != nil {
+		return nil, mapError(err)
 	}
 	expected, err := contentExpectationFromProto(request.GetExpected())
 	if err != nil {
@@ -243,6 +243,20 @@ func (h *DirectoryHandler) ReplaceContent(ctx context.Context, request *storagep
 		return nil, mapError(err)
 	}
 	return &storageprivatev1.ReplaceContentResponse{Revision: string(revision)}, nil
+}
+
+// contentFilesFromProto admits each file's path as a clean relative path
+// within the content.
+func contentFilesFromProto(files []*storageprivatev1.ContentFile) ([]application.ContentFile, error) {
+	out := make([]application.ContentFile, 0, len(files))
+	for _, file := range files {
+		path, err := domain.ParseContentPath(file.GetPath())
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, application.ContentFile{Path: path, Content: file.GetContent()})
+	}
+	return out, nil
 }
 
 // contentExpectationFromProto maps the expected content; unset expects any.

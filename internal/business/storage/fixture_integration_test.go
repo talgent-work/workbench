@@ -3,6 +3,7 @@
 package storage
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -18,28 +19,33 @@ import (
 
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
-	"github.com/go-jimu/components/ddd/message"
-	"github.com/go-jimu/components/taskqueue"
+	"github.com/go-jimu/components/event"
+	"github.com/go-jimu/components/event/outbox"
+	componenttask "github.com/go-jimu/components/task"
 	jimuxorm "github.com/go-jimu/contrib/transaction/xorm"
 	"github.com/stretchr/testify/require"
 	"xorm.io/xorm"
 
 	"github.com/talgent-work/contracts/gen/go/storage/private/v1/storageprivatev1connect"
+	storagetaskv1 "github.com/talgent-work/workbench/gen/storage/task/v1"
 	"github.com/talgent-work/workbench/internal/business/storage/application"
 	applicationtask "github.com/talgent-work/workbench/internal/business/storage/application/task"
 	"github.com/talgent-work/workbench/internal/business/storage/domain"
 	"github.com/talgent-work/workbench/internal/business/storage/infrastructure"
+	"github.com/talgent-work/workbench/internal/business/storage/infrastructure/publication"
 	storageconnect "github.com/talgent-work/workbench/internal/business/storage/transport/connectrpc"
 	storagehttp "github.com/talgent-work/workbench/internal/business/storage/transport/http"
 	"github.com/talgent-work/workbench/internal/pkg/connectrpc"
 	"github.com/talgent-work/workbench/internal/testsupport/connecttest"
 	"github.com/talgent-work/workbench/internal/testsupport/mysqltest"
+	"github.com/talgent-work/workbench/internal/testsupport/relaytest"
 )
 
 // fixture is Storage over two real directories standing for JuiceFS and the
 // NAS, with Directories in a real MySQL schema and links served over HTTP.
 type fixture struct {
 	t          *testing.T
+	engine     *xorm.Engine
 	app        *application.Application
 	server     *httptest.Server
 	persistent string
@@ -59,7 +65,31 @@ type fixture struct {
 	// converter stands for Gotenberg; queue for the task lanes.
 	converter *fakeConverter
 	queue     *fakeQueue
-	published *recordedMessages
+	// published are the messages Storage's Relay published; events is
+	// Storage's Outbox, whose dispatch a test can make fail.
+	published *relaytest.Published
+	events    *interruptibleEvents
+	// logs are the application's logs, as JSON lines.
+	logs *lockedBuffer
+}
+
+// lockedBuffer is a buffer the application's goroutines write logs to while
+// a test reads them.
+type lockedBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *lockedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
 }
 
 // fixtureMaxUploadBytes bounds one upload in these tests.
@@ -78,7 +108,7 @@ func newFixtureWith(t *testing.T, configure func(*Config)) *fixture {
 	t.Cleanup(func() { _ = engine.Close() })
 	db, err := jimuxorm.New(engine)
 	require.NoError(t, err)
-	f := &fixture{t: t, persistent: t.TempDir(), working: t.TempDir(), sandboxUID: os.Getuid()}
+	f := &fixture{t: t, engine: engine, persistent: t.TempDir(), working: t.TempDir(), sandboxUID: os.Getuid()}
 	if f.sandboxUID == 0 {
 		f.sandboxUID = nativeSandboxUID
 	}
@@ -86,7 +116,9 @@ func newFixtureWith(t *testing.T, configure func(*Config)) *fixture {
 	f.server = httptest.NewServer(mux)
 	t.Cleanup(f.server.Close)
 	f.directories = &interruptibleDirectories{DirectoryRepository: infrastructure.NewDirectoryRepository(db)}
-	f.converter, f.queue, f.published = newFakeConverter(t), newFakeQueue(), &recordedMessages{}
+	f.converter, f.queue = newFakeConverter(t), newFakeQueue()
+	ob, published := relaytest.Start(t, db, Context, publication.Bind)
+	f.published, f.events = published, &interruptibleEvents{Outbox: ob}
 	config := Config{
 		PersistentRoot: f.persistent, WorkingRoot: f.working, SandboxUID: f.sandboxUID,
 		PublicBaseURL: f.server.URL, LinkSecret: "link-secret",
@@ -96,10 +128,11 @@ func newFixtureWith(t *testing.T, configure func(*Config)) *fixture {
 	}
 	configure(&config)
 	require.NoError(t, config.Validate())
-	ports := mechanisms(config, infrastructure.NewDirectoryQueries(db), application.TaskLanes{Renderings: f.queue, Maintenance: f.queue}, f.published, slog.Default())
+	ports := mechanisms(config, infrastructure.NewDirectoryQueries(db), application.TaskLanes{Renderings: f.queue, Maintenance: f.queue}, application.Ports{Transactor: db.Manager(), Events: f.events}, slog.Default())
 	f.nas = &interruptibleBackend{DirectoryBackendPort: ports.Backends[domain.BackendNAS]}
 	ports.Backends[domain.BackendNAS] = f.nas
-	f.app = assembleWith(config, f.directories, ports, slog.Default())
+	f.logs = &lockedBuffer{}
+	f.app = assembleWith(config, f.directories, ports, slog.New(slog.NewJSONHandler(io.MultiWriter(f.logs, os.Stderr), nil)))
 	storagehttp.Register(mux, f.app, fixtureMaxUploadBytes)
 	content, err := config.contentCallers()
 	require.NoError(t, err)
@@ -289,13 +322,13 @@ func (b *interruptibleBackend) Allocate(ctx context.Context, id domain.Directory
 // running for a key absorbs further enqueues of it.
 type fakeQueue struct {
 	mu    sync.Mutex
-	tasks map[string]taskqueue.Task
+	tasks map[string]componenttask.Task
 	order []string
 }
 
-func newFakeQueue() *fakeQueue { return &fakeQueue{tasks: map[string]taskqueue.Task{}} }
+func newFakeQueue() *fakeQueue { return &fakeQueue{tasks: map[string]componenttask.Task{}} }
 
-func (q *fakeQueue) Enqueue(_ context.Context, task taskqueue.Task, _ ...taskqueue.EnqueueOption) error {
+func (q *fakeQueue) Enqueue(_ context.Context, task componenttask.Task, _ ...componenttask.EnqueueOption) error {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	if _, waiting := q.tasks[task.ID()]; !waiting {
@@ -307,12 +340,12 @@ func (q *fakeQueue) Enqueue(_ context.Context, task taskqueue.Task, _ ...taskque
 
 // run works every queued task of the type once, as its lane's worker would;
 // a task asked to retry stays for a later run.
-func (q *fakeQueue) run(t *testing.T, kind taskqueue.TaskType, work func(taskqueue.Task) error, retry func(error) bool) {
+func (q *fakeQueue) run(t *testing.T, kind componenttask.Kind, work func(componenttask.Task) error, retry func(error) bool) {
 	t.Helper()
 	q.mu.Lock()
-	var tasks []taskqueue.Task
+	var tasks []componenttask.Task
 	for _, id := range q.order {
-		if task, ok := q.tasks[id]; ok && task.Type() == kind {
+		if task, ok := q.tasks[id]; ok && task.Kind() == kind {
 			tasks = append(tasks, task)
 		}
 	}
@@ -329,12 +362,12 @@ func (q *fakeQueue) run(t *testing.T, kind taskqueue.TaskType, work func(taskque
 	}
 }
 
-func (q *fakeQueue) size(kind taskqueue.TaskType) int {
+func (q *fakeQueue) size(kind componenttask.Kind) int {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	count := 0
 	for _, task := range q.tasks {
-		if task.Type() == kind {
+		if task.Kind() == kind {
 			count++
 		}
 	}
@@ -344,8 +377,10 @@ func (q *fakeQueue) size(kind taskqueue.TaskType) int {
 // renderings works every queued rendering once.
 func (f *fixture) renderings() {
 	f.t.Helper()
-	f.queue.run(f.t, applicationtask.RenderPreviewType, func(task taskqueue.Task) error {
-		render, err := applicationtask.ParseRenderPreview(task.Payload())
+	f.queue.run(f.t, applicationtask.RenderPreview.Kind, func(task componenttask.Task) error {
+		payload := &storagetaskv1.RenderPreviewTaskV1{}
+		require.NoError(f.t, componenttask.DecodeProto(task, payload))
+		render, err := applicationtask.RenderingOf(payload)
 		require.NoError(f.t, err)
 		return f.app.RenderPreview(f.t.Context(), render)
 	}, func(err error) bool { return errors.Is(err, application.ErrConverterBusy) })
@@ -354,30 +389,36 @@ func (f *fixture) renderings() {
 // removals works every queued content removal once.
 func (f *fixture) removals() {
 	f.t.Helper()
-	f.queue.run(f.t, applicationtask.RemoveReclaimedContentType, func(task taskqueue.Task) error {
-		removal, err := applicationtask.ParseRemoveReclaimedContent(task.Payload())
+	f.queue.run(f.t, applicationtask.RemoveReclaimedContent.Kind, func(task componenttask.Task) error {
+		payload := &storagetaskv1.RemoveReclaimedContentTaskV1{}
+		require.NoError(f.t, componenttask.DecodeProto(task, payload))
+		removal, err := applicationtask.ContentRemovalOf(payload)
 		require.NoError(f.t, err)
 		return f.app.RemoveReclaimedContent(f.t.Context(), removal)
 	}, func(err error) bool { return errors.Is(err, application.ErrPublicationInProgress) })
 }
 
-// recordedMessages keeps every published message.
-type recordedMessages struct {
-	mu       sync.Mutex
-	messages []message.Message
+// interruptibleEvents is Storage's Outbox, unless a test makes the dispatch
+// fail after it ran, as an Outbox that cannot record the events does.
+type interruptibleEvents struct {
+	*outbox.Outbox
+	failing atomic.Bool
+	// cancelCaller, when set, ends the writer's request as its change is
+	// recorded.
+	cancelCaller atomic.Pointer[context.CancelFunc]
 }
 
-func (r *recordedMessages) Publish(_ context.Context, msg message.Message) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.messages = append(r.messages, msg)
+func (e *interruptibleEvents) DispatchAll(ctx context.Context, events []event.Event) error {
+	if cancel := e.cancelCaller.Load(); cancel != nil {
+		(*cancel)()
+	}
+	if err := e.Outbox.DispatchAll(ctx, events); err != nil {
+		return err
+	}
+	if e.failing.Load() {
+		return errors.New("events not recorded")
+	}
 	return nil
-}
-
-func (r *recordedMessages) all() []message.Message {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return append([]message.Message(nil), r.messages...)
 }
 
 func fixtureFile(t *testing.T, name string) string {

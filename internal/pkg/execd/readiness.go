@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net/http"
 	"time"
+
+	"github.com/samber/oops"
 )
 
 const (
@@ -36,7 +38,7 @@ func (c *Client) AwaitReady(ctx context.Context, within time.Duration) error {
 			return nil
 		}
 		if ctx.Err() != nil {
-			return ctx.Err()
+			return oops.Wrap(ctx.Err())
 		}
 		var response *responseError
 		if errors.As(err, &response) && response.status < http.StatusInternalServerError {
@@ -52,7 +54,7 @@ func (c *Client) AwaitReady(ctx context.Context, within time.Duration) error {
 		select {
 		case <-ctx.Done():
 			timer.Stop()
-			return ctx.Err()
+			return oops.Wrap(ctx.Err())
 		case <-timer.C:
 		}
 	}

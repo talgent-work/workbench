@@ -132,8 +132,8 @@ func (c *Computer) Validate() error {
 // SetRoomRules takes its owner's Capacity and Admission Policy. Capacity
 // never drops below the room occupied now; a Managed Computer's Capacity is
 // a number of Desks. Room the new Capacity adds seats the head of the
-// Waiting Line, as a vacated Desk's room does.
-func (c *Computer) SetRoomRules(capacity Room, policy AdmissionPolicy) error {
+// Waiting Line at now, as a vacated Desk's room does.
+func (c *Computer) SetRoomRules(capacity Room, policy AdmissionPolicy, now time.Time) error {
 	if c.State == StateRemoved {
 		return ErrComputerRemoved
 	}
@@ -150,7 +150,7 @@ func (c *Computer) SetRoomRules(capacity Room, policy AdmissionPolicy) error {
 		return ErrCapacityBelowOccupied
 	}
 	c.Capacity, c.Policy = capacity, policy
-	c.assignWaitingRoom()
+	c.assignWaitingRoom(now)
 	return nil
 }
 
@@ -183,7 +183,7 @@ func (c *Computer) RunDemand(cloudRun Room) Room {
 	return cloudRun
 }
 
-// AdmitRun admits a run: it seats the run when this Computer is usable by its
+// AdmitRun admits a run at run.Now: it seats the run when this Computer is usable by its
 // starter, reachable, current enough, provides the sandbox a run asking for
 // it needs and has room, adding the demand to Occupied; when full it queues
 // the run or rejects it by its Admission Policy; it rejects it otherwise. A
@@ -200,7 +200,7 @@ func (c *Computer) AdmitRun(run RunAdmission) (*Desk, Rejection, error) {
 	if rejection := c.refusal(run); rejection != "" {
 		return nil, rejection, nil
 	}
-	if err := c.takeCloudCapacity(run.CloudCapacity); err != nil {
+	if err := c.takeCloudCapacity(run.CloudCapacity, run.Now); err != nil {
 		return nil, "", err
 	}
 	if room := c.Occupied.add(run.Demand); room.within(c.Capacity) && (c.Kind != KindCloud || room.within(run.CloudCapacity)) {
@@ -224,11 +224,11 @@ func (c *Computer) AdmitRun(run RunAdmission) (*Desk, Rejection, error) {
 
 // takeCloudCapacity takes the Capacity a Cloud's cluster quota gives now, or
 // defers it while Desks occupy more (Lower Cloud Capacity).
-func (c *Computer) takeCloudCapacity(capacity Room) error {
+func (c *Computer) takeCloudCapacity(capacity Room, now time.Time) error {
 	if c.Kind != KindCloud || capacity == c.Capacity {
 		return nil
 	}
-	if err := c.SetRoomRules(capacity, c.Policy); err != nil && !errors.Is(err, ErrCapacityBelowOccupied) {
+	if err := c.SetRoomRules(capacity, c.Policy, now); err != nil && !errors.Is(err, ErrCapacityBelowOccupied) {
 		return err
 	}
 	return nil
@@ -261,7 +261,8 @@ func (c *Computer) UsableBy(workOwner, starter string) bool {
 }
 
 // FreeDesk takes back a vacated Desk's room, or drops it from the Waiting
-// Line, and assigns room to the head of the line while room allows.
+// Line, and assigns room to the head of the line while room allows, when the
+// Desk left.
 func (c *Computer) FreeDesk(vacated DeskVacated) error {
 	if vacated.ComputerID != c.ID {
 		return fmt.Errorf("%w: the Desk belongs to another Computer", ErrInvalidDesk)
@@ -275,11 +276,11 @@ func (c *Computer) FreeDesk(vacated DeskVacated) error {
 	} else {
 		c.WaitingLine = slices.DeleteFunc(c.WaitingLine, func(waiting WaitingDesk) bool { return waiting.DeskID == vacated.DeskID })
 	}
-	c.assignWaitingRoom()
+	c.assignWaitingRoom(vacated.OccurredAt)
 	return nil
 }
 
-func (c *Computer) assignWaitingRoom() {
+func (c *Computer) assignWaitingRoom(now time.Time) {
 	if c.State == StateRemoved {
 		return
 	}
@@ -290,7 +291,7 @@ func (c *Computer) assignWaitingRoom() {
 		}
 		c.Occupied = c.Occupied.add(head.Demand)
 		c.WaitingLine = c.WaitingLine[1:]
-		c.record(DeskAssigned{ComputerID: c.ID, DeskID: head.DeskID})
+		c.record(DeskAssigned{EventID: newEventID(), OccurredAt: now.UTC(), ComputerID: c.ID, DeskID: head.DeskID})
 	}
 }
 

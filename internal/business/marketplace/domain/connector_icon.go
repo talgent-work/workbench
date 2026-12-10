@@ -19,6 +19,16 @@ type ConnectorIcon struct {
 	Data      []byte
 }
 
+// NewConnectorIcon takes an icon image of mediaType, keeping its own copy of
+// data.
+func NewConnectorIcon(mediaType string, data []byte) (ConnectorIcon, error) {
+	icon := ConnectorIcon{MediaType: mediaType, Data: bytes.Clone(data)}
+	if err := icon.Validate(); err != nil {
+		return ConnectorIcon{}, err
+	}
+	return icon, nil
+}
+
 // Validate admits a PNG, SVG, JPEG or WebP image of at most 512 KiB whose
 // content is of its declared type.
 func (i ConnectorIcon) Validate() error {

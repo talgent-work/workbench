@@ -52,8 +52,8 @@ func validateMetricOptions(opts TraceMetricOptions) error {
 	return validateTimeRange(opts.StartTime, opts.EndTime)
 }
 
-func (h *Queries) ListSpansBySession(ctx context.Context, opts SpanListOptions) (*SpanListResult, error) {
-	scope, err := h.authorizeScope(ctx, WorkScope{WorkCaller: opts.WorkCaller, AgentWorkID: opts.AgentWorkID}, true)
+func (h *Queries) ListSpansBySession(ctx context.Context, reader Reader, opts SpanListOptions) (*SpanListResult, error) {
+	scope, err := h.authorizeScope(ctx, reader, WorkScope{WorkCaller: opts.WorkCaller, AgentWorkID: opts.AgentWorkID}, true)
 	if errors.Is(err, errWorkNotObserved) {
 		return &SpanListResult{}, nil
 	}
@@ -66,7 +66,7 @@ func (h *Queries) ListSpansBySession(ctx context.Context, opts SpanListOptions) 
 
 // ListSpansByOwner lists an Extension Work Caller's spans carrying the trace
 // attributes owner_context and owner_id.
-func (h *Queries) ListSpansByOwner(ctx context.Context, opts SpanListOptions) (*SpanListResult, error) {
+func (h *Queries) ListSpansByOwner(ctx context.Context, reader Reader, opts SpanListOptions) (*SpanListResult, error) {
 	var err error
 	if opts.WorkCaller, err = extensionCaller(opts.WorkCaller); err != nil {
 		return nil, err
@@ -78,7 +78,7 @@ func (h *Queries) ListSpansByOwner(ctx context.Context, opts SpanListOptions) (*
 		return nil, err
 	}
 	opts.RuntimePurpose = strings.TrimSpace(opts.RuntimePurpose)
-	if err = h.authorizeWorkCaller(ctx, opts.WorkCaller); err != nil {
+	if err = h.authorizeWorkCaller(ctx, reader, opts.WorkCaller); err != nil {
 		return nil, err
 	}
 	opts.AgentWorkID, opts.WorkIDs = "", nil
@@ -87,7 +87,7 @@ func (h *Queries) ListSpansByOwner(ctx context.Context, opts SpanListOptions) (*
 
 // GetSpan looks a span up within the authorized Work Caller, and within the
 // authorized Work when one is named.
-func (h *Queries) GetSpan(ctx context.Context, identity SpanIdentity) (*Span, error) {
+func (h *Queries) GetSpan(ctx context.Context, reader Reader, identity SpanIdentity) (*Span, error) {
 	var err error
 	if identity.TraceID, err = required(identity.TraceID, "trace_id"); err != nil {
 		return nil, err
@@ -95,7 +95,7 @@ func (h *Queries) GetSpan(ctx context.Context, identity SpanIdentity) (*Span, er
 	if identity.SpanID, err = required(identity.SpanID, "span_id"); err != nil {
 		return nil, err
 	}
-	scope, err := h.authorizeScope(ctx, WorkScope{WorkCaller: identity.WorkCaller, AgentWorkID: identity.AgentWorkID}, false)
+	scope, err := h.authorizeScope(ctx, reader, WorkScope{WorkCaller: identity.WorkCaller, AgentWorkID: identity.AgentWorkID}, false)
 	if errors.Is(err, errWorkNotObserved) {
 		return nil, ErrSpanNotFound
 	}
@@ -117,11 +117,11 @@ func (h *Queries) GetSpan(ctx context.Context, identity SpanIdentity) (*Span, er
 	return span, nil
 }
 
-func (h *Queries) GetSessionTraceMetrics(ctx context.Context, opts TraceMetricOptions) (*TraceMetricResult, error) {
+func (h *Queries) GetSessionTraceMetrics(ctx context.Context, reader Reader, opts TraceMetricOptions) (*TraceMetricResult, error) {
 	if err := validateMetricOptions(opts); err != nil {
 		return nil, err
 	}
-	scope, err := h.authorizeScope(ctx, WorkScope{WorkCaller: opts.WorkCaller, AgentWorkID: opts.AgentWorkID}, true)
+	scope, err := h.authorizeScope(ctx, reader, WorkScope{WorkCaller: opts.WorkCaller, AgentWorkID: opts.AgentWorkID}, true)
 	if errors.Is(err, errWorkNotObserved) {
 		return &TraceMetricResult{}, nil
 	}
@@ -135,7 +135,7 @@ func (h *Queries) GetSessionTraceMetrics(ctx context.Context, opts TraceMetricOp
 // GetWorkCallerTraceMetrics reads the usage of an Extension Work Caller's
 // Works, narrowed to one Work Key when named, under the access decision of
 // the extension defining its kind.
-func (h *Queries) GetWorkCallerTraceMetrics(ctx context.Context, opts TraceMetricOptions) (*TraceMetricResult, error) {
+func (h *Queries) GetWorkCallerTraceMetrics(ctx context.Context, reader Reader, opts TraceMetricOptions) (*TraceMetricResult, error) {
 	if err := validateMetricOptions(opts); err != nil {
 		return nil, err
 	}
@@ -146,7 +146,7 @@ func (h *Queries) GetWorkCallerTraceMetrics(ctx context.Context, opts TraceMetri
 	if opts.WorkKey, err = requestedWorkKey(opts.WorkKey); err != nil {
 		return nil, err
 	}
-	if err := h.authorizeWorkCaller(ctx, opts.WorkCaller); err != nil {
+	if err := h.authorizeWorkCaller(ctx, reader, opts.WorkCaller); err != nil {
 		return nil, err
 	}
 	opts.AgentWorkID, opts.WorkIDs = "", nil
@@ -156,14 +156,14 @@ func (h *Queries) GetWorkCallerTraceMetrics(ctx context.Context, opts TraceMetri
 // GetPersonalTraceMetrics reads the authenticated person's own usage across
 // every Work they own, whatever its Work Caller, optionally narrowed to one;
 // it is never another person's.
-func (h *Queries) GetPersonalTraceMetrics(ctx context.Context, opts TraceMetricOptions) (*TraceMetricResult, error) {
+func (h *Queries) GetPersonalTraceMetrics(ctx context.Context, reader Reader, opts TraceMetricOptions) (*TraceMetricResult, error) {
 	if err := validateMetricOptions(opts); err != nil {
 		return nil, err
 	}
-	reader, err := person(ctx)
+	person, err := reader.person()
 	if err != nil {
 		return nil, err
 	}
 	opts.WorkCaller, opts.WorkKey, opts.WorkIDs, opts.AgentWorkID = WorkCaller{}, WorkKey{}, nil, strings.TrimSpace(opts.AgentWorkID)
-	return h.measurements.GetByPerson(ctx, reader, opts)
+	return h.measurements.GetByPerson(ctx, person, opts)
 }

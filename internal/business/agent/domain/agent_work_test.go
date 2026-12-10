@@ -315,3 +315,12 @@ func TestWorkRetainsEveryHarnessThinkingLevel(t *testing.T) {
 	session.ThinkingLevel = "ultra"
 	require.Error(t, session.Validate())
 }
+
+// A Work retains only a thinking level of the Agent Harness's vocabulary.
+func TestAWorkRetainsOnlyAKnownThinkingLevel(t *testing.T) {
+	work := &domain.AgentWork{ThinkingLevel: "medium"}
+	require.NoError(t, work.RetainThinkingLevel("high"))
+	require.Equal(t, "high", work.ThinkingLevel)
+	require.ErrorIs(t, work.RetainThinkingLevel("extreme"), domain.ErrInvalidWork)
+	require.Equal(t, "high", work.ThinkingLevel, "an unknown level changes nothing")
+}

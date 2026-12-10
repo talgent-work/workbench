@@ -2,13 +2,13 @@ package execution
 
 import (
 	"context"
-	"errors"
 	"net"
 	"net/netip"
 	"net/url"
 	"slices"
 
 	sdk "github.com/alibaba/OpenSandbox/sdks/sandbox/go"
+	"github.com/samber/oops"
 )
 
 // lookupHost resolves the telemetry collector's Service name.
@@ -30,7 +30,7 @@ func (s *Sandboxes) networkPolicy(ctx context.Context) (*sdk.NetworkPolicy, erro
 	for _, raw := range s.config.NetworkAllow {
 		ip, err := netip.ParseAddr(raw)
 		if err != nil {
-			return nil, errors.New("agent: network exception must be an IP address")
+			return nil, oops.New("agent: network exception must be an IP address")
 		}
 		allowed = append(allowed, ip.Unmap())
 	}
@@ -40,11 +40,11 @@ func (s *Sandboxes) networkPolicy(ctx context.Context) (*sdk.NetworkPolicy, erro
 	if raw := s.config.Environment["OTEL_EXPORTER_OTLP_ENDPOINT"]; raw != "" {
 		u, err := url.Parse(raw)
 		if err != nil || u.Hostname() == "" {
-			return nil, errors.New("agent: invalid telemetry collector endpoint")
+			return nil, oops.New("agent: invalid telemetry collector endpoint")
 		}
 		ips, err := lookupHost(ctx, u.Hostname())
 		if err != nil || len(ips) == 0 {
-			return nil, errors.New("agent: telemetry collector resolution failed")
+			return nil, oops.New("agent: telemetry collector resolution failed")
 		}
 		for _, ip := range ips {
 			allowed = append(allowed, ip.Unmap())

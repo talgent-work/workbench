@@ -84,6 +84,6 @@ func (l LaunchSpecification) AuthorizationOwner() string {
 // process: its exit code and the failure Dispatcher observed, if any. It is a
 // Value Object without process identity.
 type HarnessExit struct {
-	ExitCode int
-	Reason   string
+	ExitCode int    `json:"exit_code"`
+	Reason   string `json:"reason,omitempty"`
 }

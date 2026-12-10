@@ -65,7 +65,7 @@ var managedColumns = []string{"id", "name", "reachable", "unreachable_since", "t
 func managedFromDO(row computerDO) (application.ManagedComputer, error) {
 	room, err := roomFromDO(&row)
 	if err != nil {
-		return application.ManagedComputer{}, oops.With("computer_id", row.ID).Wrap(err)
+		return application.ManagedComputer{}, err
 	}
 	return application.ManagedComputer{
 		ID: row.ID, Name: row.Name, RegisteredAt: fromMillis(row.CreatedAt), NeverConnected: row.TalgentComputerVersion == "",

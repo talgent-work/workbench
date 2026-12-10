@@ -2,15 +2,17 @@
 package agent
 
 import (
-	"context"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"connectrpc.com/connect/v2"
-	domainevent "github.com/go-jimu/components/ddd/event"
+	"github.com/go-jimu/components/message/inbox"
+	"github.com/samber/oops"
 	"github.com/talgent-work/workbench/internal/pkg/connectrpc"
 	"github.com/talgent-work/workbench/internal/pkg/eventbus"
+	"github.com/talgent-work/workbench/internal/pkg/messagebus"
 
 	"github.com/talgent-work/contracts/gen/go/agent/private/v1/agentprivatev1connect"
 	"github.com/talgent-work/contracts/gen/go/agent/public/v1/agentpublicv1connect"
@@ -54,27 +56,54 @@ func newComputerClient(httpClient *http.Client, config ComputerConfig, logger *s
 // Agent Account Command.
 type AccountConfig = agentaccount.Config
 
+// Context names Agent's records in its database: its Outbox and Inbox
+// records live in agent_outbox_records and agent_inbox_records.
+const Context = "agent"
+
+// InboxTag names Agent's Inbox for the modules whose Message Handlers apply
+// their messages in it.
+const InboxTag = `name:"agent"`
+
+type inboxIn struct {
+	fx.In
+	Inbox *inbox.Inbox `name:"agent"`
+}
+
 // RPCConfig separates control callers from execution-observation senders.
 type RPCConfig struct {
 	ControlToken  string `json:"control-token" toml:"control-token" yaml:"control-token"`
 	FeedbackToken string `json:"feedback-token" toml:"feedback-token" yaml:"feedback-token"`
 }
 
-var Module = fx.Module("domain.agent",
+// Validate requires both tokens: the private API refuses every call
+// without its control token, and every execution report without the
+// feedback token.
+func (c RPCConfig) Validate() error {
+	if strings.TrimSpace(c.ControlToken) == "" || strings.TrimSpace(c.FeedbackToken) == "" {
+		return oops.New("agent: the control token and the feedback token are required")
+	}
+	return nil
+}
+
+var Module = fx.Module("business.agent",
 	pluginCatalogModule,
 	database.Bind("execution"),
-	// First of the module's hooks, so it stops last: everything that publishes
-	// Agent's Domain Events stops before the dispatcher drains.
-	fx.Invoke(registerDomainEventLifecycle),
+	// Agent's Outbox is the dispatcher of its use cases; pkg.Lifecycle runs
+	// its Relay, which runs every handler of Agent's Domain Events after
+	// commit until it succeeds.
+	eventbus.Module(Context),
+	eventHandlers,
+	// Agent's Message Handlers apply each message once in its Inbox, which
+	// DeskAssignmentModule takes under InboxTag.
+	messagebus.Inbox(Context),
+	fx.Provide(fx.Annotate(func(ib *inbox.Inbox) *inbox.Inbox { return ib }, fx.ResultTags(InboxTag))),
+	fx.Provide(func(ib *inbox.Inbox) command.MessageInbox { return ib }),
 	fx.Invoke(fx.Annotate(RegisterRPCHandlers, fx.ParamTags(``, ``, ``, `optional:"true"`))),
 	fx.Invoke(RegisterStandaloneWorkHandlers),
 	fx.Provide(fx.Annotate(agentaccount.NewClient, fx.As(new(command.AccountPort)))),
 	fx.Provide(standalonework.New, fx.Private),
-	fx.Provide(newLiveStreamPublisher, newWorkStateUpdates),
-	fx.Provide(eventbus.NewDispatcher, fx.Private),
-	fx.Provide(func(d *domainevent.InMemoryDispatcher) domainevent.Dispatcher { return d }, fx.Private),
-	fx.Provide(eventhandler.NewWorkAccessWithdrawals),
-	fx.Provide(eventhandler.NewWorkClosures),
+	fx.Provide(fx.Annotate(newLiveStreamPublisher, fx.As(new(eventhandler.LiveStreamPort)), fx.As(new(command.StreamAccessPort)))),
+	fx.Provide(newWorkStateUpdates),
 	// Every run of a Work takes a Desk on its Computer.
 	fx.Provide(fx.Annotate(newComputerClient, fx.As(new(command.ComputerPort)))),
 	// Each run of a Work is an AgentExecution; the Policies between the two
@@ -83,9 +112,8 @@ var Module = fx.Module("domain.agent",
 	// Each person's Personal Variables, and those each execution took at its
 	// start, stay sealed under the Agent key.
 	fx.Provide(newPersonalVariableSealer, fx.Private),
-	fx.Provide(fx.Annotate(infrastructure.NewPersonalVariableSetRepository, fx.As(new(domain.PersonalVariableSetRepository)))),
+	fx.Provide(fx.Annotate(infrastructure.NewPersonalVariableSetRepository, fx.As(new(domain.PersonalVariableSetRepository)), fx.As(new(query.PersonalVariableSetReader)))),
 	fx.Provide(command.NewExecutionCoordination),
-	fx.Provide(eventhandler.NewBeginExecution, eventhandler.NewRequestProcessExit, eventhandler.NewRetireExecution, eventhandler.NewApplyExecutionReport, eventhandler.NewRecordCheckouts, eventhandler.NewConfirmComputeRelease),
 	// Storage owns every space a Work uses; the workspace reader reads a
 	// Cloud Work's Session Workspace through the same client.
 	fx.Provide(fx.Annotate(newStorageClient, fx.As(new(command.StoragePort)), fx.As(new(workspacereading.StorageViews)))),
@@ -97,16 +125,13 @@ var Module = fx.Module("domain.agent",
 		command.NewEnvironmentSupplies,
 	),
 	workspaceReading,
-	fx.Invoke(subscribeEventHandlers),
 	fx.Provide(application.NewRequiredResponseReader),
 	fx.Provide(fx.Annotate(command.NewInputAcceptance, fx.As(new(command.WorkInputs)))),
-	// Agent's Published Facts go out through the deployment's publisher.
-	fx.Provide(fx.Annotate(infrastructure.NewAgentPublisher, fx.As(new(command.AgentPublisherPort))), fx.Private),
 	fx.Provide(fx.Annotate(infrastructure.NewAgentDefinitionQueryRepository, fx.As(new(query.AgentDefinitionQueryRepository)))),
 	fx.Provide(func() func() time.Time { return time.Now }, fx.Private),
 	fx.Provide(BuiltInPluginsConfig.Plugins, fx.Private),
-	fx.Provide(fx.Annotate(infrastructure.NewAgentDefinitionRepository, fx.As(new(domain.AgentDefinitionRepository)))),
-	fx.Provide(fx.Annotate(newCommittedWorks, fx.As(fx.Self()), fx.As(new(domain.AgentWorkRepository)))),
+	fx.Provide(fx.Annotate(infrastructure.NewAgentDefinitionRepository, fx.As(new(domain.AgentDefinitionRepository)), fx.As(new(query.AgentDefinitionReader)))),
+	fx.Provide(fx.Annotate(newCommittedWorks, fx.As(fx.Self()), fx.As(new(domain.AgentWorkRepository)), fx.As(new(query.AgentWorkReader)))),
 	fx.Provide(newWorkAuthorizer),
 	fx.Provide(fx.Annotate(command.NewCatalogPluginUpgrades, fx.As(new(command.PluginUpgrades)))),
 	fx.Provide(newWorkQueryRepository),
@@ -189,37 +214,4 @@ func RegisterStandaloneWorkHandlers(server connectrpc.Server, works *standalonew
 		agentpublicv2connect.RegisterWorkServiceHandler(s, transport.NewStandaloneWorkHandler(works))
 		agentpublicv1connect.RegisterWorkFileServiceHandler(s, transport.NewWorkFileHandler(works))
 	}, connectrpc.WithInterceptors(authn.NewPrincipalInterceptor()))
-}
-
-// eventSubscriptions are the handlers of Agent's domain events.
-type eventSubscriptions struct {
-	fx.In
-	Dispatcher  *domainevent.InMemoryDispatcher
-	Withdrawals *eventhandler.WorkAccessWithdrawals
-	Closures    *eventhandler.WorkClosures
-	Begin       *eventhandler.BeginExecution
-	Exit        *eventhandler.RequestProcessExit
-	Retire      *eventhandler.RetireExecution
-	Reports     *eventhandler.ApplyExecutionReport
-	Checkouts   *eventhandler.RecordCheckouts
-	Releases    *eventhandler.ConfirmComputeRelease
-	Logger      *slog.Logger
-}
-
-func subscribeEventHandlers(in eventSubscriptions) {
-	in.Dispatcher.Subscribe(eventbus.Logging(in.Logger, in.Withdrawals))
-	in.Dispatcher.Subscribe(eventbus.Logging(in.Logger, in.Closures))
-	for _, policy := range []domainevent.Handler{in.Begin, in.Exit, in.Retire, in.Reports, in.Checkouts, in.Releases} {
-		in.Dispatcher.Subscribe(eventbus.Logging(in.Logger, policy))
-	}
-}
-
-func registerDomainEventLifecycle(lc fx.Lifecycle, d *domainevent.InMemoryDispatcher, logger *slog.Logger) {
-	lc.Append(fx.Hook{OnStop: func(ctx context.Context) error {
-		if err := d.Close(ctx); err != nil {
-			logger.WarnContext(ctx, "domain event dispatcher close failed", slog.Any("error", err))
-			return err
-		}
-		return nil
-	}})
 }

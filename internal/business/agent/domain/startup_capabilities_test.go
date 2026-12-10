@@ -200,3 +200,20 @@ func TestACredentialFreeConnectorDeclaresNoProvider(t *testing.T) {
 	required.Required = true
 	require.ErrorIs(t, required.Validate(), domain.ErrInvalidCapabilities)
 }
+
+func TestOnlyAnInstallationOfAWithdrawnPluginIsLeftOut(t *testing.T) {
+	input := domain.StartupCapabilityInput{RequiredPlugins: []string{"runtime"}, PersonalPlugins: []domain.PersonalPlugin{{Slug: "retired", Enabled: true}, {Slug: "review", Enabled: true}}, Plugins: []domain.PluginChoice{{Slug: "chosen", Include: true}}}
+	rest, left := input.WithoutWithdrawnDefault("retired")
+	require.True(t, left)
+	slugs, err := rest.SelectedSlugs()
+	require.NoError(t, err)
+	require.Equal(t, []string{"chosen", "review", "runtime"}, slugs)
+	require.Len(t, input.PersonalPlugins, 2, "leaving a Plugin out of one start keeps the caller's installations")
+	for _, slug := range []string{"runtime", "chosen", "unknown"} {
+		_, left = input.WithoutWithdrawnDefault(slug)
+		require.False(t, left, "%s is not selected by an installation alone", slug)
+	}
+	input.Plugins = append(input.Plugins, domain.PluginChoice{Slug: "review", Include: true})
+	_, left = input.WithoutWithdrawnDefault("review")
+	require.False(t, left, "a per-Work choice keeps the withdrawn Plugin selected")
+}

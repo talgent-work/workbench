@@ -3,6 +3,7 @@ package infrastructure
 import (
 	"context"
 
+	"github.com/samber/oops"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
 
@@ -21,7 +22,7 @@ func NewLiveDropCounter(provider metric.MeterProvider) (*LiveDropCounter, error)
 	dropped, err := provider.Meter("streamgateway").Int64Counter("streamgateway.live.frames.dropped",
 		metric.WithDescription("Live frames a reader lost because it fell behind"), metric.WithUnit("{frame}"))
 	if err != nil {
-		return nil, err
+		return nil, oops.Wrap(err)
 	}
 	return &LiveDropCounter{dropped: dropped}, nil
 }

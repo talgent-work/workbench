@@ -44,10 +44,10 @@ func TestConcurrentContinuationRecognizesAlreadyResolvedAdmission(t *testing.T) 
 	starts := 0
 	started := startedWorks{AgentWorkRepository: f.sessions, onStart: func(domain.LaunchSpecification) { starts++ }}
 	access := access.NewWorkAuthorizer(infrastructure.NewWorkQueryRepository(f.jdb).WorkOwners)
-	winner := command.NewResumeWorkHandler(time.Now, started, f.agents, access, computertest.Checked(startupAuthority{}), querytest.ProvidedModels(), commandtest.UnchangedPlugins{})
+	winner := command.NewResumeWorkHandler(time.Now, started, f.agents, access, computertest.Checked(startupAuthority{}), querytest.ProvidedModels(), commandtest.UnchangedPlugins{}, commandtest.NewTransactions())
 	request := command.StartWork{SubjectID: "owner", WorkID: id, RequestID: uuid.NewString()}
 	admissions := &admissionCommitAfterWinner{AgentWorkRepository: started, completeWinner: func() { require.NoError(t, winner.Handle(ctx, request)) }}
-	loser := command.NewResumeWorkHandler(time.Now, admissions, f.agents, access, computertest.Checked(startupAuthority{}), querytest.ProvidedModels(), commandtest.UnchangedPlugins{})
+	loser := command.NewResumeWorkHandler(time.Now, admissions, f.agents, access, computertest.Checked(startupAuthority{}), querytest.ProvidedModels(), commandtest.UnchangedPlugins{}, commandtest.NewTransactions())
 	require.NoError(t, loser.Handle(ctx, request), "a repeat that lost the commit answers the winner's admission")
 	require.Equal(t, 1, starts, "only the winning repeat requests execution")
 	work, err := f.sessions.Get(ctx, id)

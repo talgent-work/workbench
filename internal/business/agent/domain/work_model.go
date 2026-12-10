@@ -3,6 +3,7 @@ package domain
 import (
 	"fmt"
 	"regexp"
+	"slices"
 )
 
 // ThinkingLevels is the Agent Harness's effort vocabulary. A Model Template
@@ -58,5 +59,16 @@ func (m WorkModelSelection) AdmitOn(managed bool) error {
 	if m.MachineLogin && !managed {
 		return ErrMachineLoginNotManaged
 	}
+	return nil
+}
+
+// RetainThinkingLevel records the thinking level the Work's process was set
+// to, so its next start keeps it. The level must be one of the Agent
+// Harness's.
+func (s *AgentWork) RetainThinkingLevel(level string) error {
+	if !slices.Contains(ThinkingLevels, level) {
+		return fmt.Errorf("%w: unknown thinking level", ErrInvalidWork)
+	}
+	s.ThinkingLevel = level
 	return nil
 }

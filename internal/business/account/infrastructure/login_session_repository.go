@@ -85,7 +85,7 @@ func (r *LoginSessionRepository) load(ctx context.Context, where string, arg any
 	}
 	successor, err := r.openReplay(row)
 	if err != nil {
-		return nil, oops.With("operation", "login_session.open_replay").With("session_id", row.ID).Wrap(err)
+		return nil, err
 	}
 	session, err := loginSessionFromDO(row, successor)
 	if err != nil {
@@ -113,7 +113,7 @@ func (r *LoginSessionRepository) Save(ctx context.Context, session *domain.Login
 	if successor := session.RefreshReplay.Successor; successor != "" {
 		sealed, err := r.sealer.seal([]byte(successor), session.ID)
 		if err != nil {
-			return oops.With("operation", "login_session.seal_replay").With("session_id", session.ID).Wrap(err)
+			return err
 		}
 		row.ReplaySecret = sealed
 	}
@@ -153,7 +153,7 @@ func saveLoginSession(tx *xorm.Session, session *domain.LoginSession, row *login
 	}
 	id, err := uuid.NewV7()
 	if err != nil {
-		return err
+		return oops.Wrap(err)
 	}
 	if _, err := tx.Insert(&replacedSecretDO{
 		ID: id.String(), SessionID: session.ID, RefreshDigest: string(session.ReplacedSecret),
@@ -178,5 +178,6 @@ func (r *LoginSessionRepository) ForgetReplacedSecrets(ctx context.Context, expi
 	if err != nil {
 		return 0, oops.With("operation", "login_session.forget_replaced").Wrap(err)
 	}
-	return result.RowsAffected()
+	forgotten, err := result.RowsAffected()
+	return forgotten, oops.Wrap(err)
 }

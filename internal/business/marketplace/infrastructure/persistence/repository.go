@@ -2,6 +2,7 @@ package persistence
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"strings"
 	"time"
@@ -147,16 +148,12 @@ func findProviderAuthorizations(ctx context.Context, db *jimuxorm.DB, where stri
 		return nil, err
 	}
 	if err := session.SQL(query, args...).Find(&rows); err != nil {
-		return nil, err
+		return nil, oops.Wrap(err)
 	}
 	return rows, nil
 }
 
-type rowsAffectedResult interface {
-	RowsAffected() (int64, error)
-}
-
-func checkAffected(result rowsAffectedResult, errIfZero error) error {
+func checkAffected(result sql.Result, errIfZero error) error {
 	affected, err := result.RowsAffected()
 	if err != nil {
 		return oops.Wrap(err)

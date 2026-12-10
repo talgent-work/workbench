@@ -13,7 +13,7 @@ import (
 	"github.com/talgent-work/workbench/internal/business/account/domain"
 )
 
-var agentAccountColumns = []string{"work_id", "work_caller_kind", "work_caller_id", "work_key_kind", "work_key_id", "file_home_kind", "file_home_id", "agent_id", "purpose", "represented_user_id", "application_id", "work_labels", "version", "created_at"}
+var agentAccountColumns = []string{"id", "work_caller_kind", "work_caller_id", "work_key_kind", "work_key_id", "file_home_kind", "file_home_id", "agent_id", "purpose", "represented_user_id", "application_id", "work_labels", "version", "created_at"}
 
 // AgentAccountRepository persists Agent Accounts. An Agent Account's facts
 // never change, so it is only ever inserted.
@@ -33,7 +33,7 @@ func (r *AgentAccountRepository) Get(ctx context.Context, work domain.WorkID) (*
 	if err != nil {
 		return nil, err
 	}
-	found, err := session.Cols(agentAccountColumns...).Where("work_id = ? AND deleted_at = 0", string(work)).Get(row)
+	found, err := session.Cols(agentAccountColumns...).Where("id = ? AND deleted_at = 0", string(work)).Get(row)
 	if err != nil {
 		return nil, oops.With("operation", "agent_account.get").Wrap(err)
 	}
@@ -42,7 +42,7 @@ func (r *AgentAccountRepository) Get(ctx context.Context, work domain.WorkID) (*
 	}
 	account, err := agentAccountFromDO(row)
 	if err != nil {
-		return nil, oops.With("operation", "agent_account.rehydrate").With("work_id", row.WorkID).Wrap(err)
+		return nil, oops.With("operation", "agent_account.rehydrate").With("work_id", row.ID).Wrap(err)
 	}
 	return account, nil
 }
@@ -64,7 +64,7 @@ func (r *AgentAccountRepository) Save(ctx context.Context, account *domain.Agent
 		if errors.As(err, &duplicate) && duplicate.Number == mysqlDuplicateEntry {
 			return domain.ErrAgentAccountExists
 		}
-		return oops.With("operation", "agent_account.insert").With("work_id", row.WorkID).Wrap(err)
+		return oops.With("operation", "agent_account.insert").With("work_id", row.ID).Wrap(err)
 	}
 	account.Version = row.Version
 	return nil
@@ -73,7 +73,7 @@ func (r *AgentAccountRepository) Save(ctx context.Context, account *domain.Agent
 func agentAccountToDO(account *domain.AgentAccount) *agentAccountDO {
 	facts := account.Facts
 	return &agentAccountDO{
-		WorkID:            string(account.WorkID),
+		ID:                string(account.WorkID),
 		WorkCallerKind:    facts.WorkCaller.Kind,
 		WorkCallerID:      facts.WorkCaller.ID,
 		WorkKeyKind:       facts.WorkKey.Kind,
@@ -100,13 +100,13 @@ func encodeWorkLabels(labels domain.WorkLabels) string {
 }
 
 func agentAccountFromDO(row *agentAccountDO) (*domain.AgentAccount, error) {
-	work, err := domain.ParseWorkID(row.WorkID)
+	work, err := domain.ParseWorkID(row.ID)
 	if err != nil {
 		return nil, err
 	}
 	var labels map[string]string
 	if err := json.Unmarshal([]byte(row.WorkLabels), &labels); err != nil {
-		return nil, err
+		return nil, oops.Wrap(err)
 	}
 	// A stored row is admitted again, so one that no longer holds whole facts
 	// is refused rather than signed.

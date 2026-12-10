@@ -5,7 +5,7 @@ import (
 	"os"
 
 	"github.com/go-jimu/components/config/loader"
-	"github.com/go-jimu/components/sloghelper"
+	"github.com/go-jimu/components/logging"
 	"github.com/google/uuid"
 	"go.uber.org/fx"
 
@@ -25,7 +25,7 @@ type Option struct {
 	AgentFeedback   dispatcher.AgentFeedbackConfig   `json:"agent-feedback" toml:"agent-feedback" yaml:"agent-feedback"`
 	NativeExecution dispatcher.NativeExecutionConfig `json:"native-execution" toml:"native-execution" yaml:"native-execution"`
 
-	Logger     sloghelper.Options         `json:"logger" toml:"logger" yaml:"logger"`
+	Logger     logging.Options            `json:"logger" toml:"logger" yaml:"logger"`
 	HTTP       connectrpc.Option          `json:"http" toml:"http" yaml:"http"`
 	Redis      pkgredis.Config            `json:"redis" toml:"redis" yaml:"redis"`
 	ClickHouse pkgclickhouse.Config       `json:"clickhouse" toml:"clickhouse" yaml:"clickhouse"`
@@ -39,22 +39,26 @@ type Option struct {
 func main() {
 	var opt Option
 	if err := loader.Load(&opt, loader.WithConfigurationDirectory("./configs/dispatcher", "defaults"), loader.WithConfigFilePrefix("dispatcher")); err != nil {
-		slog.Error("failed to load configuration", slog.String("error", err.Error()))
+		slog.Error("failed to load configuration", logging.Error(err))
 		os.Exit(1)
 	}
 	if opt.InstanceID == "" {
 		opt.InstanceID = dispatcher.InstanceID("disp-" + uuid.Must(uuid.NewV7()).String()[:8])
 	}
+	if err := validateOption(opt); err != nil {
+		slog.Error("invalid configuration", logging.Error(err))
+		os.Exit(1)
+	}
 
 	app := fx.New(
 		lifecyclelog.Option,
 		fx.Supply(opt),
-		internalpkg.LoggerModule,
+		internalpkg.Module,
 		connectrpc.Module,
-		internalpkg.RedisModule,
-		messagebus.PublisherModule,
-		internalpkg.ClickHouseModule,
-		internalpkg.NATSLazyModule,
+		pkgredis.Module,
+		messagebus.Module,
+		pkgclickhouse.Module,
+		pkgnats.Module,
 		dispatcher.Module,
 		internalpkg.Lifecycle,
 	)

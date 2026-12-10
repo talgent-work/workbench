@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/samber/oops"
 	"github.com/talgent-work/workbench/internal/business/marketplace/application"
 )
 
@@ -15,12 +16,12 @@ func parseMCPServers(files fs.FS, declarations ...json.RawMessage) ([]applicatio
 	merge := func(data []byte) error {
 		var object map[string]json.RawMessage
 		if err := json.Unmarshal(data, &object); err != nil {
-			return errors.New("marketplace: invalid MCP declaration")
+			return oops.New("marketplace: invalid MCP declaration")
 		}
 		if nested, ok := object["mcpServers"]; ok {
 			object = nil // Decoding into a reused map otherwise leaves the wrapper key.
 			if err := json.Unmarshal(nested, &object); err != nil {
-				return errors.New("marketplace: invalid MCP server map")
+				return oops.New("marketplace: invalid MCP server map")
 			}
 		}
 		for name, value := range object {

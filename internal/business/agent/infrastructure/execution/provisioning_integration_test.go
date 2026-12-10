@@ -24,7 +24,7 @@ import (
 	"github.com/talgent-work/workbench/internal/business/agent/application/command"
 	"github.com/talgent-work/workbench/internal/business/agent/application/command/commandtest"
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
-	shared "github.com/talgent-work/workbench/internal/pkg/opensandbox"
+	shared "github.com/talgent-work/workbench/internal/business/agent/infrastructure/opensandbox"
 	"github.com/talgent-work/workbench/internal/testsupport/mysqltest"
 )
 

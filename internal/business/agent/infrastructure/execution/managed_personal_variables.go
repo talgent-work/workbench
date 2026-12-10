@@ -38,7 +38,7 @@ func (ManagedEnvironment) deliverVariables(_ context.Context, record executionRe
 	carried := carriedVariables(variables)
 	size, err := execd.CreationBytes(domain.WorkspacePath, record.LaunchCommand, carried)
 	if err != nil {
-		return variableHandover{}, oops.With("operation", "measure_personal_variables").Wrap(err)
+		return variableHandover{}, err
 	}
 	if size > relayRequestLimit {
 		return variableHandover{}, errVariablesBeyondRelay

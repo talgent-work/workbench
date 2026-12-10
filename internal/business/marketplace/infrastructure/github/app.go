@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/samber/oops"
 	"github.com/talgent-work/workbench/internal/business/marketplace/infrastructure/oauthtoken"
 )
 
@@ -96,7 +97,7 @@ func (c Config) validate() error {
 		missing = append(missing, "connections.credential-cipher-key")
 	}
 	if len(missing) > 0 {
-		return fmt.Errorf("the github Provider is declared but its App lacks: %s", strings.Join(missing, ", "))
+		return oops.Errorf("the github Provider is declared but its App lacks: %s", strings.Join(missing, ", "))
 	}
 	return nil
 }
@@ -206,7 +207,7 @@ func (e githubAPIStatusError) Error() string {
 
 func (c *appClient) signJWT(now func() time.Time) (string, error) {
 	if c.privateKey == nil {
-		return "", fmt.Errorf("github app private key is not configured")
+		return "", oops.Errorf("github app private key is not configured")
 	}
 	issuedAt := now().UTC().Add(-1 * time.Minute).Unix()
 	claims := map[string]any{
@@ -217,17 +218,17 @@ func (c *appClient) signJWT(now func() time.Time) (string, error) {
 	header := map[string]string{"alg": "RS256", "typ": "JWT"}
 	headerJSON, err := json.Marshal(header)
 	if err != nil {
-		return "", err
+		return "", oops.Wrap(err)
 	}
 	claimsJSON, err := json.Marshal(claims)
 	if err != nil {
-		return "", err
+		return "", oops.Wrap(err)
 	}
 	signingInput := base64.RawURLEncoding.EncodeToString(headerJSON) + "." + base64.RawURLEncoding.EncodeToString(claimsJSON)
 	sum := sha256.Sum256([]byte(signingInput))
 	signature, err := rsa.SignPKCS1v15(rand.Reader, c.privateKey, crypto.SHA256, sum[:])
 	if err != nil {
-		return "", err
+		return "", oops.Wrap(err)
 	}
 	return signingInput + "." + base64.RawURLEncoding.EncodeToString(signature), nil
 }
@@ -236,7 +237,7 @@ func parsePrivateKey(raw string) (*rsa.PrivateKey, error) {
 	normalized := strings.ReplaceAll(strings.TrimSpace(raw), `\n`, "\n")
 	block, _ := pem.Decode([]byte(normalized))
 	if block == nil {
-		return nil, fmt.Errorf("github app private key pem is invalid")
+		return nil, oops.Errorf("github app private key pem is invalid")
 	}
 	if key, err := x509.ParsePKCS1PrivateKey(block.Bytes); err == nil {
 		return key, nil
@@ -247,7 +248,7 @@ func parsePrivateKey(raw string) (*rsa.PrivateKey, error) {
 	}
 	key, ok := parsed.(*rsa.PrivateKey)
 	if !ok {
-		return nil, fmt.Errorf("github app private key must be RSA")
+		return nil, oops.Errorf("github app private key must be RSA")
 	}
 	return key, nil
 }
@@ -269,7 +270,7 @@ func (c *appClient) slug(ctx context.Context) (string, error) {
 		return "", err
 	}
 	if strings.TrimSpace(response.Slug) == "" {
-		return "", fmt.Errorf("github app response missing slug")
+		return "", oops.Errorf("github app response missing slug")
 	}
 	return strings.TrimSpace(response.Slug), nil
 }

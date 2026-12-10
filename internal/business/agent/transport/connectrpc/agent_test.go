@@ -37,16 +37,16 @@ func TestAgentRPCControlsPreserveLifecycleAuthority(t *testing.T) {
 	buffer := &commandtest.InputBuffer{}
 	events, executions, coordination := executionWorld(time.Now, sessions, capacity, buffer)
 	sessions.events = events
-	app := &application.Application{Definitions: agents, Works: sessions,
+	app := &application.Application{Transactions: commandtest.NewTransactions(), Definitions: agents, Works: sessions,
 		Commands: application.Commands{
-			CreateWork:             command.NewCreateWorkHandler(time.Now, domain.BuiltInPlugins{}, &commandtest.PersonalVariables{}, agents, sessions, permissions, query.NewModelConfigurations(query.WorkModelOption{Selection: domain.WorkModelSelection{ConfigurationID: "deployment-default"}}), commandtest.StartCatalog(rpcPluginCatalog{}, authorizationcatalogtest.Empty{}), capacity, nil),
-			ResumeWork:             command.NewResumeWorkHandler(time.Now, sessions, agents, permissions, capacity, querytest.ProvidedModels(), commandtest.UnchangedPlugins{}),
-			RestartWork:            command.NewRestartWorkHandler(time.Now, sessions, agents, permissions, capacity, querytest.ProvidedModels(), commandtest.UnchangedPlugins{}),
-			StopWork:               command.NewStopWorkHandler(sessions, permissions, executions),
-			CloseWork:              command.NewCloseWorkHandler(sessions, permissions, executions, buffer),
+			CreateWork:             command.NewCreateWorkHandler(time.Now, domain.BuiltInPlugins{}, &commandtest.PersonalVariables{}, agents, sessions, permissions, query.NewModelConfigurations(query.WorkModelOption{Selection: domain.WorkModelSelection{ConfigurationID: "deployment-default"}}), commandtest.StartCatalog(rpcPluginCatalog{}, authorizationcatalogtest.Empty{}), capacity, nil, commandtest.NewTransactions()),
+			ResumeWork:             command.NewResumeWorkHandler(time.Now, sessions, agents, permissions, capacity, querytest.ProvidedModels(), commandtest.UnchangedPlugins{}, commandtest.NewTransactions()),
+			RestartWork:            command.NewRestartWorkHandler(time.Now, sessions, agents, permissions, capacity, querytest.ProvidedModels(), commandtest.UnchangedPlugins{}, commandtest.NewTransactions()),
+			StopWork:               command.NewStopWorkHandler(sessions, permissions, executions, commandtest.NewTransactions()),
+			CloseWork:              command.NewCloseWorkHandler(sessions, permissions, executions, buffer, commandtest.NewTransactions()),
 			DeliverInput:           command.NewDeliverWorkInputHandler(sessions, permissions, port),
 			RespondToInteraction:   command.NewRespondWorkInteractionHandler(sessions, permissions, port),
-			ApplyExecutionFeedback: command.NewApplyExecutionFeedbackHandler(func() time.Time { return observationTime }, sessions, executions, coordination, buffer, &commandtest.InputSettlements{}),
+			ApplyExecutionFeedback: command.NewApplyExecutionFeedbackHandler(func() time.Time { return observationTime }, sessions, executions, coordination, buffer, commandtest.NewTransactions()),
 		}, Queries: application.Queries{LocateWork: query.NewLocateWorkHandler(agents, sessions, permissions), GetAgentDefinition: query.NewGetAgentDefinitionHandler(agents, application.AssembleAgentDefinition), GetWork: query.NewGetWorkHandler(agents, sessions, permissions, application.AssembleAgentWorkEntity, querytest.NoRequiredResponse)},
 	}
 	server := connecttest.NewServer()
@@ -303,7 +303,7 @@ func authenticated(ctx context.Context, token string) context.Context {
 func TestDefinitionRPCPreservesAuthorizedScope(t *testing.T) {
 	ctx := context.Background()
 	agents := &rpcAgents{items: map[string]*domain.AgentDefinition{}}
-	app := &application.Application{Definitions: agents, Queries: application.Queries{GetAgentDefinition: query.NewGetAgentDefinitionHandler(agents, application.AssembleAgentDefinition)}}
+	app := &application.Application{Transactions: commandtest.NewTransactions(), Definitions: agents, Queries: application.Queries{GetAgentDefinition: query.NewGetAgentDefinitionHandler(agents, application.AssembleAgentDefinition)}}
 	server := connecttest.NewServer()
 	agentmodule.RegisterRPCHandlers(server, app, agentmodule.RPCConfig{ControlToken: "control", FeedbackToken: "feedback"}, nil)
 	address := connecttest.Start(t, server)

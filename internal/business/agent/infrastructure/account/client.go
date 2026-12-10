@@ -6,14 +6,13 @@ package account
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"strings"
 
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
-	"github.com/samber/oops"
 
+	"github.com/samber/oops"
 	accountprivatev1 "github.com/talgent-work/contracts/gen/go/account/private/v1"
 	"github.com/talgent-work/contracts/gen/go/account/private/v1/accountprivatev1connect"
 	"github.com/talgent-work/workbench/internal/business/agent/application/command"
@@ -27,7 +26,7 @@ type Config struct {
 
 func (c Config) Validate() error {
 	if strings.TrimSpace(c.Address) == "" {
-		return errors.New("account address is required")
+		return oops.New("account address is required")
 	}
 	return nil
 }

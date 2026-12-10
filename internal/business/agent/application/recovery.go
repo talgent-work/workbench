@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/go-jimu/components/taskqueue"
+	componenttask "github.com/go-jimu/components/task"
 	"github.com/talgent-work/workbench/internal/business/agent/application/command"
 	"github.com/talgent-work/workbench/internal/business/agent/application/query"
 	agenttask "github.com/talgent-work/workbench/internal/business/agent/application/task"
@@ -15,12 +15,12 @@ import (
 
 // Recovery queues and performs Agent's tasks: its retained recovery
 // obligations, whose wake only enqueues the task for one object while its
-// processor performs one step from current state and the periodic sweep
+// handler performs one step from current state and the periodic sweep
 // re-wakes every unfinished object, and the deliveries it queues once, such as
 // a Work Reclamation Request or an input change notice.
 type Recovery struct {
 	app      *Application
-	enqueuer taskqueue.Enqueuer
+	enqueuer componenttask.Enqueuer
 	// objects queues and runs the obligations' tasks, coalesced by object.
 	objects    ObjectTasks
 	executions domain.AgentExecutionRepository
@@ -33,6 +33,9 @@ type Recovery struct {
 	// Managed Computer is reachable; nil where no Managed Computer is
 	// reached.
 	reconnection OwedResumes
+	// inbox applies each Integration Message Recovery follows once, its
+	// changes committing with the message's Inbox record.
+	inbox command.MessageInbox
 }
 
 // ObjectTasks queues and runs tasks that each recover one object from its
@@ -43,7 +46,7 @@ type Recovery struct {
 // waiting for the periodic sweep. A wake under the running attempt itself,
 // from a change it committed, queues nothing.
 type ObjectTasks interface {
-	Wake(ctx context.Context, object string, task taskqueue.Task, opts ...taskqueue.EnqueueOption) error
+	Wake(ctx context.Context, object string, task componenttask.Task, opts ...componenttask.EnqueueOption) error
 	Run(ctx context.Context, object string, run, rerun func(context.Context) error) error
 }
 
@@ -53,8 +56,21 @@ type OwedResumes interface {
 	RetryOwedResume(ctx context.Context, workID string) error
 }
 
-func NewRecovery(app *Application, enqueuer taskqueue.Enqueuer, objects ObjectTasks, executions domain.AgentExecutionRepository, lookups query.ExecutionQueryRepository, reconciliation *command.ReconcileExecutionHandler, storage command.StoragePort, reconnection OwedResumes) *Recovery {
-	return &Recovery{app: app, enqueuer: enqueuer, objects: objects, executions: executions, lookups: lookups, reconciliation: reconciliation, storage: storage, reconnection: reconnection}
+func NewRecovery(app *Application, enqueuer componenttask.Enqueuer, objects ObjectTasks, executions domain.AgentExecutionRepository, lookups query.ExecutionQueryRepository, reconciliation *command.ReconcileExecutionHandler, storage command.StoragePort, reconnection OwedResumes, inbox command.MessageInbox) *Recovery {
+	return &Recovery{app: app, enqueuer: enqueuer, objects: objects, executions: executions, lookups: lookups, reconciliation: reconciliation, storage: storage, reconnection: reconnection, inbox: inbox}
+}
+
+// RequestWorkReclamation queues the Work Reclamation Request of a Cloud Work
+// that reached Closed (Request Work reclamation). The task is keyed by the
+// Work, so a repeated request collapses into the task already queued; it is
+// retried, up to its ceiling, until Storage accepts the request, and a
+// request that exhausts them ends as a reclamation failure its lane logs.
+func (r *Recovery) RequestWorkReclamation(ctx context.Context, workID string) error {
+	task, err := agenttask.NewRequestWorkReclamation(workID)
+	if err != nil {
+		return err
+	}
+	return r.enqueuer.Enqueue(ctx, task, agenttask.Reclamation()...)
 }
 
 // SendWorkReclamation delivers a queued Work Reclamation Request through
@@ -123,19 +139,19 @@ func (r *Recovery) WakeSweep(ctx context.Context, interval time.Duration) error 
 // SweepPolicy runs a sweep once, never retries it, and lets one sweep start
 // per interval however many replicas fire it. A failed sweep is replaced by the
 // next one.
-func SweepPolicy(interval time.Duration) []taskqueue.EnqueueOption {
-	return []taskqueue.EnqueueOption{taskqueue.WithMaxRetry(0), taskqueue.WithTimeout(interval), taskqueue.WithUnique(max(interval*9/10, time.Second))}
+func SweepPolicy(interval time.Duration) []componenttask.EnqueueOption {
+	return []componenttask.EnqueueOption{componenttask.WithMaxRetry(0), componenttask.WithTimeout(interval), componenttask.WithUnique(max(interval*9/10, time.Second))}
 }
 
-func (r *Recovery) wake(ctx context.Context, object string, timeout time.Duration) func(taskqueue.Task, error) error {
-	return func(task taskqueue.Task, err error) error {
+func (r *Recovery) wake(ctx context.Context, object string, timeout time.Duration) func(componenttask.Task, error) error {
+	return func(task componenttask.Task, err error) error {
 		if err != nil {
 			return err
 		}
 		// One wake retries a bounded number of times; the obligation stays
 		// on its object, and the periodic sweep wakes it again.
 		options := agenttask.Recovery(timeout)
-		if err := taskqueue.NewEnqueueOptions(options...).Validate(); err != nil {
+		if err := componenttask.NewEnqueueOptions(options...).Validate(); err != nil {
 			return err
 		}
 		return r.objects.Wake(ctx, object, task, options...)
@@ -161,22 +177,39 @@ func (r *Recovery) RunLongExecutionStep(ctx context.Context, executionID string)
 	}, func(ctx context.Context) error { return r.wakeLongStep(ctx, executionID) })
 }
 
+// CredentialChangedConsumer names the Inbox records of Credential Changed.
+const CredentialChangedConsumer = "agent.credential-changed"
+
+// credentialAttempts bounds the Inbox transactions one delivery of
+// Credential Changed tries when an execution changed concurrently.
+const credentialAttempts = 3
+
 // CredentialChanged follows Marketplace's fact that an authorization's
 // credential changed: every delivered execution using it receives the
 // current credentials, so Works sharing the authorization change together;
-// each marked execution's reconciliation delivers them.
-// Agent never polls authorizations. Repeated or reordered facts lead to the
-// same delivery of whatever Marketplace supplies now.
-func (r *Recovery) CredentialChanged(ctx context.Context, authorizationID string) error {
+// each marked execution's reconciliation delivers them. The marks commit
+// with the message's Inbox record, whose message ID it is given, so an
+// execution changed concurrently rolls them back together, to be marked
+// again on fresh state. Agent never polls authorizations. Repeated or
+// reordered facts lead to the same delivery of whatever Marketplace
+// supplies now.
+func (r *Recovery) CredentialChanged(ctx context.Context, messageID, authorizationID string) error {
 	if strings.TrimSpace(authorizationID) == "" {
 		return domain.ErrInvalidWork
 	}
-	ids, err := r.lookups.ListExecutionsUsingAuthorization(ctx, authorizationID)
+	var marked []string
+	err := command.ApplyMessage(ctx, r.inbox, CredentialChangedConsumer, messageID, credentialAttempts, func(ctx context.Context) error {
+		ids, err := r.lookups.ListExecutionsUsingAuthorization(ctx, authorizationID)
+		if err != nil {
+			return err
+		}
+		marked, err = r.reconciliation.MarkCredentialsChanged(ctx, ids)
+		return err
+	})
 	if err != nil {
 		return err
 	}
-	marked, err := r.reconciliation.MarkCredentialsChanged(ctx, ids)
-	failures := []error{err}
+	failures := make([]error, 0, len(marked))
 	for _, id := range marked {
 		failures = append(failures, r.WakeExecution(ctx, id))
 	}

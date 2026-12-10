@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
+	"github.com/samber/oops"
 )
 
 const (
@@ -41,7 +42,7 @@ CREATE TABLE IF NOT EXISTS ` + Table + ` (
 // ApplySchema creates the message log.
 func ApplySchema(ctx context.Context, conn driver.Conn) error {
 	if err := conn.Exec(ctx, createDBStmt); err != nil {
-		return err
+		return oops.Wrap(err)
 	}
-	return conn.Exec(ctx, createTableStmt)
+	return oops.Wrap(conn.Exec(ctx, createTableStmt))
 }

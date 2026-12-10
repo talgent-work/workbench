@@ -8,6 +8,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/go-jimu/components/logging"
+
 	"github.com/talgent-work/workbench/internal/business/dispatcher/application/command"
 )
 
@@ -95,7 +97,7 @@ func (q *feedbackQueue) push(observation command.ExecutionObservation) {
 		}
 		dropped := q.items[victim]
 		q.items = append(q.items[:victim], q.items[victim+1:]...)
-		q.logger.Warn("native feedback dropped", "agent_work_id", dropped.WorkID, "kind", dropped.Kind)
+		q.logger.WarnContext(q.ctx, "native feedback dropped", "agent_work_id", dropped.WorkID, "kind", dropped.Kind)
 	}
 	q.items = append(q.items, observation)
 	q.idle = false
@@ -182,20 +184,20 @@ func (q *feedbackQueue) deliver(observation command.ExecutionObservation) bool {
 		}
 		rejected := errors.Is(err, command.ErrExecutionFeedbackRejected) || errors.Is(err, command.ErrInvalidExecutionFeedback)
 		if exit && rejected {
-			q.logger.Error("native exit fact refused by Agent", "agent_work_id", observation.WorkID, "process_id", observation.ProcessID, "error", err)
+			q.logger.ErrorContext(q.ctx, "native exit fact refused by Agent", "agent_work_id", observation.WorkID, "process_id", observation.ProcessID, logging.Error(err))
 			q.exitOnce.Do(func() { close(q.exited) })
 			return true
 		}
 		if !exit && (rejected || attempt >= feedbackAttempts) {
-			q.logger.Warn("native feedback not delivered", "agent_work_id", observation.WorkID, "kind", observation.Kind, "error", err)
+			q.logger.WarnContext(q.ctx, "native feedback not delivered", "agent_work_id", observation.WorkID, "kind", observation.Kind, logging.Error(err))
 			return true
 		}
 		if exit && attempt >= q.exitAttempts {
-			q.logger.Error("native exit fact not delivered", "agent_work_id", observation.WorkID, "process_id", observation.ProcessID, "attempts", attempt, "error", err)
+			q.logger.ErrorContext(q.ctx, "native exit fact not delivered", "agent_work_id", observation.WorkID, "process_id", observation.ProcessID, "attempts", attempt, logging.Error(err))
 			close(q.undelivered)
 			return false
 		}
-		q.logger.Warn("native feedback delivery failed; retrying", "agent_work_id", observation.WorkID, "kind", observation.Kind, "attempt", attempt, "error", err)
+		q.logger.WarnContext(q.ctx, "native feedback delivery failed; retrying", "agent_work_id", observation.WorkID, "kind", observation.Kind, "attempt", attempt, logging.Error(err))
 		select {
 		case <-time.After(delay):
 		case <-q.stop:

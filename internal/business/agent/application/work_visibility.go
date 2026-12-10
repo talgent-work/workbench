@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/talgent-work/workbench/internal/business/agent/application/access"
+	"github.com/talgent-work/workbench/internal/business/agent/application/command"
 	"github.com/talgent-work/workbench/internal/business/agent/application/query"
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
 )
@@ -162,16 +163,14 @@ func (a *Application) AdmitApplicationOwnerReader(ctx context.Context, work *dom
 	return work.AdmitApplicationOwnerReader(definition, requester)
 }
 
-// changeWork applies one owner or trusted-caller decision to a Work, retrying
-// a concurrent modification on fresh state, then dispatches recorded events.
+// changeWork applies one owner or trusted-caller decision to a Work, each
+// attempt loading the Work and saving it with its events in one transaction,
+// and tries again on fresh state when it lost a concurrent change.
 func (a *Application) changeWork(ctx context.Context, workID string, decide func(*domain.AgentWork, *domain.AgentDefinition) (bool, error)) error {
 	if strings.TrimSpace(workID) == "" {
 		return domain.ErrInvalidWork
 	}
-	for range 8 {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
+	return command.RetryConflicts(ctx, a.Transactions, 8, func(ctx context.Context) error {
 		work, err := a.Works.Get(ctx, workID)
 		if errors.Is(err, domain.ErrWorkNotFound) {
 			return access.ErrAccessDenied
@@ -187,15 +186,8 @@ func (a *Application) changeWork(ctx context.Context, workID string, decide func
 		if err != nil || !changed {
 			return err
 		}
-		if err = a.Works.Save(ctx, work); errors.Is(err, domain.ErrConcurrentModification) {
-			continue
-		}
-		if err != nil {
-			return err
-		}
-		return nil
-	}
-	return domain.ErrConcurrentModification
+		return command.SaveWork(ctx, a.Transactions, a.Works, work)
+	})
 }
 
 // GetWorkFacts reads a Work's collaboration facts for a trusted caller, which

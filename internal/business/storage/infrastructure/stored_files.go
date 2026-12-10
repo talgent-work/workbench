@@ -257,7 +257,7 @@ func (f *DirectoryFiles) Inspect(ctx context.Context, position domain.FilePositi
 	}
 	structure, err := inspectContent(reader, opened.File.SizeBytes)
 	if err != nil {
-		return application.StoredFile{}, domain.ContentStructure{}, oops.With("operation", "storage.inspect", "directory", f.relative(position.Directory)).Wrap(err)
+		return application.StoredFile{}, domain.ContentStructure{}, err
 	}
 	return opened.File, structure, nil
 }
@@ -298,14 +298,14 @@ func writeStaged(ctx context.Context, file *os.File, content io.Reader, attribut
 		return oops.With("operation", "storage.stage").Wrap(err)
 	}
 	if err := ctx.Err(); err != nil {
-		return err
+		return oops.Wrap(err)
 	}
 	attributes.ContentDigest = hex.EncodeToString(digest.Sum(nil))
 	if err := writeAttributes(int(file.Fd()), attributes); err != nil {
 		return oops.With("operation", "storage.stage_attributes").Wrap(err)
 	}
 	if err := writeFileID(int(file.Fd()), newFileID(), 0); err != nil {
-		return oops.With("operation", "storage.stage_file_id").Wrap(err)
+		return err
 	}
 	return oops.With("operation", "storage.stage").Wrap(file.Sync())
 }
@@ -363,11 +363,11 @@ func describe(fd int, position domain.FilePosition) (application.StoredFile, err
 	}
 	attributes, err := readAttributes(fd)
 	if err != nil {
-		return application.StoredFile{}, oops.With("operation", "storage.read_attributes").Wrap(err)
+		return application.StoredFile{}, err
 	}
 	file, err := readFileID(fd)
 	if err != nil {
-		return application.StoredFile{}, oops.With("operation", "storage.read_file_id").Wrap(err)
+		return application.StoredFile{}, err
 	}
 	return application.StoredFile{
 		FileID:     file,
@@ -385,7 +385,7 @@ type contextReader struct {
 
 func (r contextReader) Read(buf []byte) (int, error) {
 	if err := r.ctx.Err(); err != nil {
-		return 0, err
+		return 0, oops.Wrap(err)
 	}
 	return r.reader.Read(buf)
 }

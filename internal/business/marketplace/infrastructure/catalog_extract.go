@@ -12,6 +12,8 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+
+	"github.com/samber/oops"
 )
 
 type catalogExtractor struct {
@@ -24,60 +26,60 @@ type catalogExtractor struct {
 
 func newCatalogExtractor(directory string) (*catalogExtractor, error) {
 	root, e := os.OpenRoot(directory)
-	return &catalogExtractor{root: root, names: map[string]bool{}, links: map[string]string{}}, e
+	return &catalogExtractor{root: root, names: map[string]bool{}, links: map[string]string{}}, oops.Wrap(e)
 }
 func (x *catalogExtractor) entry(ctx context.Context, name string, mode fs.FileMode, size int64, reader io.Reader) error {
 	if e := ctx.Err(); e != nil {
-		return e
+		return oops.Wrap(e)
 	}
 	name = strings.TrimSuffix(name, "/")
 	if !filepath.IsLocal(name) || strings.Contains(name, "\\") || path.Clean(name) != name {
-		return errors.New("marketplace: archive path escapes package")
+		return oops.New("marketplace: archive path escapes package")
 	}
 	x.count++
 	if x.count > 20000 || size < 0 || size > catalogArchiveLimit-x.total {
-		return errors.New("marketplace: expanded package exceeds limit")
+		return oops.New("marketplace: expanded package exceeds limit")
 	}
 	if mode.IsDir() {
-		return x.root.MkdirAll(name, 0o700)
+		return oops.Wrap(x.root.MkdirAll(name, 0o700))
 	}
 	if x.names[name] {
-		return errors.New("marketplace: duplicate archive path")
+		return oops.New("marketplace: duplicate archive path")
 	}
 	x.names[name] = true
 	if mode&fs.ModeSymlink != 0 {
 		body, e := io.ReadAll(io.LimitReader(reader, 4097))
 		if e != nil {
-			return e
+			return oops.Wrap(e)
 		}
 		target := string(body)
 		if len(body) > 4096 || filepath.IsAbs(target) || strings.Contains(target, "\\") || !filepath.IsLocal(filepath.Join(filepath.Dir(name), target)) {
-			return errors.New("marketplace: archive symlink escapes package")
+			return oops.New("marketplace: archive symlink escapes package")
 		}
 		x.links[name] = target
 		return nil
 	}
 	if !mode.IsRegular() {
-		return errors.New("marketplace: unsupported archive file type")
+		return oops.New("marketplace: unsupported archive file type")
 	}
 	if e := x.root.MkdirAll(filepath.Dir(name), 0o700); e != nil {
-		return e
+		return oops.Wrap(e)
 	}
 	file, e := x.root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if e != nil {
-		return e
+		return oops.Wrap(e)
 	}
 	n, e := io.Copy(file, io.LimitReader(reader, catalogArchiveLimit-x.total+1))
 	closeErr := file.Close()
 	x.total += n
 	if e != nil {
-		return e
+		return oops.Wrap(e)
 	}
 	if closeErr != nil {
-		return closeErr
+		return oops.Wrap(closeErr)
 	}
 	if x.total > catalogArchiveLimit || n != size {
-		return errors.New("marketplace: invalid expanded package size")
+		return oops.New("marketplace: invalid expanded package size")
 	}
 	return nil
 }
@@ -85,10 +87,10 @@ func (x *catalogExtractor) finish() error {
 	// Create links only after regular files, so an archive cannot redirect writes.
 	for name, target := range x.links {
 		if e := x.root.MkdirAll(filepath.Dir(name), 0o700); e != nil {
-			return e
+			return oops.Wrap(e)
 		}
 		if e := x.root.Symlink(target, name); e != nil {
-			return e
+			return oops.Wrap(e)
 		}
 	}
 	return nil
@@ -163,7 +165,7 @@ func extractCatalogTarGzip(ctx context.Context, file, directory string) error {
 func archivePluginRoot(directory string) (string, error) {
 	entries, e := os.ReadDir(directory)
 	if e != nil {
-		return "", e
+		return "", oops.Wrap(e)
 	}
 	for _, entry := range entries {
 		switch entry.Name() {

@@ -3,13 +3,18 @@ package taskqueue
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"math/rand/v2"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
-	componenttaskqueue "github.com/go-jimu/components/taskqueue"
-	taskasynq "github.com/go-jimu/contrib/taskqueue/asynq"
+	"github.com/go-jimu/components/logging"
+	"github.com/go-jimu/components/observe"
+	componenttask "github.com/go-jimu/components/task"
+	taskasynq "github.com/go-jimu/contrib/task/asynq"
 	"github.com/hibiken/asynq"
 )
 
@@ -25,16 +30,24 @@ const (
 var ErrRetryLater = errors.New("taskqueue: retry later")
 
 // Lane is one configured queue's worker and, when it has periodic tasks, its
-// scheduler: an entry point whose Start and Stop pkg.Lifecycle orders.
+// scheduler: an entry point whose Start and Stop pkg.Lifecycle orders. It is
+// the queue's task.Registrar: business modules bind their task handlers to it
+// before the process starts.
 type Lane struct {
-	name      string
-	worker    *taskasynq.Worker
-	scheduler *taskasynq.Scheduler
+	name       string
+	logger     *slog.Logger
+	propagator observe.Propagator
+	worker     *taskasynq.Worker
+	scheduler  *taskasynq.Scheduler
+
+	mu      sync.Mutex
+	kinds   []componenttask.Kind
+	started bool
 }
 
-// NewLane registers the lane's processors, each logged and recovered, and its
-// periodic tasks. Nothing starts until Start.
-func NewLane(name string, option Option, logger *slog.Logger, processors []componenttaskqueue.Processor, periodic []componenttaskqueue.PeriodicTask) (*Lane, error) {
+// NewLane builds the lane's worker and registers its periodic tasks. Handlers
+// join through Register; nothing starts until Start.
+func NewLane(name string, option Option, logger *slog.Logger, propagator observe.Propagator, periodic []componenttask.Periodic) (*Lane, error) {
 	if err := option.Validate(); err != nil {
 		return nil, err
 	}
@@ -52,17 +65,7 @@ func NewLane(name string, option Option, logger *slog.Logger, processors []compo
 		DelayedTaskCheckInterval: delayedTaskCheck(option),
 		TaskCheckInterval:        option.taskCheckInterval,
 	})
-	for _, processor := range processors {
-		wrapped := componenttaskqueue.NewProcessor(processor.TaskType(), componenttaskqueue.Chain(
-			processor.Process,
-			componenttaskqueue.Logging(logger),
-			componenttaskqueue.Recover(),
-		))
-		if err := worker.Register(wrapped); err != nil {
-			return nil, err
-		}
-	}
-	lane := &Lane{name: name, worker: worker}
+	lane := &Lane{name: name, logger: logger, propagator: propagator, worker: worker}
 	if len(periodic) == 0 {
 		return lane, nil
 	}
@@ -71,17 +74,70 @@ func NewLane(name string, option Option, logger *slog.Logger, processors []compo
 		EnqueueErrorHandler: logRefusedEnqueue(logger),
 	})
 	for _, task := range periodic {
-		if err := scheduler.RegisterPeriodicTask(task); err != nil {
+		if err := scheduler.RegisterPeriodic(task); err != nil {
 			return nil, err
 		}
 		logger.Info("taskqueue periodic task registered",
 			slog.String("name", task.Name()),
 			slog.String("schedule_kind", string(task.Schedule().Kind())),
-			slog.String("task_type", string(task.Task().Type())),
+			slog.String("task_type", string(task.Task().Kind())),
 			slog.String("queue", task.Task().Queue()))
 	}
 	lane.scheduler = scheduler
 	return lane, nil
+}
+
+// ErrLaneStarted refuses a handler bound once its lane runs.
+var ErrLaneStarted = errors.New("taskqueue: lane already started")
+
+// Register serves handler's kind on the lane, wrapped in the order the task
+// package documents: Propagating continues the trace of the task's enqueue,
+// Logging logs each outcome, and Recover turns a panic into a failure that
+// Logging sees. Innermost, a task that records no payload codec is read as
+// protobuf (see protobufByDefault). A kind registered twice is refused, as is
+// a handler bound after the lane started.
+func (l *Lane) Register(handler componenttask.Handler) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.started {
+		return fmt.Errorf("%w: %s", ErrLaneStarted, handler.Kind())
+	}
+	chained := componenttask.Chain(handler,
+		componenttask.Propagating(l.propagator),
+		componenttask.Logging(l.logger),
+		componenttask.Recover(),
+		protobufByDefault,
+	)
+	if err := l.worker.Register(chained); err != nil {
+		return err
+	}
+	l.kinds = append(l.kinds, handler.Kind())
+	return nil
+}
+
+// protobufByDefault reads a task that records no payload codec as protobuf.
+// Tasks queued before every task recorded its codec carried protobuf
+// payloads unless they said otherwise, and may still wait in a queue; a typed
+// handler would otherwise refuse them as undecodable.
+func protobufByDefault(next componenttask.HandleFunc) componenttask.HandleFunc {
+	return func(ctx context.Context, task componenttask.Task) error {
+		if task.PayloadCodec() != "" {
+			return next(ctx, task)
+		}
+		recorded, err := componenttask.New(task.Definition(), task.Payload(), componenttask.WithID(task.ID()),
+			componenttask.WithHeaders(task.Headers()), componenttask.WithPayloadCodec(componenttask.ProtoCodec))
+		if err != nil {
+			return err
+		}
+		return next(ctx, recorded)
+	}
+}
+
+// Kinds are the task kinds the lane serves, in the order they were bound.
+func (l *Lane) Kinds() []componenttask.Kind {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return slices.Clone(l.kinds)
 }
 
 // Name is the lane's name.
@@ -89,6 +145,9 @@ func (l *Lane) Name() string { return l.name }
 
 // Start launches the worker and the scheduler and returns.
 func (l *Lane) Start(ctx context.Context) error {
+	l.mu.Lock()
+	l.started = true
+	l.mu.Unlock()
 	if err := l.worker.Start(ctx); err != nil {
 		return err
 	}
@@ -114,7 +173,7 @@ func (l *Lane) Stop(ctx context.Context) error {
 // exhaustionLog logs, as an error, every failure that ends a task: one that
 // exhausted its retry ceiling, or one that asked to skip retries. The provider
 // archives such a task, and nothing else shows that it gave up. Earlier
-// failures are retried and logged by the processor chain.
+// failures are retried and logged by the handler chain.
 func exhaustionLog(logger *slog.Logger) asynq.ErrorHandlerFunc {
 	return func(ctx context.Context, task *asynq.Task, err error) {
 		retried, _ := asynq.GetRetryCount(ctx)
@@ -126,7 +185,7 @@ func exhaustionLog(logger *slog.Logger) asynq.ErrorHandlerFunc {
 		id, _ := asynq.GetTaskID(ctx)
 		queue, _ := asynq.GetQueueName(ctx)
 		logger.ErrorContext(ctx, "task retries exhausted", slog.String("task_type", task.Type()), slog.String("task_id", id), slog.String("queue", queue),
-			slog.Int("retried", retried), slog.Int("max_retry", ceiling), slog.Bool("skipped_retry", skipped), slog.Any("error", err))
+			slog.Int("retried", retried), slog.Int("max_retry", ceiling), slog.Bool("skipped_retry", skipped), logging.Error(err))
 	}
 }
 
@@ -192,7 +251,7 @@ func logRefusedEnqueue(logger *slog.Logger) func(*asynq.Task, []asynq.Option, er
 				}
 			}
 		}
-		attrs := []any{slog.String("task_type", task.Type()), slog.String("queue", queue), slog.Any("error", err)}
+		attrs := []any{slog.String("task_type", task.Type()), slog.String("queue", queue), logging.Error(err)}
 		// Every replica runs the scheduler, so on each tick all but one fire
 		// meet the winner's uniqueness lock: expected, kept as a trace for a
 		// lock an earlier fire never released, but not an error.

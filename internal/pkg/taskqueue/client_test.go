@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"testing"
 
-	componenttaskqueue "github.com/go-jimu/components/taskqueue"
+	componenttask "github.com/go-jimu/components/task"
 )
 
 // The default queue is a generic fallback for services that have not supplied
@@ -19,18 +19,18 @@ func TestDefaultQueueName_Stable(t *testing.T) {
 
 type refusingEnqueuer struct{ err error }
 
-func (r refusingEnqueuer) Enqueue(context.Context, componenttaskqueue.Task, ...componenttaskqueue.EnqueueOption) error {
+func (r refusingEnqueuer) Enqueue(context.Context, componenttask.Task, ...componenttask.EnqueueOption) error {
 	return r.err
 }
 
 // A unique task already waiting covers a second enqueue, so producers do not
 // see the provider's duplicate refusal; any other refusal still reaches them.
 func TestDuplicateRefusalCoversTheEnqueue(t *testing.T) {
-	task, err := componenttaskqueue.New(componenttaskqueue.Definition{Type: "taskqueue.test.unit", Queue: DefaultQueueName}, []byte(`{}`))
+	task, err := componenttask.New(componenttask.Definition{Kind: "taskqueue.test.unit", Queue: DefaultQueueName}, []byte(`{}`))
 	if err != nil {
 		t.Fatalf("new task: %v", err)
 	}
-	if err := (keyedEnqueuer{next: refusingEnqueuer{err: fmt.Errorf("%w: held", componenttaskqueue.ErrDuplicateTask)}}).Enqueue(context.Background(), task); err != nil {
+	if err := (keyedEnqueuer{next: refusingEnqueuer{err: fmt.Errorf("%w: held", componenttask.ErrDuplicate)}}).Enqueue(context.Background(), task); err != nil {
 		t.Fatalf("duplicate refusal surfaced: %v", err)
 	}
 	broken := errors.New("redis unavailable")

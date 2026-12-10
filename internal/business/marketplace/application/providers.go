@@ -36,9 +36,10 @@ type CredentialCipher interface {
 }
 
 // ListProviders lists every declared Provider with the owner's connection.
-func (a *PersonalConnections) ListProviders(ctx context.Context, actor string) ([]query.DeclaredProvider, error) {
-	if actor == "" {
-		return nil, ErrUnauthenticated
+func (a *PersonalConnections) ListProviders(ctx context.Context, requester Requester) ([]query.DeclaredProvider, error) {
+	actor, err := a.owners.Resolve(ctx, requester)
+	if err != nil {
+		return nil, err
 	}
 	declarations := a.providers.Providers()
 	result := make([]query.DeclaredProvider, 0, len(declarations))

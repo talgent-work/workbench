@@ -1,8 +1,7 @@
 package connectrpc
 
 import (
-	"errors"
-
+	"github.com/samber/oops"
 	marketplacepublicv1 "github.com/talgent-work/contracts/gen/go/marketplace/public/v1"
 	"github.com/talgent-work/workbench/internal/business/marketplace/application"
 	"github.com/talgent-work/workbench/internal/business/marketplace/application/query"
@@ -17,7 +16,7 @@ func installationMessage(plugin query.InstalledPlugin) (*marketplacepublicv1.Ins
 	}
 	configuration, err := structpb.NewStruct(values)
 	if err != nil {
-		return nil, errors.New("marketplace: cannot encode personal configuration")
+		return nil, oops.New("marketplace: cannot encode personal configuration")
 	}
 	return &marketplacepublicv1.InstalledPlugin{Slug: plugin.Slug, Enabled: plugin.Enabled, Configuration: configuration, Version: uint32(plugin.Version), RedactedParameters: plugin.RedactedParameters}, nil
 }
@@ -74,7 +73,7 @@ func releaseMessageForExecution(release application.PluginRelease, execution boo
 			// Defaults have passed catalog declaration validation before publication.
 			value, err := structpb.NewValue(wireValue(declaration.Default))
 			if err != nil {
-				return nil, errors.New("marketplace: cannot encode parameter declaration")
+				return nil, oops.New("marketplace: cannot encode parameter declaration")
 			}
 			parameter.Default = value
 		}

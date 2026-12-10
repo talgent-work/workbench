@@ -1,18 +1,18 @@
 package marketplace
 
 import (
-	"errors"
 	"log/slog"
 	"time"
 
 	"connectrpc.com/connect/v2"
-	"github.com/go-jimu/components/taskqueue"
+	componenttask "github.com/go-jimu/components/task"
+	"github.com/samber/oops"
 	"github.com/talgent-work/contracts/gen/go/marketplace/private/v1/marketplaceprivatev1connect"
 	"github.com/talgent-work/workbench/internal/business/marketplace/application"
 	catalogtask "github.com/talgent-work/workbench/internal/business/marketplace/application/task"
 	"github.com/talgent-work/workbench/internal/business/marketplace/infrastructure"
 	transport "github.com/talgent-work/workbench/internal/business/marketplace/transport/connectrpc"
-	"github.com/talgent-work/workbench/internal/business/marketplace/transport/taskprocessor"
+	"github.com/talgent-work/workbench/internal/business/marketplace/transport/taskhandler"
 	"github.com/talgent-work/workbench/internal/pkg/connectrpc"
 	pkgtaskqueue "github.com/talgent-work/workbench/internal/pkg/taskqueue"
 	"go.uber.org/fx"
@@ -31,7 +31,7 @@ func (c SynchronizationConfig) Validate() error {
 		return nil
 	}
 	if c.IntervalSeconds <= 0 || c.TimeoutSeconds <= 0 || c.TimeoutSeconds >= c.IntervalSeconds {
-		return errors.New("marketplace: positive sync timeout shorter than interval required")
+		return oops.New("marketplace: positive sync timeout shorter than interval required")
 	}
 	return c.Acquisition.Validate()
 }
@@ -45,10 +45,12 @@ var SynchronizationModule = fx.Module("marketplace.synchronization",
 		}
 		return infrastructure.NewCatalogSynchronizer(config.Acquisition, store)
 	}),
-	fx.Provide(func(config SynchronizationConfig, runs *infrastructure.SynchronizationRuns, synchronizer application.PluginSourcePort, enqueuer taskqueue.Enqueuer, logger *slog.Logger) *application.CatalogSynchronization {
+	fx.Provide(func(config SynchronizationConfig, runs *infrastructure.SynchronizationRuns, synchronizer application.PluginSourcePort, enqueuer componenttask.Enqueuer, logger *slog.Logger) *application.CatalogSynchronization {
 		return application.NewCatalogSynchronization(runs, synchronizer, enqueuer, time.Duration(config.TimeoutSeconds)*time.Second, config.Enabled, logger)
 	}),
-	fx.Provide(fx.Annotate(taskprocessor.NewSynchronizationProcessor, fx.ResultTags(pkgtaskqueue.ProcessorTag(Queue)))),
+	fx.Invoke(func(schemas *componenttask.SchemaRegistry, lane componenttask.Registrar, app *application.CatalogSynchronization) error {
+		return taskhandler.BindSynchronization(schemas, lane, app)
+	}),
 	fx.Provide(fx.Annotate(newSynchronizationPeriodicTasks, fx.ResultTags(pkgtaskqueue.PeriodicTasksTag(Queue)))),
 	fx.Invoke(func(config Config, app *application.CatalogSynchronization, server connectrpc.Server) {
 		// This private service authenticates the platform token itself; it does not
@@ -59,24 +61,24 @@ var SynchronizationModule = fx.Module("marketplace.synchronization",
 	}),
 )
 
-func newSynchronizationPeriodicTasks(config SynchronizationConfig) ([]taskqueue.PeriodicTask, error) {
+func newSynchronizationPeriodicTasks(config SynchronizationConfig) ([]componenttask.Periodic, error) {
 	if err := config.Validate(); err != nil {
 		return nil, err
 	}
 	if !config.Enabled {
 		return nil, nil
 	}
-	schedule, err := taskqueue.IntervalSchedule(time.Duration(config.IntervalSeconds) * time.Second)
+	schedule, err := componenttask.IntervalSchedule(time.Duration(config.IntervalSeconds) * time.Second)
 	if err != nil {
 		return nil, err
 	}
-	task, err := catalogtask.NewSynchronization("")
+	task, err := catalogtask.NewSynchronizeCatalog("")
 	if err != nil {
 		return nil, err
 	}
-	periodic, err := taskqueue.NewPeriodicTask("marketplace.synchronize", schedule, task, taskqueue.WithUnique(time.Duration(config.IntervalSeconds)*time.Second), taskqueue.WithMaxRetry(2), taskqueue.WithTimeout(30*time.Second))
+	periodic, err := componenttask.NewPeriodic("marketplace.synchronize", schedule, task, componenttask.WithUnique(time.Duration(config.IntervalSeconds)*time.Second), componenttask.WithMaxRetry(2), componenttask.WithTimeout(30*time.Second))
 	if err != nil {
 		return nil, err
 	}
-	return []taskqueue.PeriodicTask{periodic}, nil
+	return []componenttask.Periodic{periodic}, nil
 }

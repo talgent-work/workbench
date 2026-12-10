@@ -155,7 +155,7 @@ func newProviderAccessFixture(t *testing.T) *providerAccessFixture {
 	scheduler.connections = connections
 	app := application.NewApplication(nil, nil, nil, nil, connections, application.ConnectorDependencies{})
 	path, handler := "/"+marketplacepublicv1connect.MarketplaceServiceName+"/", connecttest.Handler(func(s *connect.Server) {
-		marketplacepublicv1connect.RegisterMarketplaceServiceHandler(s, transport.NewHandler(app, application.NewOwners(nil)))
+		marketplacepublicv1connect.RegisterMarketplaceServiceHandler(s, transport.NewHandler(app))
 	}, authn.NewPrincipalInterceptor())
 	mux := http.NewServeMux()
 	mux.Handle(path, handler)
@@ -167,7 +167,7 @@ func newProviderAccessFixture(t *testing.T) *providerAccessFixture {
 		github: github, owner: owner, webhook: webhook,
 		client: marketplacepublicv1connect.NewMarketplaceServiceClient(connect.NewClient(connecthttp.NewTransport(server.Client(), server.URL))),
 		reconcile: func(now time.Time) error {
-			return scopemaintenance.NewReconcileScanProcessor(queries, scheduler, func() time.Time { return now }).Process(ctx)
+			return scopemaintenance.NewReconcileScan(queries, scheduler, func() time.Time { return now }).ScheduleStaleObservations(ctx)
 		},
 	}
 }

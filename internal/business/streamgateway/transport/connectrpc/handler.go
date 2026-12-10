@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"connectrpc.com/connect/v2"
+	"github.com/samber/oops"
 	dispatcherpublicv1 "github.com/talgent-work/contracts/gen/go/dispatcher/public/v1"
 	streamgatewaypublicv1 "github.com/talgent-work/contracts/gen/go/streamgateway/public/v1"
 	"github.com/talgent-work/contracts/gen/go/streamgateway/public/v1/streamgatewaypublicv1connect"
@@ -35,7 +36,7 @@ func (h *Handler) WatchStream(ctx context.Context, req *streamgatewaypublicv1.Wa
 		if response == nil {
 			return nil
 		}
-		return srv.Send(response)
+		return oops.Wrap(srv.Send(response))
 	})
 	return mapError(err)
 }

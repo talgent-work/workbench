@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/talgent-work/workbench/internal/business/agent/application/command"
+	"github.com/talgent-work/workbench/internal/business/agent/application/command/commandtest"
 	"github.com/talgent-work/workbench/internal/business/agent/application/query"
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
 	"github.com/talgent-work/workbench/internal/testsupport/connectorcatalogtest"
@@ -64,12 +65,12 @@ func managedWorking(t *testing.T) *world {
 // reachOver is the Computer reach of the world's Work, its Computer described
 // by place.
 func reachOver(w *world, now func() time.Time, place command.ComputerPort) *command.ComputerReachHandler {
-	return command.NewComputerReachHandler(now, w.works, place, computerWorks{id: w.work().ID}, w.executions, w.coordination, w.harness, nil)
+	return command.NewComputerReachHandler(now, w.works, place, computerWorks{id: w.work().ID}, w.executions, w.coordination, w.harness, nil, commandtest.NewTransactions(), &commandtest.Inbox{})
 }
 
 // recoverOver is the Work's recovery over its Computer reach.
 func recoverOver(w *world, now func() time.Time, reach *command.ComputerReachHandler) *command.RecoverWorkHandler {
-	return command.NewRecoverWorkHandler(now, w.works, w.harness, command.NewInputAcceptance(w.works, w.harness), w.settlements, reach)
+	return command.NewRecoverWorkHandler(now, w.works, w.harness, command.NewInputAcceptance(w.works, w.harness, commandtest.NewTransactions()), commandtest.NewTransactions(), reach)
 }
 
 // A Presence change records and ends the Disconnection of each Work running
@@ -83,15 +84,15 @@ func TestPresenceChangesRecordAndEndTheDisconnectionOfRunningWorks(t *testing.T)
 	place := &presencePlace{description: command.ComputerDescription{Managed: true, UnreachableSince: lost}}
 	reach := reachOver(w, time.Now, place)
 
-	require.NoError(t, reach.PresenceChanged(ctx, sessions.session.ComputerID))
+	require.NoError(t, reach.PresenceChanged(ctx, uuid.NewString(), sessions.session.ComputerID))
 	require.Equal(t, domain.WorkWorking, sessions.session.State)
 	require.Equal(t, lost.UTC(), sessions.session.DisconnectedSince)
 	saves := sessions.saves
-	require.NoError(t, reach.PresenceChanged(ctx, sessions.session.ComputerID))
+	require.NoError(t, reach.PresenceChanged(ctx, uuid.NewString(), sessions.session.ComputerID))
 	require.Equal(t, saves, sessions.saves, "a repeated fact changes nothing")
 
 	place.description = command.ComputerDescription{Managed: true, Reachable: true}
-	require.NoError(t, reach.PresenceChanged(ctx, sessions.session.ComputerID))
+	require.NoError(t, reach.PresenceChanged(ctx, uuid.NewString(), sessions.session.ComputerID))
 	require.False(t, sessions.session.Disconnected())
 	require.Equal(t, domain.WorkWorking, sessions.session.State)
 	require.Equal(t, []domain.EventKind{domain.EventKindWorkStartAdmitted}, executionRequests(sessions.session), "the run holds no exit or release request")
@@ -99,7 +100,7 @@ func TestPresenceChangesRecordAndEndTheDisconnectionOfRunningWorks(t *testing.T)
 
 	place.description = command.ComputerDescription{Managed: false}
 	saves = sessions.saves
-	require.NoError(t, reach.PresenceChanged(ctx, sessions.session.ComputerID))
+	require.NoError(t, reach.PresenceChanged(ctx, uuid.NewString(), sessions.session.ComputerID))
 	require.Equal(t, saves, sessions.saves, "a Cloud's Presence says nothing about its Works")
 }
 
@@ -144,19 +145,19 @@ func TestANewerLossAfterAnUnseenReturnRestartsTheDisconnection(t *testing.T) {
 	place := &presencePlace{description: command.ComputerDescription{Managed: true, UnreachableSince: first}}
 	clock := &testClock{at: first}
 	reach := reachOver(w, clock.now, place)
-	require.NoError(t, reach.PresenceChanged(ctx, sessions.session.ComputerID))
+	require.NoError(t, reach.PresenceChanged(ctx, uuid.NewString(), sessions.session.ComputerID))
 	require.Equal(t, first.UTC(), sessions.session.DisconnectedSince)
 
 	// The machine came back and dropped again; only the second loss is seen.
 	again := first.Add(4 * time.Minute)
 	place.description = command.ComputerDescription{Managed: true, UnreachableSince: again}
 	clock.at = first.Add(domain.DisconnectionTimeout + time.Second)
-	require.NoError(t, reach.PresenceChanged(ctx, sessions.session.ComputerID))
+	require.NoError(t, reach.PresenceChanged(ctx, uuid.NewString(), sessions.session.ComputerID))
 	require.Equal(t, again.UTC(), sessions.session.DisconnectedSince)
 	require.Equal(t, domain.WorkWorking, sessions.session.State, "the machine has not fenced the newer loss yet")
 
 	clock.at = again.Add(domain.DisconnectionTimeout)
-	require.NoError(t, reach.PresenceChanged(ctx, sessions.session.ComputerID))
+	require.NoError(t, reach.PresenceChanged(ctx, uuid.NewString(), sessions.session.ComputerID))
 	require.Equal(t, domain.WorkStopped, sessions.session.State)
 }
 
@@ -174,7 +175,7 @@ func TestRecoveriesShareARecentPresenceRead(t *testing.T) {
 	require.NoError(t, recover.Handle(ctx, sessions.session.ID))
 	require.NoError(t, recover.Handle(ctx, sessions.session.ID))
 	require.Equal(t, 1, place.reads)
-	require.NoError(t, reach.PresenceChanged(ctx, sessions.session.ComputerID))
+	require.NoError(t, reach.PresenceChanged(ctx, uuid.NewString(), sessions.session.ComputerID))
 	require.Equal(t, 2, place.reads, "a Presence change is read fresh")
 	clock.at = clock.at.Add(time.Minute)
 	require.NoError(t, recover.Handle(ctx, sessions.session.ID))

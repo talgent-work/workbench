@@ -42,9 +42,11 @@ type Admission struct {
 // ErrDeskLeft refuses to admit again a run whose Desk already left.
 var ErrDeskLeft = errors.New("computer: the run's desk already left")
 
-// AdmitRun answers one run. Admission and the Desk it opens commit together,
-// so two runs never claim the same room; repeating a Desk identity returns
-// that Desk's current answer.
+// AdmitRun answers one run. Admission, the Desk it opens and their events
+// commit together, so two runs never claim the same room; repeating a Desk
+// identity returns that Desk's current answer. A Cloud Capacity raised at
+// admission seats the waiting Desks it makes room for in the same commit,
+// as leaving a Desk does.
 func (a *Application) AdmitRun(ctx context.Context, request AdmitRun) (Admission, error) {
 	if answer, found, err := a.existingAnswer(ctx, request); found || err != nil {
 		return answer, err
@@ -68,9 +70,10 @@ func (a *Application) AdmitRun(ctx context.Context, request AdmitRun) (Admission
 			if err != nil {
 				return err
 			}
+			now := a.now()
 			desk, rejection, err := computer.AdmitRun(domain.RunAdmission{
 				DeskID: request.DeskID, WorkID: request.WorkID, WorkOwnerID: request.WorkOwnerID, StarterID: request.StarterID, Sandbox: request.Sandbox,
-				Demand: computer.RunDemand(a.cloud.RunDemand), CloudCapacity: cloudCapacity, MinimumVersion: a.minimum, Now: a.now(),
+				Demand: computer.RunDemand(a.cloud.RunDemand), CloudCapacity: cloudCapacity, MinimumVersion: a.minimum, Now: now,
 			})
 			if err != nil {
 				return err
@@ -83,7 +86,15 @@ func (a *Application) AdmitRun(ctx context.Context, request AdmitRun) (Admission
 				return err
 			}
 			admission = Admission{Answer: answerOf(desk), Kind: computer.Kind}
-			return a.computers.Save(ctx, computer)
+			if err := a.computers.Save(ctx, computer); err != nil {
+				return err
+			}
+			assigned := computer.Events.Drain()
+			seated, err := a.seatAssigned(ctx, assigned, now)
+			if err != nil {
+				return err
+			}
+			return a.events.DispatchAll(ctx, append(append(assigned, seated...), recorded(nil, []*domain.Desk{desk})...))
 		})
 	})
 	if errors.Is(err, domain.ErrDeskTaken) {
@@ -125,12 +136,11 @@ func answerOf(desk *domain.Desk) Answer {
 }
 
 // LeaveDesk vacates a run's Desk once; its Computer takes back its room, or
-// its place in line, and seats the waiting Desks room now allows. Leaving an
-// unknown or vacated Desk does nothing.
+// its place in line, and seats the waiting Desks room now allows, in the
+// same commit as their events: each seated Desk's DeskSeated is published as
+// Desk Assigned. Leaving an unknown or vacated Desk does nothing.
 func (a *Application) LeaveDesk(ctx context.Context, deskID string) error {
-	var seated []SeatedDesk
-	err := retryConcurrent(ctx, func() error {
-		seated = nil
+	return retryConcurrent(ctx, func() error {
 		return a.transactions.Within(ctx, func(ctx context.Context) error {
 			desk, err := a.desks.Get(ctx, deskID)
 			if errors.Is(err, domain.ErrDeskNotFound) {
@@ -139,8 +149,9 @@ func (a *Application) LeaveDesk(ctx context.Context, deskID string) error {
 			if err != nil {
 				return err
 			}
-			desk.Leave()
-			vacated, ok := lastVacated(desk.Events.Drain())
+			desk.Leave(a.now())
+			left := desk.Events.Drain()
+			vacated, ok := lastVacated(left)
 			if !ok {
 				return nil
 			}
@@ -157,40 +168,21 @@ func (a *Application) LeaveDesk(ctx context.Context, deskID string) error {
 			if err := a.computers.Save(ctx, computer); err != nil {
 				return err
 			}
-			seated, err = a.seatAssigned(ctx, computer.Events.Drain(), a.now())
-			return err
+			assigned := computer.Events.Drain()
+			seated, err := a.seatAssigned(ctx, assigned, a.now())
+			if err != nil {
+				return err
+			}
+			return a.events.DispatchAll(ctx, append(append(left, assigned...), seated...))
 		})
 	})
-	if err == nil {
-		a.seatings.Publish(ctx, seated)
-	}
-	return err
 }
-
-// SeatedDesk is a waiting Desk its Computer seated: Desk Assigned, as Agent
-// consumes it.
-type SeatedDesk struct {
-	ComputerID string
-	DeskID     string
-	WorkID     string
-	SeatedAt   time.Time
-}
-
-// Seatings publishes Desk Assigned for each seated waiting Desk after its
-// commit, best effort: Agent also asks for the Desks its Works wait on, so a
-// lost publication only delays the start.
-type Seatings interface {
-	Publish(ctx context.Context, seated []SeatedDesk)
-}
-
-type noSeatings struct{}
-
-func (noSeatings) Publish(context.Context, []SeatedDesk) {}
 
 // seatAssigned seats each Desk its Computer assigned room to, in the same
-// commit as the room it frees (Room consistency).
-func (a *Application) seatAssigned(ctx context.Context, events []domain.Event, now time.Time) ([]SeatedDesk, error) {
-	var seated []SeatedDesk
+// commit as the room it frees (Room consistency), and returns the events the
+// seated Desks recorded.
+func (a *Application) seatAssigned(ctx context.Context, events []domain.Event, now time.Time) ([]domain.Event, error) {
+	var seated []*domain.Desk
 	for _, event := range events {
 		assigned, ok := event.(domain.DeskAssigned)
 		if !ok {
@@ -206,9 +198,9 @@ func (a *Application) seatAssigned(ctx context.Context, events []domain.Event, n
 		if err := a.desks.Save(ctx, desk); err != nil {
 			return nil, err
 		}
-		seated = append(seated, SeatedDesk{ComputerID: assigned.ComputerID, DeskID: desk.ID, WorkID: desk.WorkID, SeatedAt: desk.Since})
+		seated = append(seated, desk)
 	}
-	return seated, nil
+	return recorded(nil, seated), nil
 }
 
 // DeskStanding is where one Desk stands now.

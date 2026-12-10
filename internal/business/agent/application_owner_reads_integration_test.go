@@ -7,7 +7,7 @@ import (
 
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
-	integrationmessage "github.com/go-jimu/components/ddd/message"
+	integrationmessage "github.com/go-jimu/components/message"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	accountintegrationv1 "github.com/talgent-work/contracts/gen/go/account/integration/v1"
@@ -116,11 +116,11 @@ func TestTheApplicationOwnerReadsButNeverDrivesTheApplicationsWork(t *testing.T)
 	_, err = files.ListWorkFiles(stranger.ctx, &agentpublicv1.ListWorkFilesRequest{WorkId: work})
 	denied(err)
 
-	recovery := application.NewRecovery(m.app, &queuedTasks{}, &commandtest.ObjectTasks{}, nil, nil, nil, nil, nil)
+	recovery := application.NewRecovery(m.app, &queuedTasks{}, &commandtest.ObjectTasks{}, nil, nil, nil, nil, nil, m.inbox)
 	payload := &accountintegrationv1.ApplicationRemovedV1{EventId: uuid.NewString(), ApplicationId: supportDesk}
 	fact, err := integrationmessage.New(integrationmessage.KindOf(payload), payload, integrationmessage.WithKey(supportDesk))
 	require.NoError(t, err)
-	require.NoError(t, messagehandler.NewApplicationRemovalHandler(recovery).Handle(m.ctx, fact))
+	require.NoError(t, messagehandler.NewApplicationRemovedHandler(recovery).Handle(m.ctx, fact, payload))
 	_, err = access.AdmitWorkReader(sessionControlRequest(m.ctx), &agentprivatev1.AdmitWorkReaderRequest{WorkId: work, ReaderId: supportDesk})
 	denied(err)
 	readable()

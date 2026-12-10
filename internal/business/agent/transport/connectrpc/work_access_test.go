@@ -2,6 +2,7 @@ package connectrpc_test
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -11,7 +12,8 @@ import (
 
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
-	domainevent "github.com/go-jimu/components/ddd/event"
+	"github.com/go-jimu/components/event/outbox"
+	"github.com/go-jimu/components/message"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	agentprivatev1 "github.com/talgent-work/contracts/gen/go/agent/private/v1"
@@ -29,6 +31,7 @@ import (
 	"github.com/talgent-work/workbench/internal/pkg/authn"
 	"github.com/talgent-work/workbench/internal/testsupport/connectorcatalogtest"
 	"github.com/talgent-work/workbench/internal/testsupport/connecttest"
+	"github.com/talgent-work/workbench/internal/testsupport/publicationtest"
 )
 
 // accessFixture serves Agent's handlers over in-memory Works: a human's Work
@@ -55,18 +58,23 @@ func newAccessFixture(t *testing.T) *accessFixture {
 func newAccessFixtureWith(t *testing.T, views application.WorkspaceReadingPort) *accessFixture {
 	t.Helper()
 	agents := &rpcAgents{items: map[string]*domain.AgentDefinition{}}
-	dispatcher := domainevent.NewDispatcher()
-	t.Cleanup(func() { _ = dispatcher.Close(context.Background()) })
-	sessions := &rpcSessions{items: map[string]*domain.AgentWork{}, events: dispatcher}
+	withdrawals := &recordedWithdrawals{}
+	handlers := eventhandler.NewWorkAccessWithdrawals(command.NewWorkAccessWithdrawals(withdrawals))
+	relay := publicationtest.Start(t, func(ob *outbox.Outbox, _ message.Publisher) error {
+		return errors.Join(
+			outbox.Bind(ob, "agent.end-revoked-stream-access", handlers.ShareRevoked),
+			outbox.Bind(ob, "agent.end-private-stream-access", handlers.MadePrivate),
+		)
+	})
+	sessions := &rpcSessions{items: map[string]*domain.AgentWork{}, events: relay.Committing()}
 	employee := accessDefinition(t, agents, domain.UsageScope{Kind: "employee", Reference: "owner"}, domain.VisibilityRule{})
 	coordinator := accessDefinition(t, agents, domain.UsageScope{Kind: "project", Reference: "project-a"}, domain.VisibilityRule{Public: true})
-	f := &accessFixture{sessions: sessions, withdrawals: &recordedWithdrawals{}}
+	f := &accessFixture{sessions: sessions, withdrawals: withdrawals}
 	f.humanWork = accessWork(t, sessions, employee, "owner")
 	f.digitalWork = accessWork(t, sessions, coordinator, "owner")
 
-	dispatcher.Subscribe(eventhandler.NewWorkAccessWithdrawals(f.withdrawals, slog.Default()))
-	app := &application.Application{Definitions: agents, Works: sessions, WorkPrincipals: ownerAuthorization{sessions}, WorkQueries: sessionViews{sessions: sessions}, Logger: slog.Default(),
-		Commands:   application.Commands{CreateWork: command.NewCreateWorkHandler(time.Now, domain.BuiltInPlugins{}, &commandtest.PersonalVariables{}, agents, sessions, ownerAuthorization{sessions}, query.NewModelConfigurations(), nil, nil, nil)},
+	app := &application.Application{Transactions: commandtest.NewTransactions(), Definitions: agents, Works: sessions, WorkPrincipals: ownerAuthorization{sessions}, WorkQueries: sessionViews{sessions: sessions}, Logger: slog.Default(),
+		Commands:   application.Commands{CreateWork: command.NewCreateWorkHandler(time.Now, domain.BuiltInPlugins{}, &commandtest.PersonalVariables{}, agents, sessions, ownerAuthorization{sessions}, query.NewModelConfigurations(), nil, nil, nil, commandtest.NewTransactions())},
 		Queries:    application.Queries{GetWorkView: query.NewGetWorkViewHandler(ownerAuthorization{sessions}, sessionViews{sessions: sessions}, nil)},
 		Workspaces: views,
 	}
@@ -204,7 +212,7 @@ func TestRevokingAShareOrMakingTheWorkPrivateWithdrawsReadersImmediately(t *test
 	_, code := f.admit(t, f.humanWork, "reader", nil)
 	require.Equal(t, connect.CodePermissionDenied, code)
 	require.Eventually(t, func() bool {
-		return slices.ContainsFunc(f.withdrawals.all(), func(w eventhandler.WorkAccessWithdrawal) bool {
+		return slices.ContainsFunc(f.withdrawals.all(), func(w command.WorkAccessWithdrawal) bool {
 			return w.WorkID == f.humanWork && w.RevokedReaderID == "reader"
 		})
 	}, time.Second, 10*time.Millisecond)
@@ -214,7 +222,7 @@ func TestRevokingAShareOrMakingTheWorkPrivateWithdrawsReadersImmediately(t *test
 	_, err = f.public.ChangeWorkVisibility(asUser(ctx, "owner"), &agentpublicv1.ChangeWorkVisibilityRequest{WorkId: f.humanWork, Public: false})
 	require.NoError(t, err)
 	require.Eventually(t, func() bool {
-		return slices.ContainsFunc(f.withdrawals.all(), func(w eventhandler.WorkAccessWithdrawal) bool {
+		return slices.ContainsFunc(f.withdrawals.all(), func(w command.WorkAccessWithdrawal) bool {
 			return w.WorkID == f.humanWork && w.MadePrivate && slices.Equal(w.RetainedReaderIDs, []string{"owner", "kept"})
 		})
 	}, time.Second, 10*time.Millisecond, "readers other than the owner and Work Share holders lose access")
@@ -233,19 +241,18 @@ func TestOwnerOperationsRefuseOtherReaders(t *testing.T) {
 }
 
 type recordedWithdrawals struct {
-	eventhandler.LiveStreamPort
 	mu    sync.Mutex
-	items []eventhandler.WorkAccessWithdrawal
+	items []command.WorkAccessWithdrawal
 }
 
-func (r *recordedWithdrawals) PublishWorkAccessWithdrawal(_ context.Context, withdrawal eventhandler.WorkAccessWithdrawal) error {
+func (r *recordedWithdrawals) PublishWorkAccessWithdrawal(_ context.Context, withdrawal command.WorkAccessWithdrawal) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.items = append(r.items, withdrawal)
 	return nil
 }
 
-func (r *recordedWithdrawals) all() []eventhandler.WorkAccessWithdrawal {
+func (r *recordedWithdrawals) all() []command.WorkAccessWithdrawal {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return slices.Clone(r.items)

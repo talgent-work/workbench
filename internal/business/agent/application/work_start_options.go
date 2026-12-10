@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/samber/oops"
+	"github.com/talgent-work/workbench/internal/business/agent/application/command"
 	"github.com/talgent-work/workbench/internal/business/agent/application/query"
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
 )
@@ -60,23 +62,19 @@ func (a *Application) GetWorkStartOptions(ctx context.Context, input query.WorkS
 	if caller == (domain.WorkCaller{}) {
 		caller, _ = owner.OwnerWorkCaller()
 	}
-	base.RequiredPlugins = a.BuiltInPlugins.ComposeRequiredPlugins(caller, base.RequiredPlugins, input.RequiredPlugins)
+	required := a.BuiltInPlugins.ComposeRequiredPlugins(caller, base.RequiredPlugins, input.RequiredPlugins)
 	personal, err := a.Catalog.ListPersonalPlugins(ctx, input.SubjectID)
 	if err != nil {
 		return query.WorkStartOptions{}, err
 	}
-	slugs, err := (domain.StartupCapabilityInput{RequiredPlugins: base.RequiredPlugins, PersonalPlugins: personal}).SelectedSlugs()
+	_, releases, err := command.ResolveSelectedReleases(ctx, a.Catalog, input.SubjectID, domain.StartupCapabilityInput{RequiredPlugins: required, PersonalPlugins: personal})
 	if err != nil {
 		return query.WorkStartOptions{}, err
 	}
 	value.DefaultStartupAgent = defaults.StartupAgent
 	value.DefaultModel, value.DefaultThinkingLevel = a.offeredDefaults(defaults)
-	for _, slug := range slugs {
-		release, err := a.Catalog.ResolvePlugin(ctx, input.SubjectID, slug)
-		if err != nil {
-			return query.WorkStartOptions{}, err
-		}
-		value.Plugins = append(value.Plugins, AssembleWorkPluginOption(release, slices.Contains(base.RequiredPlugins, slug)))
+	for _, release := range releases {
+		value.Plugins = append(value.Plugins, AssembleWorkPluginOption(release, slices.Contains(required, release.Slug)))
 	}
 	// The same composition as creation: required entries plus the subject's
 	// enabled installations of Offered entries.
@@ -123,7 +121,7 @@ func (a *Application) ListWorkStartRepositories(ctx context.Context, owner strin
 	repositories, err := a.Catalog.ListAccessibleRepositories(ctx, owner)
 	if err != nil {
 		if ctx.Err() != nil {
-			return query.WorkStartRepositories{}, ctx.Err()
+			return query.WorkStartRepositories{}, oops.Wrap(ctx.Err())
 		}
 		value.RepositoriesUnavailable = true
 		return value, nil

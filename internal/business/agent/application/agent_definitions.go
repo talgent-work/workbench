@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/samber/oops"
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
 )
 
@@ -60,7 +61,7 @@ type TransferAgentDefinitionOwners struct {
 func (a *Application) TransferAgentDefinitionOwners(ctx context.Context, request TransferAgentDefinitionOwners) (bool, error) {
 	for range 8 {
 		if err := ctx.Err(); err != nil {
-			return false, err
+			return false, oops.Wrap(err)
 		}
 		agent, err := a.Definitions.Get(ctx, request.AgentID)
 		if err != nil {

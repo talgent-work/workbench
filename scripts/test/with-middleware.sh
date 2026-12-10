@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # One set of disposable middleware per invocation; cases reuse initialized fixtures.
-# Every MySQL schema of the pool holds the Workbench's schema and the files
+# Every MySQL schema of the pool holds the schemas of all the Workbench's
+# MySQL databases (migrations/mysql-*/schema.sql) and the files
 # TALGENT_TEST_MYSQL_SCHEMAS names (space separated), such as an extension's.
 set -euo pipefail
 TASK_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -80,7 +81,7 @@ done
   printf 'CREATE DATABASE talgent_test_control; USE talgent_test_control; CREATE TABLE test_run (token varchar(36) NOT NULL, slots int NOT NULL); INSERT INTO test_run VALUES ("%s",%s);\n' "$TASK_TOKEN" "$TASK_SLOTS"
   for slot in $(seq 1 "$TASK_SLOTS"); do
     printf 'CREATE DATABASE talgent_test_%s; USE talgent_test_%s;\n' "$slot" "$slot"
-    cat "$TASK_ROOT"/deploy/middleware/init/mysql/*.sql ${TALGENT_TEST_MYSQL_SCHEMAS:-}
+    cat "$TASK_ROOT"/migrations/mysql-*/schema.sql ${TALGENT_TEST_MYSQL_SCHEMAS:-}
   done
 } | docker exec -i -e MYSQL_PWD=fixture-only "$TASK_NAME" mysql -uroot
 TASK_PORT="$(docker port "$TASK_NAME" 3306/tcp | sed 's/.*://')"

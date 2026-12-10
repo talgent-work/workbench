@@ -4,6 +4,7 @@ package pkg_test
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"testing"
@@ -12,7 +13,7 @@ import (
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
 	"connectrpc.com/grpchealth/v2"
-	componenttaskqueue "github.com/go-jimu/components/taskqueue"
+	componenttask "github.com/go-jimu/components/task"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/fx"
 	"go.uber.org/fx/fxtest"
@@ -27,8 +28,8 @@ import (
 const (
 	lane          = "lifecycle"
 	echoProcedure = "/test.v1.EchoService/Echo"
-	startupTask   = componenttaskqueue.TaskType("lifecycle.startup.v1")
-	drainingTask  = componenttaskqueue.TaskType("lifecycle.draining.v1")
+	startupTask   = componenttask.Kind("lifecycle.startup.v1")
+	drainingTask  = componenttask.Kind("lifecycle.draining.v1")
 )
 
 var echoSpec = connect.Spec{StreamType: connect.StreamTypeUnary, Procedure: echoProcedure}
@@ -44,20 +45,18 @@ func TestEntryPointsReachTheOwnListenerFromStartUntilTheyDrain(t *testing.T) {
 	var server connectrpc.Server
 	calls := make(chan error, 2)
 	running, draining := make(chan struct{}), make(chan struct{})
-	processor := func(kind componenttaskqueue.TaskType, before func(context.Context)) func() componenttaskqueue.Processor {
-		return func() componenttaskqueue.Processor {
-			return componenttaskqueue.NewProcessor(kind, func(ctx context.Context, _ componenttaskqueue.Task) error {
-				before(ctx)
-				calls <- connect.NewClient(connecthttp.NewTransport(http.DefaultClient, "http://"+server.Address())).
-					CallUnary(context.Background(), echoSpec, &emptypb.Empty{}, &emptypb.Empty{})
-				return nil
-			})
-		}
+	handler := func(kind componenttask.Kind, before func(context.Context)) componenttask.Handler {
+		return componenttask.NewRawHandler(kind, func(ctx context.Context, _ componenttask.Task) error {
+			before(ctx)
+			calls <- connect.NewClient(connecthttp.NewTransport(http.DefaultClient, "http://"+server.Address())).
+				CallUnary(context.Background(), echoSpec, &emptypb.Empty{}, &emptypb.Empty{})
+			return nil
+		})
 	}
-	enqueue := func(kind componenttaskqueue.TaskType) {
-		task, err := componenttaskqueue.New(componenttaskqueue.Definition{Type: kind, Queue: lane}, []byte("{}"))
+	enqueue := func(kind componenttask.Kind) {
+		task, err := componenttask.New(componenttask.Definition{Kind: kind, Queue: lane}, []byte("{}"))
 		require.NoError(t, err)
-		require.NoError(t, taskqueue.NewEnqueuer(option, slog.New(slog.DiscardHandler)).Enqueue(t.Context(), task))
+		require.NoError(t, taskqueue.NewEnqueuer(option, slog.New(slog.DiscardHandler), nil).Enqueue(t.Context(), task))
 	}
 	// Waiting before the process starts, so the worker takes it at once.
 	enqueue(startupTask)
@@ -69,16 +68,15 @@ func TestEntryPointsReachTheOwnListenerFromStartUntilTheyDrain(t *testing.T) {
 		connectrpc.Module,
 		taskqueue.Module(lane),
 		fx.Module("business.test",
-			fx.Provide(
-				fx.Annotate(processor(startupTask, func(context.Context) {}), fx.ResultTags(taskqueue.ProcessorTag(lane))),
-				fx.Annotate(processor(drainingTask, func(context.Context) {
+			fx.Invoke(fx.Annotate(func(registrar componenttask.Registrar) error {
+				return errors.Join(registrar.Register(handler(startupTask, func(context.Context) {})), registrar.Register(handler(drainingTask, func(context.Context) {
 					close(running)
 					<-draining
 					for readiness(t, server.Address()) == grpchealth.StatusServing {
 						time.Sleep(10 * time.Millisecond)
 					}
-				}), fx.ResultTags(taskqueue.ProcessorTag(lane))),
-			),
+				})))
+			}, fx.ParamTags(taskqueue.LaneTag(lane)))),
 			fx.Invoke(func(s connectrpc.Server) {
 				server = s
 				s.Register(func(rpc *connect.Server) {

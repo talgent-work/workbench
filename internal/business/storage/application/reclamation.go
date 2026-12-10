@@ -99,13 +99,13 @@ func (a *Application) endMappings(ctx context.Context, backend DirectoryBackendP
 
 // requestRemoval queues the removal of a reclaimed Directory's content.
 func (a *Application) requestRemoval(ctx context.Context, id domain.DirectoryID) error {
-	return task.RequestContentRemoval(ctx, a.tasks.Maintenance, task.RemoveReclaimedContent{Directory: id}, directoryKey(id))
+	return task.RequestContentRemoval(ctx, a.tasks.Maintenance, task.ContentRemoval{Directory: id}, id.Key())
 }
 
 // RemoveReclaimedContent removes a reclaimed Directory's content once no
 // publication copies from it; ErrPublicationInProgress leaves it for the
 // next attempt. A Directory not reclaimed keeps its content.
-func (a *Application) RemoveReclaimedContent(ctx context.Context, removal task.RemoveReclaimedContent) error {
+func (a *Application) RemoveReclaimedContent(ctx context.Context, removal task.ContentRemoval) error {
 	directory, err := a.directories.Get(ctx, removal.Directory)
 	if errors.Is(err, domain.ErrDirectoryNotOpen) {
 		return nil

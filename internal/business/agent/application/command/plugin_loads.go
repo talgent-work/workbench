@@ -29,7 +29,7 @@ func (h *ApplyExecutionFeedbackHandler) recordPluginLoads(ctx context.Context, e
 	if err != nil || !changed {
 		return err
 	}
-	return h.executions.Save(ctx, execution)
+	return CommitExecution(ctx, h.tx, h.executions, execution)
 }
 
 // validInventory accepts a bounded inventory naming each Plugin once.

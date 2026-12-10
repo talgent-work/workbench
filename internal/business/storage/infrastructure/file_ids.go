@@ -37,14 +37,14 @@ func readFileID(fd int) (domain.FileID, error) {
 	case errors.Is(err, unix.ENODATA), errors.Is(err, unix.ENOTSUP):
 		return "", nil
 	default:
-		return "", err
+		return "", oops.Wrap(err)
 	}
 }
 
 // writeFileID keeps the File ID with an open file; flags as for setxattr(2),
 // so unix.XATTR_CREATE refuses a file that has one with EEXIST.
 func writeFileID(fd int, file domain.FileID, flags int) error {
-	return unix.Fsetxattr(fd, attributeFileID, []byte(file), flags)
+	return oops.Wrap(unix.Fsetxattr(fd, attributeFileID, []byte(file), flags))
 }
 
 // carryFileID writes the File ID of the file a Replace replaces onto the
@@ -62,14 +62,14 @@ func carryFileID(target int, name string, pending int, staged string) error {
 	file, err := readFileID(replaced)
 	unix.Close(replaced)
 	if err != nil || file == "" {
-		return operation.Wrap(err)
+		return err
 	}
 	content, err := unix.Openat(pending, staged, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return operation.Wrap(err)
 	}
 	defer unix.Close(content)
-	return operation.Wrap(writeFileID(content, file, 0))
+	return writeFileID(content, file, 0)
 }
 
 // IdentifyFile is the File ID of the file at the position. A file Storage
@@ -104,10 +104,10 @@ func (f *DirectoryFiles) IdentifyFile(ctx context.Context, position domain.FileP
 	err = writeFileID(fd, given, unix.XATTR_CREATE)
 	if errors.Is(err, unix.EEXIST) {
 		file, err := readFileID(fd)
-		return file, operation.Wrap(err)
+		return file, err
 	}
 	if err != nil {
-		return "", operation.Wrap(err)
+		return "", err
 	}
 	return given, nil
 }
@@ -161,7 +161,7 @@ func openIdentified(dir int, position domain.FilePosition, file domain.FileID) (
 		return application.OpenedFile{}, false, nil
 	}
 	if err != nil {
-		return application.OpenedFile{}, false, err
+		return application.OpenedFile{}, false, oops.Wrap(err)
 	}
 	held, err := readFileID(fd)
 	if err != nil || held != file {

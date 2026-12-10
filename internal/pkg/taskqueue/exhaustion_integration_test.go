@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	componenttaskqueue "github.com/go-jimu/components/taskqueue"
+	componenttask "github.com/go-jimu/components/task"
 	"github.com/stretchr/testify/require"
 	"github.com/talgent-work/workbench/internal/testsupport/middlewaretest"
 	"go.uber.org/fx"
@@ -45,13 +45,13 @@ func TestATaskThatKeepsFailingEndsAtItsCeilingWithAnErrorLog(t *testing.T) {
 	cfg := Option{RedisAddr: addr, RedisDB: db, WorkerConcurrency: 1, QueueName: DefaultQueueName, RetryDelayMin: Duration(50 * time.Millisecond), RetryDelayMax: Duration(100 * time.Millisecond), taskCheckInterval: testTaskCheckInterval}
 	lc := fxtest.NewLifecycle(t)
 	var attempts atomic.Int32
-	processor := componenttaskqueue.NewProcessor(testTaskType, func(context.Context, componenttaskqueue.Task) error {
+	handler := componenttask.NewRawHandler(testTaskType, func(context.Context, componenttask.Task) error {
 		attempts.Add(1)
 		return errors.New("downstream refused")
 	})
 	logs := &lockedBuffer{}
-	enqueuer := NewEnqueuer(cfg, slog.Default())
-	lane, err := NewLane(cfg.QueueName, cfg, slog.New(slog.NewJSONHandler(logs, nil)), []componenttaskqueue.Processor{processor}, nil)
+	enqueuer := NewEnqueuer(cfg, slog.Default(), nil)
+	lane, err := servingLane(cfg.QueueName, cfg, slog.New(slog.NewJSONHandler(logs, nil)), handler)
 	if err == nil {
 		lc.Append(fx.StartStopHook(lane.Start, lane.Stop))
 	}
@@ -59,12 +59,12 @@ func TestATaskThatKeepsFailingEndsAtItsCeilingWithAnErrorLog(t *testing.T) {
 	lc.RequireStart()
 	defer lc.RequireStop()
 
-	task, err := componenttaskqueue.New(testTaskDefinition, []byte("{}"), componenttaskqueue.WithID("exhausted-1"))
+	task, err := componenttask.New(testTaskDefinition, []byte("{}"), componenttask.WithID("exhausted-1"))
 	require.NoError(t, err)
-	require.NoError(t, enqueuer.Enqueue(t.Context(), task, componenttaskqueue.WithMaxRetry(2)))
+	require.NoError(t, enqueuer.Enqueue(t.Context(), task, componenttask.WithMaxRetry(2)))
 	require.Eventually(t, func() bool { return bytes.Contains([]byte(logs.String()), []byte("task retries exhausted")) }, 2*time.Second, 10*time.Millisecond)
 	require.Equal(t, int32(3), attempts.Load(), "one attempt and two retries, no more")
 	require.Contains(t, logs.String(), `"level":"ERROR"`)
 	require.Contains(t, logs.String(), `"task_id":"exhausted-1"`)
-	require.Contains(t, logs.String(), `"error":"downstream refused"`)
+	require.Contains(t, logs.String(), `"error":{"msg":"downstream refused"`)
 }

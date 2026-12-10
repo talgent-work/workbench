@@ -43,22 +43,17 @@ func (h *AgentHandler) PrepareWorkExecution(ctx context.Context, request *agentp
 	for _, selection := range request.GetSelections() {
 		input.Selections = append(input.Selections, command.RepositorySelection{RepositoryID: selection.GetRepositoryId(), BaseBranch: selection.GetBaseBranch()})
 	}
-	var workID string
-	var err error
+	var create *command.CreateWork
 	if creation := request.GetCreation(); creation != nil {
-		if err := h.application.AdmitExtensionWorkCaller(workCallerFromProto(creation.GetWorkCaller())); err != nil {
-			return nil, mapAgentError(err)
-		}
-		create := creationFromProto(creation)
+		carried := creationFromProto(creation)
 		// The preparation's authenticated subject and its own request identity
 		// govern the creation it carries: the carried creation's subject is
 		// not trusted, and a carried request identity that differed from the
 		// preparation's would refuse the creation as a conflicting start.
-		create.SubjectID, create.RequestID, create.InitialExecution = input.SubjectID, "", &input
-		workID, err = h.application.Commands.CreateWork.Handle(ctx, create)
-	} else if err = h.application.AdmitDelegatedControl(ctx, input.WorkID); err == nil {
-		workID, err = h.application.Commands.PrepareWorkExecution.Handle(ctx, input)
+		carried.SubjectID, carried.RequestID, carried.InitialExecution = input.SubjectID, "", &input
+		create = &carried
 	}
+	workID, err := h.application.PrepareDelegatedWorkExecution(ctx, input, create)
 	if err != nil {
 		return nil, mapAgentError(err)
 	}
@@ -106,11 +101,8 @@ func (h *AgentHandler) ResumeWork(ctx context.Context, req *agentprivatev1.Resum
 	if err := authenticateCaller(h.token, requestHeader(ctx).Get("Authorization"), req.GetSubjectId()); err != nil {
 		return nil, err
 	}
-	if err := h.application.AdmitDelegatedControl(ctx, req.GetWorkId()); err != nil {
-		return nil, mapAgentError(err)
-	}
 	ctx = rpcruntime.CallerTraceContext(ctx)
-	err := h.application.Commands.ResumeWork.Handle(ctx, command.StartWork{RequestID: req.GetRequestId(), SubjectID: req.GetSubjectId(), WorkID: req.GetWorkId()})
+	err := h.application.ResumeDelegatedWork(ctx, command.StartWork{RequestID: req.GetRequestId(), SubjectID: req.GetSubjectId(), WorkID: req.GetWorkId()})
 	if err != nil {
 		return nil, mapAgentError(err)
 	}
@@ -121,11 +113,8 @@ func (h *AgentHandler) RestartWork(ctx context.Context, req *agentprivatev1.Rest
 	if err := authenticateCaller(h.token, requestHeader(ctx).Get("Authorization"), req.GetSubjectId()); err != nil {
 		return nil, err
 	}
-	if err := h.application.AdmitDelegatedControl(ctx, req.GetWorkId()); err != nil {
-		return nil, mapAgentError(err)
-	}
 	ctx = rpcruntime.CallerTraceContext(ctx)
-	_, err := h.application.Commands.RestartWork.Handle(ctx, command.StartWork{RequestID: req.GetRequestId(), SubjectID: req.GetSubjectId(), WorkID: req.GetWorkId()})
+	err := h.application.RestartDelegatedWork(ctx, command.StartWork{RequestID: req.GetRequestId(), SubjectID: req.GetSubjectId(), WorkID: req.GetWorkId()})
 	if err != nil {
 		return nil, mapAgentError(err)
 	}
@@ -136,10 +125,7 @@ func (h *AgentHandler) StopWork(ctx context.Context, req *agentprivatev1.StopWor
 	if err := authenticateCaller(h.token, requestHeader(ctx).Get("Authorization"), req.GetSubjectId()); err != nil {
 		return nil, err
 	}
-	if err := h.application.AdmitDelegatedControl(ctx, req.GetWorkId()); err != nil {
-		return nil, mapAgentError(err)
-	}
-	err := h.application.Commands.StopWork.Handle(ctx, command.WorkControl{SubjectID: req.GetSubjectId(), WorkID: req.GetWorkId(), RequestID: req.GetRequestId(), ExpectedVersion: expectedVersion(req.ExpectedVersion)})
+	err := h.application.StopDelegatedWork(ctx, command.WorkControl{SubjectID: req.GetSubjectId(), WorkID: req.GetWorkId(), RequestID: req.GetRequestId(), ExpectedVersion: expectedVersion(req.ExpectedVersion)})
 	if err != nil {
 		return nil, mapAgentError(err)
 	}
@@ -150,10 +136,7 @@ func (h *AgentHandler) CloseWork(ctx context.Context, req *agentprivatev1.CloseW
 	if err := authenticateCaller(h.token, requestHeader(ctx).Get("Authorization"), req.GetSubjectId()); err != nil {
 		return nil, err
 	}
-	if err := h.application.AdmitDelegatedControl(ctx, req.GetWorkId()); err != nil {
-		return nil, mapAgentError(err)
-	}
-	err := h.application.Commands.CloseWork.Handle(ctx, command.WorkControl{SubjectID: req.GetSubjectId(), WorkID: req.GetWorkId(), RequestID: req.GetRequestId(), ExpectedVersion: expectedVersion(req.ExpectedVersion)})
+	err := h.application.CloseDelegatedWork(ctx, command.WorkControl{SubjectID: req.GetSubjectId(), WorkID: req.GetWorkId(), RequestID: req.GetRequestId(), ExpectedVersion: expectedVersion(req.ExpectedVersion)})
 	if err != nil {
 		return nil, mapAgentError(err)
 	}
@@ -164,11 +147,8 @@ func (h *AgentHandler) DeliverInput(ctx context.Context, req *agentprivatev1.Del
 	if err := authenticateCaller(h.token, requestHeader(ctx).Get("Authorization"), req.GetSubjectId()); err != nil {
 		return nil, err
 	}
-	if err := h.application.AdmitDelegatedControl(ctx, req.GetWorkId()); err != nil {
-		return nil, mapAgentError(err)
-	}
 	input := command.ExecutionInput{ID: req.GetInputId(), Text: req.GetInput()}
-	handOff, err := h.application.Commands.DeliverInput.Deliver(ctx, command.DeliverWorkInput{SubjectID: req.GetSubjectId(), WorkID: req.GetWorkId(), Input: input})
+	handOff, err := h.application.DeliverDelegatedInput(ctx, command.DeliverWorkInput{SubjectID: req.GetSubjectId(), WorkID: req.GetWorkId(), Input: input})
 	if err != nil {
 		return nil, mapAgentError(err)
 	}
@@ -309,10 +289,7 @@ func (h *AgentHandler) RespondToInteraction(ctx context.Context, req *agentpriva
 	if err := authenticateCaller(h.token, requestHeader(ctx).Get("Authorization"), req.GetSubjectId()); err != nil {
 		return nil, err
 	}
-	if err := h.application.AdmitDelegatedControl(ctx, req.GetWorkId()); err != nil {
-		return nil, mapAgentError(err)
-	}
-	err := h.application.Commands.RespondToInteraction.Handle(ctx, command.RespondWorkInteraction{SubjectID: req.GetSubjectId(), WorkID: req.GetWorkId(), Response: command.InteractionResponse{InteractionID: req.GetInteractionId(), Allow: req.GetAllow(), AlwaysAllow: req.GetAlwaysAllow(), Reason: req.GetReason(), UpdatedInputJSON: req.GetUpdatedInputJson()}})
+	err := h.application.RespondToDelegatedInteraction(ctx, command.RespondWorkInteraction{SubjectID: req.GetSubjectId(), WorkID: req.GetWorkId(), Response: command.InteractionResponse{InteractionID: req.GetInteractionId(), Allow: req.GetAllow(), AlwaysAllow: req.GetAlwaysAllow(), Reason: req.GetReason(), UpdatedInputJSON: req.GetUpdatedInputJson()}})
 	if err != nil {
 		return nil, mapAgentError(err)
 	}
@@ -343,10 +320,7 @@ func (h *AgentHandler) EndWorkExecution(ctx context.Context, req *agentprivatev1
 	if err := authenticateCaller(h.token, requestHeader(ctx).Get("Authorization"), req.GetSubjectId()); err != nil {
 		return nil, err
 	}
-	if err := h.application.AdmitDelegatedControl(ctx, req.GetWorkId()); err != nil {
-		return nil, mapAgentError(err)
-	}
-	err := h.application.Commands.EndWorkExecution.Handle(ctx, command.EndWorkExecution{SubjectID: req.GetSubjectId(), WorkID: req.GetWorkId(), StartRequestID: req.GetStartRequestId(), RequestID: req.GetRequestId()})
+	err := h.application.EndDelegatedWorkExecution(ctx, command.EndWorkExecution{SubjectID: req.GetSubjectId(), WorkID: req.GetWorkId(), StartRequestID: req.GetStartRequestId(), RequestID: req.GetRequestId()})
 	if err != nil {
 		return nil, mapAgentError(err)
 	}

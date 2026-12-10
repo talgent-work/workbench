@@ -8,7 +8,8 @@ import (
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
 )
 
-// coordinationAttempts bounds retries of a Root changed concurrently.
+// coordinationAttempts bounds retries of a Root changed concurrently, made
+// only outside a caller's transaction (conflictAttempts).
 const coordinationAttempts = 3
 
 // ExecutionCoordination carries the execution requests of a Work to its AgentExecution
@@ -24,10 +25,11 @@ type ExecutionCoordination struct {
 	executions  domain.AgentExecutionRepository
 	computers   ComputerPort
 	buffer      DispatcherPort
+	tx          Transactions
 }
 
-func NewExecutionCoordination(now func() time.Time, works domain.AgentWorkRepository, definitions domain.AgentDefinitionRepository, variables domain.PersonalVariableSetRepository, executions domain.AgentExecutionRepository, computers ComputerPort, buffer DispatcherPort) *ExecutionCoordination {
-	return &ExecutionCoordination{now: now, works: works, definitions: definitions, variables: variables, executions: executions, computers: computers, buffer: buffer}
+func NewExecutionCoordination(now func() time.Time, works domain.AgentWorkRepository, definitions domain.AgentDefinitionRepository, variables domain.PersonalVariableSetRepository, executions domain.AgentExecutionRepository, computers ComputerPort, buffer DispatcherPort, tx Transactions) *ExecutionCoordination {
+	return &ExecutionCoordination{now: now, works: works, definitions: definitions, variables: variables, executions: executions, computers: computers, buffer: buffer, tx: tx}
 }
 
 // Coordinate applies every report the Work's current execution made, its
@@ -60,7 +62,7 @@ func (c *ExecutionCoordination) BeginExecution(ctx context.Context, workID strin
 	if !ok {
 		return nil
 	}
-	for range coordinationAttempts {
+	for range conflictAttempts(ctx, coordinationAttempts) {
 		err = c.begin(ctx, work, admitted)
 		if !errors.Is(err, domain.ErrConcurrentModification) && !errors.Is(err, domain.ErrExecutionAdmission) {
 			return err
@@ -82,7 +84,7 @@ func (c *ExecutionCoordination) begin(ctx context.Context, work *domain.AgentWor
 			return err
 		}
 		if superseded {
-			if err := c.executions.Save(ctx, current); err != nil {
+			if err := CommitExecution(ctx, c.tx, c.executions, current); err != nil {
 				return err
 			}
 		}
@@ -109,7 +111,7 @@ func (c *ExecutionCoordination) begin(ctx context.Context, work *domain.AgentWor
 	if err != nil {
 		return err
 	}
-	return c.executions.Save(ctx, execution)
+	return CommitExecution(ctx, c.tx, c.executions, execution)
 }
 
 // personalVariables are the current values a start of the Work takes: those
@@ -153,7 +155,7 @@ func (c *ExecutionCoordination) RetireExecution(ctx context.Context, workID stri
 
 func (c *ExecutionCoordination) passRequest(ctx context.Context, workID string, pass func(*domain.AgentWork, *domain.AgentExecution) (bool, error)) error {
 	var err error
-	for range coordinationAttempts {
+	for range conflictAttempts(ctx, coordinationAttempts) {
 		var work *domain.AgentWork
 		if work, err = c.works.Get(ctx, workID); err != nil {
 			return err
@@ -166,7 +168,7 @@ func (c *ExecutionCoordination) passRequest(ctx context.Context, workID string, 
 		if changed, err = pass(work, execution); err != nil || !changed {
 			return err
 		}
-		if err = c.executions.Save(ctx, execution); !errors.Is(err, domain.ErrConcurrentModification) {
+		if err = CommitExecution(ctx, c.tx, c.executions, execution); !errors.Is(err, domain.ErrConcurrentModification) {
 			return err
 		}
 	}
@@ -199,7 +201,7 @@ const (
 
 func (c *ExecutionCoordination) applyExecution(ctx context.Context, workID string, facts executionFacts) error {
 	var err error
-	for range coordinationAttempts {
+	for range conflictAttempts(ctx, coordinationAttempts) {
 		var execution *domain.AgentExecution
 		if execution, err = c.latest(ctx, workID); err != nil || execution == nil {
 			return err
@@ -230,7 +232,7 @@ func (c *ExecutionCoordination) applyExecution(ctx context.Context, workID strin
 				return err
 			}
 		}
-		if err = c.works.Save(ctx, work); !errors.Is(err, domain.ErrConcurrentModification) {
+		if err = CommitWork(ctx, c.tx, c.works, work); !errors.Is(err, domain.ErrConcurrentModification) {
 			return err
 		}
 	}

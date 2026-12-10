@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/samber/oops"
 	"github.com/talgent-work/workbench/internal/business/marketplace/application"
 	"github.com/talgent-work/workbench/internal/business/marketplace/domain"
 	"github.com/talgent-work/workbench/internal/business/marketplace/infrastructure/oauthtoken"
@@ -66,12 +67,12 @@ func (a *Authorizer) BeginProviderAuthorization(_ context.Context, input applica
 	}
 	random := make([]byte, 32)
 	if _, err := rand.Read(random); err != nil {
-		return application.BeginProviderAuthorizationResult{}, err
+		return application.BeginProviderAuthorizationResult{}, oops.Wrap(err)
 	}
 	verifier := base64.RawURLEncoding.EncodeToString(random)
 	payload, err := json.Marshal(authorizationState{OwnerID: owner, Provider: string(input.Provider), RedirectURI: redirect, Verifier: verifier, IssuedAt: a.now().Unix()})
 	if err != nil {
-		return application.BeginProviderAuthorizationResult{}, err
+		return application.BeginProviderAuthorizationResult{}, oops.Wrap(err)
 	}
 	state, err := a.cipher.Encrypt(string(payload))
 	if err != nil {
@@ -80,7 +81,7 @@ func (a *Authorizer) BeginProviderAuthorization(_ context.Context, input applica
 	challenge := sha256.Sum256([]byte(verifier))
 	address, err := url.Parse(client.AuthorizationEndpoint)
 	if err != nil {
-		return application.BeginProviderAuthorizationResult{}, err
+		return application.BeginProviderAuthorizationResult{}, oops.Wrap(err)
 	}
 	query := address.Query()
 	query.Set("response_type", "code")

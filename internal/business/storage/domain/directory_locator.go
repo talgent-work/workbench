@@ -15,8 +15,8 @@ const WorkCondition = "work"
 
 // OwnerFact is one condition of a Directory Locator with the caller's value.
 type OwnerFact struct {
-	Condition string
-	Value     string
+	Condition string `json:"condition"`
+	Value     string `json:"value"`
 }
 
 // DirectoryOwner is a Locator's conditions with the caller's fact values,

@@ -19,7 +19,7 @@ import (
 	sdk "github.com/alibaba/OpenSandbox/sdks/sandbox/go"
 	"github.com/stretchr/testify/require"
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
-	shared "github.com/talgent-work/workbench/internal/pkg/opensandbox"
+	shared "github.com/talgent-work/workbench/internal/business/agent/infrastructure/opensandbox"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"

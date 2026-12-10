@@ -7,7 +7,6 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
-	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -16,8 +15,10 @@ import (
 	"time"
 
 	"connectrpc.com/connect/v2"
-	integrationmessage "github.com/go-jimu/components/ddd/message"
+	"github.com/go-jimu/components/event"
+	"github.com/go-jimu/components/transaction"
 	jimuxorm "github.com/go-jimu/contrib/transaction/xorm"
+	"github.com/samber/oops"
 	"go.uber.org/fx"
 
 	"github.com/talgent-work/contracts/gen/go/account/private/v1/accountprivatev1connect"
@@ -25,16 +26,22 @@ import (
 	"github.com/talgent-work/workbench/internal/business/account/application"
 	"github.com/talgent-work/workbench/internal/business/account/domain"
 	"github.com/talgent-work/workbench/internal/business/account/infrastructure"
+	"github.com/talgent-work/workbench/internal/business/account/infrastructure/publication"
 	accountconnect "github.com/talgent-work/workbench/internal/business/account/transport/connectrpc"
 	accounthttp "github.com/talgent-work/workbench/internal/business/account/transport/http"
 	"github.com/talgent-work/workbench/internal/pkg/authn"
 	"github.com/talgent-work/workbench/internal/pkg/connectrpc"
 	"github.com/talgent-work/workbench/internal/pkg/database"
+	"github.com/talgent-work/workbench/internal/pkg/eventbus"
 	pkgtaskqueue "github.com/talgent-work/workbench/internal/pkg/taskqueue"
 )
 
 // Database is the name of Account's own MySQL connection (talgent_account).
 const Database = "account"
+
+// Context names Account's records in its database: its Outbox records live
+// in account_outbox_records.
+const Context = "account"
 
 // Config is Account's platform policy and the login OAuth App.
 type Config struct {
@@ -112,24 +119,24 @@ func (c Config) policy() (policy, error) {
 	} {
 		parsed, err := time.ParseDuration(strings.TrimSpace(field.raw))
 		if err != nil || parsed <= 0 {
-			return policy{}, fmt.Errorf("account config: %s must be a positive duration", field.name)
+			return policy{}, oops.Errorf("account config: %s must be a positive duration", field.name)
 		}
 		*field.target = parsed
 	}
 	if p.lifetimes.Access > p.lifetimes.Sliding || p.lifetimes.Sliding > p.lifetimes.Absolute {
-		return policy{}, errors.New("account config: lifetimes must satisfy access <= sliding <= absolute")
+		return policy{}, oops.New("account config: lifetimes must satisfy access <= sliding <= absolute")
 	}
 	if p.lifetimes.Replay > p.lifetimes.Access {
-		return policy{}, errors.New("account config: session-refresh-replay must not be longer than access-token-lifetime")
+		return policy{}, oops.New("account config: session-refresh-replay must not be longer than access-token-lifetime")
 	}
 	if p.agentToken < p.lifetimes.Access {
-		return policy{}, errors.New("account config: agent-token-lifetime must not be shorter than access-token-lifetime")
+		return policy{}, oops.New("account config: agent-token-lifetime must not be shorter than access-token-lifetime")
 	}
 	// An Application's token is short like a person's: the entry verifies it
 	// without calling Account, so its lifetime bounds how long a revoked
 	// Client Secret or a removed Application keeps passing.
 	if p.applicationToken > p.lifetimes.Access {
-		return policy{}, errors.New("account config: application-token-lifetime must not be longer than access-token-lifetime")
+		return policy{}, oops.New("account config: application-token-lifetime must not be longer than access-token-lifetime")
 	}
 	return p, nil
 }
@@ -140,7 +147,7 @@ func (c Config) Validate() error {
 		return err
 	}
 	if strings.TrimSpace(c.MasterKeyPath) == "" {
-		return errors.New("account config: master-key-path is required")
+		return oops.New("account config: master-key-path is required")
 	}
 	return nil
 }
@@ -152,7 +159,7 @@ func readMasterKey(path string) ([]byte, error) {
 	}
 	key, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(raw)))
 	if err != nil || len(key) != 32 {
-		return nil, errors.New("account master key must be 32 base64-encoded bytes")
+		return nil, oops.New("account master key must be 32 base64-encoded bytes")
 	}
 	return key, nil
 }
@@ -222,19 +229,13 @@ type applicationDependencies struct {
 	SessionSealKey sessionSealKey
 	Keys           *infrastructure.SigningKeys
 	GitHub         *infrastructure.GitHubIdentity
-	// Bus publishes Application Removed; without it Agent never learns of a
-	// removal, and the removed Application's Works stop at their idle
-	// timeout.
-	Bus    integrationmessage.Publisher `optional:"true"`
-	Logger *slog.Logger
+	Transactor     transaction.Transactor
+	Events         event.Dispatcher
+	Logger         *slog.Logger
 }
 
 func newApplication(deps applicationDependencies) (*application.Application, error) {
 	db, p, keys, github := deps.DB, deps.Policy, deps.Keys, deps.GitHub
-	var publisher application.AccountPublisherPort
-	if deps.Bus != nil {
-		publisher = infrastructure.NewAccountPublisher(deps.Bus)
-	}
 	sessions, err := infrastructure.NewLoginSessionRepository(db, deps.SessionSealKey)
 	if err != nil {
 		return nil, err
@@ -254,7 +255,8 @@ func newApplication(deps applicationDependencies) (*application.Application, err
 		SecretUses:               infrastructure.NewClientSecretUses(db),
 		ApplicationTokenLifetime: p.applicationToken,
 		SecretOverlap:            p.secretOverlap,
-		Publisher:                publisher,
+		Transactor:               deps.Transactor,
+		Events:                   deps.Events,
 		Logger:                   deps.Logger,
 	}), nil
 }
@@ -293,17 +295,18 @@ func register(r registration) {
 
 // Module wires Account into the controlplane process. The named MySQL
 // connection "account" must be supplied by process composition.
-var Module = fx.Module("domain.account",
+var Module = fx.Module("business.account",
 	database.Bind(Database),
+	eventbus.Module(Context),
+	// Every message Account publishes leaves through its Outbox.
+	fx.Invoke(publication.Bind),
 	fx.Provide(newRuntime, fx.Private),
 	fx.Provide(infrastructure.NewSigningKeys, fx.Private),
 	fx.Provide(newGitHubIdentity, fx.Private),
 	fx.Provide(newApplication, fx.Private),
 	fx.Provide(newHTTPHandler, fx.Private),
-	fx.Provide(
-		fx.Annotate(newMaintenanceProcessors, fx.ResultTags(pkgtaskqueue.ProcessorsTag(MaintenanceQueue))),
-		fx.Annotate(newMaintenanceTasks, fx.ResultTags(pkgtaskqueue.PeriodicTasksTag(MaintenanceQueue))),
-	),
+	fx.Provide(fx.Annotate(newMaintenanceTasks, fx.ResultTags(pkgtaskqueue.PeriodicTasksTag(MaintenanceQueue)))),
+	fx.Invoke(fx.Annotate(bindMaintenance, fx.ParamTags(pkgtaskqueue.LaneTag(MaintenanceQueue), pkgtaskqueue.LaneTag(MaintenanceQueue)))),
 	fx.Invoke(register),
 	fx.Invoke(provisionSigningKey),
 )

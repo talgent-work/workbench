@@ -7,13 +7,13 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/samber/oops"
 	"github.com/talgent-work/workbench/internal/business/marketplace/application"
 	"github.com/talgent-work/workbench/internal/business/marketplace/domain"
 	"github.com/talgent-work/workbench/internal/business/marketplace/infrastructure/credentialcipher"
@@ -40,7 +40,7 @@ func NewAuthorizer(cfg Config, cipher TokenCipher) (*Authorizer, error) {
 		return nil, err
 	}
 	if enabled && cipher == nil {
-		return nil, fmt.Errorf("github authorizer requires token cipher")
+		return nil, oops.Errorf("github authorizer requires token cipher")
 	}
 	return &Authorizer{enabled: enabled, cfg: cfg, app: app, cipher: cipher, now: time.Now}, nil
 }
@@ -134,7 +134,7 @@ func (a *Authorizer) oauthAuthorizationURL(state, redirectURI string) string {
 
 func (a *Authorizer) exchangeCode(ctx context.Context, code, redirectURI string) (oauthtoken.Token, error) {
 	if code == "" {
-		return oauthtoken.Token{}, fmt.Errorf("github oauth code is required")
+		return oauthtoken.Token{}, oops.Errorf("github oauth code is required")
 	}
 	form := url.Values{"code": {code}}
 	if strings.TrimSpace(redirectURI) != "" {
@@ -149,7 +149,7 @@ func (a *Authorizer) currentUser(ctx context.Context, accessToken string) (githu
 		return githubUserResponse{}, err
 	}
 	if resp.ID == 0 || strings.TrimSpace(resp.Login) == "" {
-		return githubUserResponse{}, fmt.Errorf("github user response is incomplete")
+		return githubUserResponse{}, oops.Errorf("github user response is incomplete")
 	}
 	return resp, nil
 }
@@ -160,7 +160,7 @@ func (a *Authorizer) signState(state providerAuthorizationState) (string, error)
 	}
 	payload, err := json.Marshal(state)
 	if err != nil {
-		return "", err
+		return "", oops.Wrap(err)
 	}
 	encoded := base64.RawURLEncoding.EncodeToString(payload)
 	signature := a.sign(encoded)

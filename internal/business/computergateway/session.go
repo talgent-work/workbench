@@ -10,11 +10,12 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/go-jimu/components/logging"
 	"github.com/google/uuid"
 
 	computerprivatev1 "github.com/talgent-work/contracts/gen/go/computer/private/v1"
 	"github.com/talgent-work/contracts/gen/go/computer/private/v1/computerprivatev1connect"
-	"github.com/talgent-work/workbench/internal/business/computergateway/connectionrecord"
+	"github.com/talgent-work/workbench/internal/business/computergateway/infrastructure/connectionrecord"
 )
 
 const (
@@ -146,7 +147,7 @@ func (g *Gateway) ServeConnect(w http.ResponseWriter, r *http.Request) {
 	// Only a refusal Computer answers turns the machine away for good; an
 	// error leaves the credential unchecked, and the machine retries.
 	if err != nil {
-		g.logger.WarnContext(r.Context(), "computer gateway: authentication unavailable", "error", err)
+		g.logger.WarnContext(r.Context(), "computer gateway: authentication unavailable", logging.Error(err))
 		http.Error(w, "computer unavailable", http.StatusServiceUnavailable)
 		return
 	}
@@ -202,14 +203,14 @@ func (g *Gateway) hold(ctx context.Context, conn *websocket.Conn, m machine) {
 	logger := g.logger.With("computer_id", computerID)
 	connection := connectionrecord.Connection{ID: uuid.NewString(), Replica: g.replica, Endpoint: g.endpoint}
 	if err := g.records.Claim(ctx, computerID, connection); err != nil {
-		logger.WarnContext(ctx, "computer gateway: connection not recorded", "error", err)
+		logger.WarnContext(ctx, "computer gateway: connection not recorded", logging.Error(err))
 		_ = conn.Close(websocket.StatusTryAgainLater, "try again")
 		return
 	}
 	defer g.release(ctx, computerID, connection.ID, logger)
 	told, err := g.reportReachable(ctx, computerID, report)
 	if err != nil {
-		logger.WarnContext(ctx, "computer gateway: reach not reported", "error", err)
+		logger.WarnContext(ctx, "computer gateway: reach not reported", logging.Error(err))
 		_ = conn.Close(websocket.StatusTryAgainLater, "try again")
 		return
 	}
@@ -251,7 +252,7 @@ func (g *Gateway) hold(ctx context.Context, conn *websocket.Conn, m machine) {
 		}
 		refresh, err := g.records.Refresh(ctx, computerID, connection)
 		if err != nil {
-			logger.WarnContext(ctx, "computer gateway: connection not refreshed", "error", err)
+			logger.WarnContext(ctx, "computer gateway: connection not refreshed", logging.Error(err))
 		}
 		switch refresh {
 		case connectionrecord.Replaced:
@@ -259,7 +260,7 @@ func (g *Gateway) hold(ctx context.Context, conn *websocket.Conn, m machine) {
 			return
 		case connectionrecord.Reclaimed:
 			if _, err := g.reportReachable(ctx, computerID, report); err != nil {
-				logger.WarnContext(ctx, "computer gateway: reach not reported", "error", err)
+				logger.WarnContext(ctx, "computer gateway: reach not reported", logging.Error(err))
 			}
 		}
 		if err := relay.sendJSON(ctx, message{Type: "heartbeat_ack"}); err != nil {
@@ -314,7 +315,7 @@ func (g *Gateway) release(ctx context.Context, computerID, connectionID string, 
 	defer cancel()
 	released, err := g.records.Release(ctx, computerID, connectionID)
 	if err != nil {
-		logger.WarnContext(ctx, "computer gateway: connection record left to expire", "error", err)
+		logger.WarnContext(ctx, "computer gateway: connection record left to expire", logging.Error(err))
 		return
 	}
 	logger.InfoContext(ctx, "computer gateway: disconnected", "connection_id", connectionID)
@@ -322,7 +323,7 @@ func (g *Gateway) release(ctx context.Context, computerID, connectionID string, 
 		return
 	}
 	if _, err := g.computers.ReportUnreachable(ctx, &computerprivatev1.ReportUnreachableRequest{ComputerId: computerID, SinceUnixMs: g.now().UnixMilli()}); err != nil {
-		logger.WarnContext(ctx, "computer gateway: loss of reach left to the sweep", "error", err)
+		logger.WarnContext(ctx, "computer gateway: loss of reach left to the sweep", logging.Error(err))
 	}
 }
 

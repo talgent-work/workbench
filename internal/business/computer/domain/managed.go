@@ -75,9 +75,9 @@ func (c *Computer) Rename(name string) error {
 	return nil
 }
 
-// LoseReach records that the platform lost reach of a Managed Computer at a
-// time; reach already lost keeps its first time.
-func (c *Computer) LoseReach(at time.Time) error {
+// LoseReach records at now that the platform lost reach of a Managed
+// Computer at a time; reach already lost keeps its first time.
+func (c *Computer) LoseReach(at, now time.Time) error {
 	if c.Kind != KindManaged {
 		return fmt.Errorf("%w: a Cloud is reachable while the platform runs", ErrInvalidComputer)
 	}
@@ -88,12 +88,13 @@ func (c *Computer) LoseReach(at time.Time) error {
 		return nil
 	}
 	c.Presence = Presence{UnreachableSince: at}
-	c.record(ComputerBecameUnreachable{ComputerID: c.ID, Since: at})
+	c.record(ComputerBecameUnreachable{EventID: newEventID(), OccurredAt: now.UTC(), ComputerID: c.ID, Since: at})
 	return nil
 }
 
-// RegainReach records that the platform reaches a Managed Computer again.
-func (c *Computer) RegainReach() error {
+// RegainReach records that the platform reaches a Managed Computer again at
+// now.
+func (c *Computer) RegainReach(now time.Time) error {
 	if c.Kind != KindManaged {
 		return fmt.Errorf("%w: a Cloud is reachable while the platform runs", ErrInvalidComputer)
 	}
@@ -104,7 +105,7 @@ func (c *Computer) RegainReach() error {
 		return nil
 	}
 	c.Presence = Presence{Reachable: true}
-	c.record(ComputerBecameReachable{ComputerID: c.ID})
+	c.record(ComputerBecameReachable{EventID: newEventID(), OccurredAt: now.UTC(), ComputerID: c.ID})
 	return nil
 }
 

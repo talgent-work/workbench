@@ -3,20 +3,19 @@ package application
 import (
 	"context"
 	"errors"
-	"strings"
 
 	"github.com/talgent-work/workbench/internal/business/marketplace/application/query"
 	"github.com/talgent-work/workbench/internal/business/marketplace/domain"
 )
 
+// InstallationCommand names an installed Plugin at the version its owner
+// read.
 type InstallationCommand struct {
-	OwnerID string
 	Slug    string
 	Version int
 }
 
 type InstallPlugin struct {
-	OwnerID       string
 	Slug          string
 	Configuration map[string]any
 }
@@ -31,26 +30,32 @@ type DeleteConfiguration struct {
 	Names []string
 }
 
-func (a *Application) GetInstallation(ctx context.Context, userID, slug string) (query.InstalledPlugin, error) {
-	if strings.TrimSpace(userID) == "" {
-		return query.InstalledPlugin{}, ErrUnauthenticated
+func (a *Application) GetInstallation(ctx context.Context, requester Requester, slug string) (query.InstalledPlugin, error) {
+	owner, err := a.owners.Resolve(ctx, requester)
+	if err != nil {
+		return query.InstalledPlugin{}, err
 	}
-	plugin, err := a.installations.Get(ctx, userID, slug)
+	return a.installation(ctx, owner, slug)
+}
+
+func (a *Application) installation(ctx context.Context, owner, slug string) (query.InstalledPlugin, error) {
+	plugin, err := a.installations.Get(ctx, owner, slug)
 	if err != nil {
 		return query.InstalledPlugin{}, err
 	}
 	return a.presentInstallation(ctx, AssembleInstalledPluginEntity(plugin))
 }
 
-func (a *Application) ListInstallations(ctx context.Context, userID, afterSlug string, limit int) (query.InstalledPluginPage, error) {
-	if strings.TrimSpace(userID) == "" {
-		return query.InstalledPluginPage{}, ErrUnauthenticated
-	}
-	limit, err := pageLimit(limit)
+func (a *Application) ListInstallations(ctx context.Context, requester Requester, afterSlug string, limit int) (query.InstalledPluginPage, error) {
+	owner, err := a.owners.Resolve(ctx, requester)
 	if err != nil {
 		return query.InstalledPluginPage{}, err
 	}
-	page, err := a.queries.List(ctx, userID, afterSlug, limit)
+	limit, err = pageLimit(limit)
+	if err != nil {
+		return query.InstalledPluginPage{}, err
+	}
+	page, err := a.queries.List(ctx, owner, afterSlug, limit)
 	if err != nil {
 		return query.InstalledPluginPage{}, err
 	}
@@ -63,11 +68,12 @@ func (a *Application) ListInstallations(ctx context.Context, userID, afterSlug s
 	return page, nil
 }
 
-func (a *Application) Install(ctx context.Context, command InstallPlugin) (query.InstalledPlugin, error) {
-	if strings.TrimSpace(command.OwnerID) == "" {
-		return query.InstalledPlugin{}, ErrUnauthenticated
+func (a *Application) Install(ctx context.Context, requester Requester, command InstallPlugin) (query.InstalledPlugin, error) {
+	owner, err := a.owners.Resolve(ctx, requester)
+	if err != nil {
+		return query.InstalledPlugin{}, err
 	}
-	existing, err := a.installations.Get(ctx, command.OwnerID, command.Slug)
+	existing, err := a.installations.Get(ctx, owner, command.Slug)
 	if err == nil {
 		return a.presentInstallation(ctx, AssembleInstalledPluginEntity(existing))
 	}
@@ -78,7 +84,7 @@ func (a *Application) Install(ctx context.Context, command InstallPlugin) (query
 	if err != nil {
 		return query.InstalledPlugin{}, err
 	}
-	plugin, err := domain.Install(command.OwnerID, command.Slug, AssembleConfigurationDTO(command.Configuration), AssembleParameterDeclarationsDTO(release.Parameters))
+	plugin, err := domain.Install(owner, command.Slug, AssembleConfigurationDTO(command.Configuration), AssembleParameterDeclarationsDTO(release.Parameters))
 	if err != nil {
 		return query.InstalledPlugin{}, err
 	}
@@ -87,11 +93,11 @@ func (a *Application) Install(ctx context.Context, command InstallPlugin) (query
 	}
 	// Reload after either insert or a concurrent install. The saved instance's
 	// version is stale, and repeated install must not reset existing preferences.
-	return a.GetInstallation(ctx, command.OwnerID, command.Slug)
+	return a.installation(ctx, owner, command.Slug)
 }
 
-func (a *Application) Enable(ctx context.Context, command InstallationCommand) (query.InstalledPlugin, error) {
-	plugin, err := a.loadForChange(ctx, command)
+func (a *Application) Enable(ctx context.Context, requester Requester, command InstallationCommand) (query.InstalledPlugin, error) {
+	plugin, err := a.loadForChange(ctx, requester, command)
 	if err != nil {
 		return query.InstalledPlugin{}, err
 	}
@@ -99,8 +105,8 @@ func (a *Application) Enable(ctx context.Context, command InstallationCommand) (
 	return a.save(ctx, plugin)
 }
 
-func (a *Application) Disable(ctx context.Context, command InstallationCommand) (query.InstalledPlugin, error) {
-	plugin, err := a.loadForChange(ctx, command)
+func (a *Application) Disable(ctx context.Context, requester Requester, command InstallationCommand) (query.InstalledPlugin, error) {
+	plugin, err := a.loadForChange(ctx, requester, command)
 	if err != nil {
 		return query.InstalledPlugin{}, err
 	}
@@ -108,8 +114,8 @@ func (a *Application) Disable(ctx context.Context, command InstallationCommand) 
 	return a.save(ctx, plugin)
 }
 
-func (a *Application) SetConfiguration(ctx context.Context, command SetConfiguration) (query.InstalledPlugin, error) {
-	plugin, err := a.loadForChange(ctx, command.InstallationCommand)
+func (a *Application) SetConfiguration(ctx context.Context, requester Requester, command SetConfiguration) (query.InstalledPlugin, error) {
+	plugin, err := a.loadForChange(ctx, requester, command.InstallationCommand)
 	if err != nil {
 		return query.InstalledPlugin{}, err
 	}
@@ -123,8 +129,8 @@ func (a *Application) SetConfiguration(ctx context.Context, command SetConfigura
 	return a.save(ctx, plugin)
 }
 
-func (a *Application) DeleteConfiguration(ctx context.Context, command DeleteConfiguration) (query.InstalledPlugin, error) {
-	plugin, err := a.loadForChange(ctx, command.InstallationCommand)
+func (a *Application) DeleteConfiguration(ctx context.Context, requester Requester, command DeleteConfiguration) (query.InstalledPlugin, error) {
+	plugin, err := a.loadForChange(ctx, requester, command.InstallationCommand)
 	if err != nil {
 		return query.InstalledPlugin{}, err
 	}
@@ -138,8 +144,8 @@ func (a *Application) DeleteConfiguration(ctx context.Context, command DeleteCon
 	return a.save(ctx, plugin)
 }
 
-func (a *Application) Uninstall(ctx context.Context, command InstallationCommand) error {
-	plugin, err := a.loadForChange(ctx, command)
+func (a *Application) Uninstall(ctx context.Context, requester Requester, command InstallationCommand) error {
+	plugin, err := a.loadForChange(ctx, requester, command)
 	if errors.Is(err, domain.ErrInstallationNotFound) {
 		return nil
 	}
@@ -150,11 +156,12 @@ func (a *Application) Uninstall(ctx context.Context, command InstallationCommand
 	return a.installations.Delete(ctx, plugin)
 }
 
-func (a *Application) loadForChange(ctx context.Context, command InstallationCommand) (*domain.InstalledPlugin, error) {
-	if strings.TrimSpace(command.OwnerID) == "" {
-		return nil, ErrUnauthenticated
+func (a *Application) loadForChange(ctx context.Context, requester Requester, command InstallationCommand) (*domain.InstalledPlugin, error) {
+	owner, err := a.owners.Resolve(ctx, requester)
+	if err != nil {
+		return nil, err
 	}
-	plugin, err := a.installations.Get(ctx, command.OwnerID, command.Slug)
+	plugin, err := a.installations.Get(ctx, owner, command.Slug)
 	if err != nil {
 		return nil, err
 	}
@@ -168,5 +175,5 @@ func (a *Application) save(ctx context.Context, plugin *domain.InstalledPlugin) 
 	if err := a.installations.Save(ctx, plugin); err != nil {
 		return query.InstalledPlugin{}, err
 	}
-	return a.GetInstallation(ctx, plugin.OwnerID, plugin.Slug)
+	return a.installation(ctx, plugin.OwnerID, plugin.Slug)
 }

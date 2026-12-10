@@ -31,7 +31,7 @@ type Store struct{ rdb goredis.UniversalClient }
 
 var _ application.Registrations = (*Store)(nil)
 
-func NewStore(rdb goredis.UniversalClient) *Store { return &Store{rdb: rdb} }
+func NewStore(rdb *goredis.Client) *Store { return &Store{rdb: rdb} }
 
 func (s *Store) Open(ctx context.Context, pending application.PendingRegistration) error {
 	ttl := time.Until(pending.ExpiresAt)

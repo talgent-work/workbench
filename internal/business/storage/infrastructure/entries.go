@@ -23,7 +23,7 @@ import (
 // or one whose content was switched out meanwhile, has no files.
 func (f *DirectoryFiles) viewRoot(ctx context.Context, id domain.DirectoryID) (int, bool, error) {
 	if err := ctx.Err(); err != nil {
-		return -1, false, err
+		return -1, false, oops.Wrap(err)
 	}
 	operation := oops.With("operation", "storage.view", "directory", f.relative(id))
 	folder, err := f.open(id)
@@ -40,7 +40,7 @@ func (f *DirectoryFiles) viewRoot(ctx context.Context, id domain.DirectoryID) (i
 	unix.Close(folder)
 	content, err := f.current(id)
 	if err != nil {
-		return -1, false, operation.Wrap(err)
+		return -1, false, err
 	}
 	if content == "" {
 		return -1, true, errNoCurrentContent

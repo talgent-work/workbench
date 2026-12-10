@@ -8,11 +8,7 @@ import (
 )
 
 func (h *Handler) ListConnectors(ctx context.Context, request *marketplacepublicv1.ListConnectorsRequest) (*marketplacepublicv1.ListConnectorsResponse, error) {
-	owner, err := h.owner(ctx, request.GetApplicationId())
-	if err != nil {
-		return nil, mapError(err)
-	}
-	connectors, err := h.application.ListConnectors(ctx, owner)
+	connectors, err := h.application.ListConnectors(ctx, requester(ctx, request.GetApplicationId()))
 	if err != nil {
 		return nil, mapError(err)
 	}
@@ -20,11 +16,7 @@ func (h *Handler) ListConnectors(ctx context.Context, request *marketplacepublic
 }
 
 func (h *Handler) ListInstalledConnectors(ctx context.Context, request *marketplacepublicv1.ListInstalledConnectorsRequest) (*marketplacepublicv1.ListInstalledConnectorsResponse, error) {
-	owner, err := h.owner(ctx, request.GetApplicationId())
-	if err != nil {
-		return nil, mapError(err)
-	}
-	connectors, err := h.application.ListInstalledConnectors(ctx, owner)
+	connectors, err := h.application.ListInstalledConnectors(ctx, requester(ctx, request.GetApplicationId()))
 	if err != nil {
 		return nil, mapError(err)
 	}
@@ -32,11 +24,7 @@ func (h *Handler) ListInstalledConnectors(ctx context.Context, request *marketpl
 }
 
 func (h *Handler) GetConnector(ctx context.Context, request *marketplacepublicv1.GetConnectorRequest) (*marketplacepublicv1.GetConnectorResponse, error) {
-	owner, err := h.owner(ctx, request.GetApplicationId())
-	if err != nil {
-		return nil, mapError(err)
-	}
-	detail, err := h.application.GetConnector(ctx, owner, request.GetConnectorId())
+	detail, err := h.application.GetConnector(ctx, requester(ctx, request.GetApplicationId()), request.GetConnectorId())
 	if err != nil {
 		return nil, mapError(err)
 	}
@@ -48,11 +36,7 @@ func (h *Handler) GetConnector(ctx context.Context, request *marketplacepublicv1
 }
 
 func (h *Handler) InstallConnector(ctx context.Context, request *marketplacepublicv1.InstallConnectorRequest) (*marketplacepublicv1.InstallConnectorResponse, error) {
-	owner, err := h.owner(ctx, request.GetApplicationId())
-	if err != nil {
-		return nil, mapError(err)
-	}
-	detail, err := h.application.InstallConnector(ctx, owner, request.GetConnectorId())
+	detail, err := h.application.InstallConnector(ctx, requester(ctx, request.GetApplicationId()), request.GetConnectorId())
 	if err != nil {
 		return nil, mapError(err)
 	}
@@ -60,11 +44,7 @@ func (h *Handler) InstallConnector(ctx context.Context, request *marketplacepubl
 }
 
 func (h *Handler) EnableConnector(ctx context.Context, request *marketplacepublicv1.EnableConnectorRequest) (*marketplacepublicv1.EnableConnectorResponse, error) {
-	owner, err := h.owner(ctx, request.GetApplicationId())
-	if err != nil {
-		return nil, mapError(err)
-	}
-	detail, err := h.application.EnableConnector(ctx, application.ConnectorInstallationCommand{OwnerID: owner, ConnectorID: request.GetConnectorId(), Version: int(request.GetVersion())})
+	detail, err := h.application.EnableConnector(ctx, requester(ctx, request.GetApplicationId()), application.ConnectorInstallationCommand{ConnectorID: request.GetConnectorId(), Version: int(request.GetVersion())})
 	if err != nil {
 		return nil, mapError(err)
 	}
@@ -72,11 +52,7 @@ func (h *Handler) EnableConnector(ctx context.Context, request *marketplacepubli
 }
 
 func (h *Handler) DisableConnector(ctx context.Context, request *marketplacepublicv1.DisableConnectorRequest) (*marketplacepublicv1.DisableConnectorResponse, error) {
-	owner, err := h.owner(ctx, request.GetApplicationId())
-	if err != nil {
-		return nil, mapError(err)
-	}
-	detail, err := h.application.DisableConnector(ctx, application.ConnectorInstallationCommand{OwnerID: owner, ConnectorID: request.GetConnectorId(), Version: int(request.GetVersion())})
+	detail, err := h.application.DisableConnector(ctx, requester(ctx, request.GetApplicationId()), application.ConnectorInstallationCommand{ConnectorID: request.GetConnectorId(), Version: int(request.GetVersion())})
 	if err != nil {
 		return nil, mapError(err)
 	}
@@ -84,11 +60,7 @@ func (h *Handler) DisableConnector(ctx context.Context, request *marketplacepubl
 }
 
 func (h *Handler) UninstallConnector(ctx context.Context, request *marketplacepublicv1.UninstallConnectorRequest) (*marketplacepublicv1.UninstallConnectorResponse, error) {
-	owner, err := h.owner(ctx, request.GetApplicationId())
-	if err != nil {
-		return nil, mapError(err)
-	}
-	if err := h.application.UninstallConnector(ctx, application.ConnectorInstallationCommand{OwnerID: owner, ConnectorID: request.GetConnectorId(), Version: int(request.GetVersion())}); err != nil {
+	if err := h.application.UninstallConnector(ctx, requester(ctx, request.GetApplicationId()), application.ConnectorInstallationCommand{ConnectorID: request.GetConnectorId(), Version: int(request.GetVersion())}); err != nil {
 		return nil, mapError(err)
 	}
 	return &marketplacepublicv1.UninstallConnectorResponse{}, nil

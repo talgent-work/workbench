@@ -34,7 +34,7 @@ func creationCoordinator(db *jimuxorm.DB, capacity computertest.RoomCheck, regis
 	if registrar == nil {
 		registrar = sessions
 	}
-	return command.NewCreateWorkHandler(time.Now, domain.BuiltInPlugins{}, &commandtest.PersonalVariables{}, agents, registrar, auth, options, commandtest.StartCatalog(catalog, creationConnections{}), computertest.Checked(capacity), creationPreparation(db, options))
+	return command.NewCreateWorkHandler(time.Now, domain.BuiltInPlugins{}, &commandtest.PersonalVariables{}, agents, registrar, auth, options, commandtest.StartCatalog(catalog, creationConnections{}), computertest.Checked(capacity), creationPreparation(db, options), commandtest.NewTransactions())
 }
 
 // A creation whose acknowledgement was lost after its commit is answered by
@@ -86,7 +86,7 @@ func TestALostCreationAcknowledgementIsAnsweredByItsRepeat(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, preparation.InputPrepared)
 	buffer := &commandtest.InputBuffer{}
-	acceptance := command.NewInputAcceptance(sessions, buffer)
+	acceptance := command.NewInputAcceptance(sessions, buffer, commandtest.NewTransactions())
 	require.NoError(t, acceptance.HandOffInitialTaskInput(ctx, id))
 	require.NoError(t, acceptance.HandOffInitialTaskInput(ctx, id))
 	require.Equal(t, []command.ExecutionInput{f.request.InitialExecution.Input}, buffer.Inputs)

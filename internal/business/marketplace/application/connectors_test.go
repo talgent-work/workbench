@@ -169,34 +169,34 @@ func connectorNamed(t *testing.T, connectors []Connector, name string) Connector
 
 func TestConnectorInstallationDoesNotRequireProviderAuthorization(t *testing.T) {
 	app, store := connectorApplication(t)
-	listed, err := app.ListConnectors(t.Context(), "user")
+	listed, err := app.ListConnectors(t.Context(), person("user"))
 	require.NoError(t, err)
 	require.Equal(t, ConnectorAlwaysEnabled, connectorNamed(t, listed, "talgent").Status)
 	github := connectorNamed(t, listed, "github")
 	require.Equal(t, ConnectorNotInstalled, github.Status)
 	require.Equal(t, ProviderNotConnected, github.ProviderConnection)
 
-	installed, err := app.InstallConnector(t.Context(), "user", store.idOf("github"))
+	installed, err := app.InstallConnector(t.Context(), person("user"), store.idOf("github"))
 	require.NoError(t, err, "a missing Provider authorization never blocks installation")
 	require.Equal(t, ConnectorEnabled, installed.Status)
 	require.Equal(t, ProviderNotConnected, installed.ProviderConnection)
-	repeated, err := app.InstallConnector(t.Context(), "user", store.idOf("github"))
+	repeated, err := app.InstallConnector(t.Context(), person("user"), store.idOf("github"))
 	require.NoError(t, err)
 	require.Equal(t, installed.InstallationVersion, repeated.InstallationVersion, "repeating installation keeps the existing record")
 
-	other, err := app.ListConnectors(t.Context(), "another-user")
+	other, err := app.ListConnectors(t.Context(), person("another-user"))
 	require.NoError(t, err)
 	require.Equal(t, ConnectorNotInstalled, connectorNamed(t, other, "github").Status, "installations are personal")
 }
 
 func TestRequiredAndWithdrawnConnectorsRefuseInstallation(t *testing.T) {
 	app, store := connectorApplication(t)
-	_, err := app.InstallConnector(t.Context(), "user", store.idOf("talgent"))
+	_, err := app.InstallConnector(t.Context(), person("user"), store.idOf("talgent"))
 	require.ErrorIs(t, err, domain.ErrConnectorNotInstallable)
 	store.catalog[store.idOf("github")].State = domain.ConnectorWithdrawn
-	_, err = app.InstallConnector(t.Context(), "user", store.idOf("github"))
+	_, err = app.InstallConnector(t.Context(), person("user"), store.idOf("github"))
 	require.ErrorIs(t, err, domain.ErrConnectorNotFound, "a withdrawn Connector is in no catalog")
-	listed, err := app.ListConnectors(t.Context(), "user")
+	listed, err := app.ListConnectors(t.Context(), person("user"))
 	require.NoError(t, err)
 	require.Len(t, listed, 1, "withdrawn entries are not browsable")
 	selection, err := app.ReadConnectorSelection(t.Context(), "user")
@@ -204,23 +204,23 @@ func TestRequiredAndWithdrawnConnectorsRefuseInstallation(t *testing.T) {
 	require.Len(t, selection.Catalog, 1, "a withdrawn entry the owner never installed is not selectable")
 	require.True(t, selection.Catalog[0].Offered)
 	require.NotEmpty(t, selection.Catalog[0].Configuration.URL, "the platform Connector reaches the Gateway")
-	_, err = app.GetConnector(t.Context(), "user", store.idOf("github"))
+	_, err = app.GetConnector(t.Context(), person("user"), store.idOf("github"))
 	require.ErrorIs(t, err, domain.ErrConnectorNotFound)
 }
 
 func TestConnectorEnablementAndUninstallation(t *testing.T) {
 	app, store := connectorApplication(t)
-	installed, err := app.InstallConnector(t.Context(), "user", store.idOf("github"))
+	installed, err := app.InstallConnector(t.Context(), person("user"), store.idOf("github"))
 	require.NoError(t, err)
-	_, err = app.DisableConnector(t.Context(), ConnectorInstallationCommand{OwnerID: "user", ConnectorID: store.idOf("github"), Version: installed.InstallationVersion + 1})
+	_, err = app.DisableConnector(t.Context(), person("user"), ConnectorInstallationCommand{ConnectorID: store.idOf("github"), Version: installed.InstallationVersion + 1})
 	require.ErrorIs(t, err, domain.ErrConcurrentModification, "a stale version is rejected")
-	disabled, err := app.DisableConnector(t.Context(), ConnectorInstallationCommand{OwnerID: "user", ConnectorID: store.idOf("github"), Version: installed.InstallationVersion})
+	disabled, err := app.DisableConnector(t.Context(), person("user"), ConnectorInstallationCommand{ConnectorID: store.idOf("github"), Version: installed.InstallationVersion})
 	require.NoError(t, err)
 	require.Equal(t, ConnectorDisabled, disabled.Status)
 	selection, err := app.ReadConnectorSelection(t.Context(), "user")
 	require.NoError(t, err)
 	require.Empty(t, selection.EnabledConnectorIDs, "disabled installations leave the default selection")
-	enabled, err := app.EnableConnector(t.Context(), ConnectorInstallationCommand{OwnerID: "user", ConnectorID: store.idOf("github"), Version: disabled.InstallationVersion})
+	enabled, err := app.EnableConnector(t.Context(), person("user"), ConnectorInstallationCommand{ConnectorID: store.idOf("github"), Version: disabled.InstallationVersion})
 	require.NoError(t, err)
 	require.Equal(t, ConnectorEnabled, enabled.Status)
 	selection, err = app.ReadConnectorSelection(t.Context(), "user")
@@ -228,12 +228,12 @@ func TestConnectorEnablementAndUninstallation(t *testing.T) {
 	require.Equal(t, []string{store.catalog[store.idOf("github")].ID}, selection.EnabledConnectorIDs)
 	require.Len(t, selection.Catalog, 2)
 
-	installedList, err := app.ListInstalledConnectors(t.Context(), "user")
+	installedList, err := app.ListInstalledConnectors(t.Context(), person("user"))
 	require.NoError(t, err)
 	require.Len(t, installedList, 2, "required entries appear with the user's installations")
-	require.NoError(t, app.UninstallConnector(t.Context(), ConnectorInstallationCommand{OwnerID: "user", ConnectorID: store.idOf("github"), Version: enabled.InstallationVersion}))
-	require.NoError(t, app.UninstallConnector(t.Context(), ConnectorInstallationCommand{OwnerID: "user", ConnectorID: store.idOf("github")}), "uninstalling an absent installation succeeds")
-	installedList, err = app.ListInstalledConnectors(t.Context(), "user")
+	require.NoError(t, app.UninstallConnector(t.Context(), person("user"), ConnectorInstallationCommand{ConnectorID: store.idOf("github"), Version: enabled.InstallationVersion}))
+	require.NoError(t, app.UninstallConnector(t.Context(), person("user"), ConnectorInstallationCommand{ConnectorID: store.idOf("github")}), "uninstalling an absent installation succeeds")
+	installedList, err = app.ListInstalledConnectors(t.Context(), person("user"))
 	require.NoError(t, err)
 	require.Len(t, installedList, 1)
 }
@@ -242,7 +242,7 @@ func TestConnectorReportsCurrentProviderConnection(t *testing.T) {
 	app, store := connectorApplication(t)
 	for status, want := range map[string]string{"active": ProviderConnected, "reconnect_required": ProviderReconnectRequired, "revoked": ProviderNotConnected} {
 		store.authorizations = []query.PersonalAuthorization{{ID: "authorization", Provider: "github", Status: status}}
-		detail, err := app.GetConnector(t.Context(), "user", store.idOf("github"))
+		detail, err := app.GetConnector(t.Context(), person("user"), store.idOf("github"))
 		require.NoError(t, err)
 		require.Equal(t, "github", detail.Provider)
 		require.Equal(t, want, detail.ProviderConnection, status)
@@ -253,7 +253,7 @@ func TestPluginsRelateToConnectorsOnlyByEndpointEquivalence(t *testing.T) {
 	uses := PluginRelease{Slug: "github-tools", Description: "Uses GitHub", MCPServers: []MCPComponent{{Name: "github", Definition: []byte(`{"command":"github-mcp-server","args":["stdio"]}`)}}}
 	other := PluginRelease{Slug: "remote", MCPServers: []MCPComponent{{Name: "github", Definition: []byte(`{"type":"http","url":"https://api.githubcopilot.com/mcp/"}`)}}}
 	app, store := connectorApplication(t, uses, other)
-	detail, err := app.GetConnector(t.Context(), "user", store.idOf("github"))
+	detail, err := app.GetConnector(t.Context(), person("user"), store.idOf("github"))
 	require.NoError(t, err)
 	require.Equal(t, []ConnectorPlugin{{Slug: "github-tools", Description: "Uses GitHub"}}, detail.Plugins, "a same-named server at another endpoint is unrelated")
 
@@ -280,13 +280,12 @@ func (unreachableDirectory) ApplicationName(context.Context, string) (string, er
 func TestUnnamedPublishersNeverBlockTheCatalogOrSelection(t *testing.T) {
 	app, _ := connectorApplication(t)
 	app.publishers = unreachableDirectory{}
-	added, err := app.AddConnector(t.Context(), ConnectorAuthoring{Owner: domain.ConnectorOwner{Kind: domain.OwnerPerson, ID: "alice"}, Name: "docs",
-		Configuration: domain.MCPConfiguration{Type: "http", URL: "https://docs.example.com/mcp"}})
+	added, err := app.AddConnector(t.Context(), person("alice"), ConnectorAuthoring{Name: "docs", Transport: "http", URL: "https://docs.example.com/mcp"})
 	require.NoError(t, err)
-	_, err = app.PublishConnector(t.Context(), ConnectorCommand{OwnerID: "alice", ConnectorID: added.Connector.ID, Version: added.Connector.Version})
+	_, err = app.PublishConnector(t.Context(), person("alice"), ConnectorCommand{ConnectorID: added.Connector.ID, Version: added.Connector.Version})
 	require.NoError(t, err)
 
-	listed, err := app.ListConnectors(t.Context(), "bob")
+	listed, err := app.ListConnectors(t.Context(), person("bob"))
 	require.NoError(t, err)
 	require.Equal(t, "Unknown", connectorNamed(t, listed, "docs").Publisher.DisplayName)
 	require.Empty(t, connectorNamed(t, listed, "github").Publisher.DisplayName, "the platform needs no name")
@@ -294,4 +293,32 @@ func TestUnnamedPublishersNeverBlockTheCatalogOrSelection(t *testing.T) {
 	require.NoError(t, err)
 	index := slices.IndexFunc(selection.Catalog, func(c SelectableConnector) bool { return c.Name == "docs" })
 	require.Equal(t, "Unknown", selection.Catalog[index].Publisher)
+}
+
+// failingDeletes refuses every removal of an installation.
+type failingDeletes struct{ installedConnectors }
+
+var errDeleteRefused = errors.New("delete refused")
+
+func (failingDeletes) Delete(context.Context, *domain.InstalledConnector) error {
+	return errDeleteRefused
+}
+
+// Remove deleted Connector's installation reconciles the stored
+// installation: it removes one that exists, finds nothing to do the next
+// time, and returns a failure for its handler to run again.
+func TestADeletedConnectorsInstallationIsReconciled(t *testing.T) {
+	app, store := connectorApplication(t)
+	id := store.idOf("github")
+	_, err := app.InstallConnector(t.Context(), person("user"), id)
+	require.NoError(t, err)
+	deleted := domain.PrivateConnectorDeleted{ConnectorID: id, OwnerID: "user"}
+
+	failing := NewApplication(nil, nil, mcpCatalog(nil), store, NewPersonalConnections(ConnectionDependencies{}), ConnectorDependencies{Catalog: store, Installed: failingDeletes{installedConnectors{store}}, CatalogQueries: store, InstalledQueries: store})
+	require.ErrorIs(t, failing.RemoveDeletedConnectorInstallation(t.Context(), deleted), errDeleteRefused)
+	require.Contains(t, store.installed, "user/"+id, "a failed removal leaves the installation for the next run")
+
+	require.NoError(t, app.RemoveDeletedConnectorInstallation(t.Context(), deleted))
+	require.NotContains(t, store.installed, "user/"+id)
+	require.NoError(t, app.RemoveDeletedConnectorInstallation(t.Context(), deleted), "an installation already removed is done")
 }

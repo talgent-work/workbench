@@ -2,19 +2,20 @@ package agent
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 	"time"
 
-	componenttaskqueue "github.com/go-jimu/components/taskqueue"
+	"github.com/go-jimu/components/logging"
+	componenttask "github.com/go-jimu/components/task"
 	jimuxorm "github.com/go-jimu/contrib/transaction/xorm"
+	"github.com/samber/oops"
 	"github.com/talgent-work/workbench/internal/business/agent/application"
 	"github.com/talgent-work/workbench/internal/business/agent/application/command"
 	"github.com/talgent-work/workbench/internal/business/agent/application/eventhandler"
 	agenttask "github.com/talgent-work/workbench/internal/business/agent/application/task"
 	"github.com/talgent-work/workbench/internal/business/agent/infrastructure/execution"
-	"github.com/talgent-work/workbench/internal/business/agent/transport/taskprocessor"
-	pkgkubernetes "github.com/talgent-work/workbench/internal/pkg/kubernetes"
+	"github.com/talgent-work/workbench/internal/business/agent/transport/taskhandler"
+	"github.com/talgent-work/workbench/internal/pkg/runtimes"
 	pkgtaskqueue "github.com/talgent-work/workbench/internal/pkg/taskqueue"
 	"go.uber.org/fx"
 	"k8s.io/client-go/dynamic"
@@ -39,13 +40,19 @@ type RecoveryConfig struct {
 
 const maxSweepInterval = time.Minute
 
+// Validate checks the sweep interval the recovery's sweeps start with.
+func (c RecoveryConfig) Validate() error {
+	_, err := c.sweepInterval()
+	return err
+}
+
 func (c RecoveryConfig) sweepInterval() (time.Duration, error) {
 	interval := c.SweepInterval.Duration()
 	if interval == 0 {
 		return maxSweepInterval, nil
 	}
 	if interval < 0 || interval > maxSweepInterval {
-		return 0, errors.New("agent: recovery sweep interval must be positive and at most one minute")
+		return 0, oops.New("agent: recovery sweep interval must be positive and at most one minute")
 	}
 	return interval, nil
 }
@@ -68,33 +75,46 @@ var RecoveryModule = fx.Module("agent.recovery",
 		// and for the recovery of each Work owed a Resume.
 		fx.Annotate(command.NewComputerReconnectionHandler, fx.As(fx.Self()), fx.As(new(application.OwedResumes))),
 		application.NewRecovery,
-		// A Closed Work's Work Reclamation Request is queued on the
-		// recovery queue, which delivers it to Storage, before its closure
-		// commits.
-		eventhandler.NewWorkReclamations,
+		// The consequences of closing a Work, a Closed Work's Work
+		// Reclamation Request, and the closes of a removed Application's
+		// Works are queued on the recovery queue by must-run handlers.
+		fx.Annotate(func(r *application.Recovery) *application.Recovery { return r }, fx.As(new(eventhandler.WorkRecovery)), fx.As(new(eventhandler.RemovedApplicationWorks))),
 		command.NewReconcileExecutionHandler,
-		fx.Annotate(taskprocessor.RecoveryProcessors, fx.ResultTags(pkgtaskqueue.ProcessorsTag(RecoveryQueue))),
-		fx.Annotate(taskprocessor.PreparationProcessors, fx.ResultTags(pkgtaskqueue.ProcessorsTag(PreparationQueue))),
 		fx.Annotate(newRecoverySweep, fx.ResultTags(pkgtaskqueue.PeriodicTaskTag(RecoveryQueue))),
 	),
-	fx.Invoke(wireRecoveryWakes, sweepOnStart),
+	fx.Invoke(wireRecoveryWakes, bindRecoveryHandlers, sweepOnStart),
+	fx.Invoke(
+		fx.Annotate(bindRecoveryTasks, fx.ParamTags(pkgtaskqueue.LaneTag(RecoveryQueue), pkgtaskqueue.LaneTag(RecoveryQueue))),
+		fx.Annotate(bindPreparationTasks, fx.ParamTags(pkgtaskqueue.LaneTag(PreparationQueue), pkgtaskqueue.LaneTag(PreparationQueue))),
+	),
 )
 
-func newRecoverySweep(cfg RecoveryConfig) (componenttaskqueue.PeriodicTask, error) {
+// bindRecoveryTasks binds Agent's recovery handlers to its recovery lane.
+func bindRecoveryTasks(schemas *componenttask.SchemaRegistry, lane componenttask.Registrar, recovery *application.Recovery) error {
+	return taskhandler.BindRecovery(schemas, lane, recovery)
+}
+
+// bindPreparationTasks binds the long step's handler to Agent's preparation
+// lane.
+func bindPreparationTasks(schemas *componenttask.SchemaRegistry, lane componenttask.Registrar, recovery *application.Recovery) error {
+	return taskhandler.BindPreparation(schemas, lane, recovery)
+}
+
+func newRecoverySweep(cfg RecoveryConfig) (componenttask.Periodic, error) {
 	sweepInterval, err := cfg.sweepInterval()
 	if err != nil {
-		return componenttaskqueue.PeriodicTask{}, err
+		return componenttask.Periodic{}, err
 	}
-	schedule, err := componenttaskqueue.IntervalSchedule(sweepInterval)
+	schedule, err := componenttask.IntervalSchedule(sweepInterval)
 	if err != nil {
-		return componenttaskqueue.PeriodicTask{}, err
+		return componenttask.Periodic{}, err
 	}
 	task, err := agenttask.NewSweepRecovery()
 	if err != nil {
-		return componenttaskqueue.PeriodicTask{}, err
+		return componenttask.Periodic{}, err
 	}
 	// Every replica's scheduler fires; uniqueness keeps one sweep per interval.
-	return componenttaskqueue.NewPeriodicTask(string(agenttask.SweepRecoveryType), schedule, task, application.SweepPolicy(sweepInterval)...)
+	return componenttask.NewPeriodic(string(agenttask.SweepRecovery.Kind), schedule, task, application.SweepPolicy(sweepInterval)...)
 }
 
 // sweepOnStart recovers what a stopped process left unfinished without waiting
@@ -106,7 +126,7 @@ func sweepOnStart(lc fx.Lifecycle, cfg RecoveryConfig, recovery *application.Rec
 	}
 	lc.Append(fx.Hook{OnStart: func(ctx context.Context) error {
 		if err := recovery.WakeSweep(ctx, interval); err != nil {
-			logger.WarnContext(ctx, "startup recovery sweep deferred to the periodic sweep", slog.Any("error", err))
+			logger.WarnContext(ctx, "startup recovery sweep deferred to the periodic sweep", logging.Error(err))
 		}
 		return nil
 	}})
@@ -114,11 +134,9 @@ func sweepOnStart(lc fx.Lifecycle, cfg RecoveryConfig, recovery *application.Rec
 }
 
 // wireRecoveryWakes connects commits to recovery.
-func wireRecoveryWakes(recovery *application.Recovery, updates *workStateUpdates, works *committedWorks, reclamations *eventhandler.WorkReclamations, executions *committedExecutions, closures *eventhandler.WorkClosures, logger *slog.Logger) {
-	works.reclamations = reclamations
+func wireRecoveryWakes(recovery *application.Recovery, updates *workStateUpdates, executions *committedExecutions, logger *slog.Logger) {
 	updates.wakeWork = deferredWake(logger, "work", recovery.WakeWork)
 	executions.wake = deferredWake(logger, "execution", recovery.WakeExecution)
-	closures.Wake = deferredWake(logger, "work_closure", recovery.WakeWork)
 }
 
 // deferredWake never fails the committed change that triggers it: a failed wake
@@ -128,7 +146,7 @@ func deferredWake(logger *slog.Logger, name string, fn func(context.Context, str
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
 		if err := fn(ctx, id); err != nil {
-			logger.WarnContext(ctx, "recovery wake deferred to the sweep", slog.String("obligation", name), slog.String("id", id), slog.Any("error", err))
+			logger.WarnContext(ctx, "recovery wake deferred to the sweep", slog.String("obligation", name), slog.String("id", id), logging.Error(err))
 		}
 	}
 }
@@ -138,46 +156,20 @@ func deferredWake(logger *slog.Logger, name string, fn func(context.Context, str
 var environmentRecoveryOptions = fx.Options(
 	fx.Provide(
 		newExecutionEnvironment,
-		pkgkubernetes.NewDynamicClient,
 		fx.Annotate(execution.NewDispatcherStreams, fx.As(new(execution.StreamOwners))),
 	),
-	fx.Invoke(runSandboxObserver),
+	fx.Provide(fx.Annotate(sandboxObservation, fx.ResultTags(runtimes.Tag))),
 )
 
-// runSandboxObserver watches Talgent's sandboxes for the life of the process.
-func runSandboxObserver(lc fx.Lifecycle, client dynamic.Interface, cfg ExecutionConfig, db *jimuxorm.DB, recovery *application.Recovery, logger *slog.Logger) error {
+// sandboxObservation watches Talgent's sandboxes for the life of the
+// process, as one of Agent's runtimes: an observation that stops on its own
+// stops the process.
+func sandboxObservation(client dynamic.Interface, cfg ExecutionConfig, db *jimuxorm.DB, recovery *application.Recovery, logger *slog.Logger) (runtimes.Runtime, error) {
 	observer, err := execution.NewSandboxObserver(client, cfg.SandboxNamespace, db, recovery.WakeExecution, logger)
 	if err != nil {
-		return err
+		return runtimes.Runtime{}, err
 	}
-	var cancel context.CancelFunc
-	done := make(chan struct{})
-	lc.Append(fx.Hook{
-		OnStart: func(context.Context) error {
-			ctx, stop := context.WithCancel(context.Background())
-			cancel = stop
-			go func() {
-				defer close(done)
-				if err := observer.Run(ctx); err != nil {
-					logger.Error("sandbox observation stopped", slog.Any("error", err))
-				}
-			}()
-			return nil
-		},
-		OnStop: func(ctx context.Context) error {
-			if cancel == nil {
-				return nil
-			}
-			cancel()
-			select {
-			case <-done:
-				return nil
-			case <-ctx.Done():
-				return ctx.Err()
-			}
-		},
-	})
-	return nil
+	return runtimes.Until("agent.sandbox-observer", runtimes.Background, observer.Run), nil
 }
 
 // executionEnvironmentSources are what the execution environments are

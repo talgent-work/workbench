@@ -8,6 +8,7 @@ import (
 	"time"
 
 	clickhousego "github.com/ClickHouse/clickhouse-go/v2"
+	"github.com/samber/oops"
 
 	"github.com/talgent-work/workbench/internal/business/trace/application/query"
 )
@@ -73,7 +74,7 @@ type evidenceCursor struct {
 func encodeEvidenceCursor(startTime time.Time, key ...string) (string, error) {
 	payload, err := json.Marshal(evidenceCursor{StartTime: startTime.UTC().Format(time.RFC3339Nano), Key: key})
 	if err != nil {
-		return "", err
+		return "", oops.Wrap(err)
 	}
 	return base64.RawURLEncoding.EncodeToString(payload), nil
 }

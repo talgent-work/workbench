@@ -135,5 +135,6 @@ func usedAuthorizations(selection domain.WorkAuthorizationSelection) ([]byte, er
 		ids = append(ids, authorization.AuthorizationID)
 	}
 	slices.Sort(ids)
-	return json.Marshal(slices.Compact(ids))
+	encoded, err := json.Marshal(slices.Compact(ids))
+	return encoded, oops.Wrap(err)
 }

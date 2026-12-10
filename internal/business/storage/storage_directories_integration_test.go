@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
 	"github.com/talgent-work/workbench/internal/business/storage/application"
@@ -56,6 +57,14 @@ func TestTwoWorksShareAPersistentDirectoryAndKeepTheirOwnWorkDirectories(t *test
 	require.FileExists(t, filepath.Join(f.working, again[0].SubPath, "scratch"))
 	require.FileExists(t, filepath.Join(f.working, second[1].SubPath, "memory.md"), "the other Work sees the shared state")
 	require.NoFileExists(t, filepath.Join(f.working, second[0].SubPath, "scratch"), "and never the first Work's own files")
+	rows, err := f.engine.QueryString("SELECT id FROM storage_directory")
+	require.NoError(t, err)
+	require.Len(t, rows, 3, "a repeated opening adds no Directory")
+	for _, row := range rows {
+		id, err := uuid.Parse(row["id"])
+		require.NoError(t, err)
+		require.Equal(t, uuid.Version(7), id.Version(), "a new Directory gets a UUIDv7 id")
+	}
 
 	token, err := f.app.OpenDirectory(t.Context(), harnessState())
 	require.NoError(t, err)
@@ -170,11 +179,11 @@ func TestOneReclamationRemovesAWorksDirectoriesAfterPublicationsFinish(t *testin
 	workspace := f.folder(workDirectory("work-1", "workspace"))
 	require.DirExists(t, workspace, "a copy in progress keeps its source")
 	require.NoDirExists(t, filepath.Join(f.working, home[0].SubPath), "a Directory nothing copies from goes at once")
-	require.Equal(t, 1, f.queue.size(applicationtask.RemoveReclaimedContentType), "the copied Directory's removal waits and retries")
+	require.Equal(t, 1, f.queue.size(applicationtask.RemoveReclaimedContent.Kind), "the copied Directory's removal waits and retries")
 	close(release)
 	require.NoError(t, <-finished)
 	f.removals()
-	require.Zero(t, f.queue.size(applicationtask.RemoveReclaimedContentType))
+	require.Zero(t, f.queue.size(applicationtask.RemoveReclaimedContent.Kind))
 
 	require.NoDirExists(t, workspace)
 	require.NoDirExists(t, filepath.Join(f.working, home[0].SubPath), "every Directory with the Work's lifetime goes")
@@ -211,7 +220,7 @@ func TestAPermanentDirectoryRefusesReclamation(t *testing.T) {
 	directory, err = f.directories.Get(t.Context(), id)
 	require.NoError(t, err)
 	require.Equal(t, domain.DirectoryAllocated, directory.State)
-	require.Zero(t, f.queue.size(applicationtask.RemoveReclaimedContentType))
+	require.Zero(t, f.queue.size(applicationtask.RemoveReclaimedContent.Kind))
 }
 
 // Directories are laid out by their owner element and name.

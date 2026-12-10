@@ -2,11 +2,11 @@ package taskqueue
 
 import (
 	"encoding/json"
-	"fmt"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/samber/oops"
 	"gopkg.in/yaml.v3"
 )
 
@@ -23,20 +23,20 @@ func (d *Duration) UnmarshalYAML(value *yaml.Node) error {
 		case "!!str":
 			parsed, err := time.ParseDuration(value.Value)
 			if err != nil {
-				return err
+				return oops.Wrap(err)
 			}
 			*d = Duration(parsed)
 			return nil
 		case "!!int":
 			nanos, err := strconv.ParseInt(value.Value, 10, 64)
 			if err != nil {
-				return err
+				return oops.Wrap(err)
 			}
 			*d = Duration(time.Duration(nanos))
 			return nil
 		}
 	}
-	return fmt.Errorf("duration must be a string or integer nanoseconds")
+	return oops.Errorf("duration must be a string or integer nanoseconds")
 }
 
 func (d *Duration) UnmarshalJSON(data []byte) error {
@@ -44,14 +44,14 @@ func (d *Duration) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &text); err == nil {
 		parsed, err := time.ParseDuration(text)
 		if err != nil {
-			return err
+			return oops.Wrap(err)
 		}
 		*d = Duration(parsed)
 		return nil
 	}
 	var nanos int64
 	if err := json.Unmarshal(data, &nanos); err != nil {
-		return fmt.Errorf("duration must be a string or integer nanoseconds")
+		return oops.Errorf("duration must be a string or integer nanoseconds")
 	}
 	*d = Duration(time.Duration(nanos))
 	return nil
@@ -108,11 +108,11 @@ func (cfg Option) WithTaskCheckInterval(interval time.Duration) Option {
 
 func (cfg Option) Validate() error {
 	if strings.TrimSpace(cfg.RedisAddr) == "" {
-		return fmt.Errorf("taskqueue: redis-addr is required")
+		return oops.Errorf("taskqueue: redis-addr is required")
 	}
 	low, high := cfg.RetryDelayMin.Duration(), cfg.RetryDelayMax.Duration()
 	if low < 0 || high < 0 || (low == 0) != (high == 0) || low > high {
-		return fmt.Errorf("taskqueue: retry delay needs 0 < retry-delay-min <= retry-delay-max, or neither")
+		return oops.Errorf("taskqueue: retry delay needs 0 < retry-delay-min <= retry-delay-max, or neither")
 	}
 	return nil
 }

@@ -2,7 +2,6 @@ package domain
 
 import (
 	"crypto/subtle"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -10,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"github.com/samber/oops"
 )
 
 // ApplicationID is an Application's identity: a canonical lowercase UUIDv7,
@@ -76,7 +76,7 @@ func RegisterApplication(owner AccountID, name string, now time.Time) (*Applicat
 	}
 	id, err := uuid.NewV7()
 	if err != nil {
-		return nil, "", err
+		return nil, "", oops.Wrap(err)
 	}
 	secret, value, err := IssueClientSecret(now)
 	if err != nil {
@@ -169,7 +169,7 @@ func (a *Application) RotateSecret(by AccountID, now time.Time, overlap time.Dur
 	if overlap <= 0 {
 		// A deployment fault, never the caller's: configuration requires a
 		// positive overlap.
-		return "", errors.New("account: the rotation overlap must be positive")
+		return "", oops.New("account: the rotation overlap must be positive")
 	}
 	issued, value, err := IssueClientSecret(now)
 	if err != nil {
@@ -234,7 +234,7 @@ func (a *Application) Remove(by AccountID, now time.Time) error {
 		secret.End()
 	}
 	a.State = ApplicationRemoved
-	a.record(ApplicationRemovedEvent{ApplicationID: a.ID, OccurredAt: now.UTC()})
+	a.record(ApplicationRemovedEvent{EventID: newEventID(), OccurredAt: now.UTC(), ApplicationID: a.ID})
 	return nil
 }
 
@@ -335,7 +335,7 @@ func IssueClientSecret(now time.Time) (*ClientSecret, ClientSecretValue, error) 
 	}
 	id, err := uuid.NewV7()
 	if err != nil {
-		return nil, "", err
+		return nil, "", oops.Wrap(err)
 	}
 	value := ClientSecretValue(clientSecretPrefix + random)
 	return &ClientSecret{

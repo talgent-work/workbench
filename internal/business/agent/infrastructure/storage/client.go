@@ -3,7 +3,6 @@ package storage
 
 import (
 	"context"
-	"errors"
 	"strings"
 
 	"connectrpc.com/connect/v2"
@@ -35,9 +34,18 @@ var (
 	_ command.StoragePort = (*Client)(nil)
 )
 
+// Validate requires Storage's address and the control token Agent
+// presents to it.
+func (c Config) Validate() error {
+	if strings.TrimSpace(c.Address) == "" || strings.TrimSpace(c.Token) == "" {
+		return oops.New("agent: Storage address and control token are required")
+	}
+	return nil
+}
+
 func NewClient(httpClient connecthttp.HTTPClient, config Config) (*Client, error) {
-	if strings.TrimSpace(config.Address) == "" || strings.TrimSpace(config.Token) == "" {
-		return nil, errors.New("agent: Storage address and control token are required")
+	if err := config.Validate(); err != nil {
+		return nil, err
 	}
 	transport := connect.NewClient(connecthttp.NewTransport(httpClient, config.Address, connecthttp.WithReadMaxBytes(0)))
 	return &Client{

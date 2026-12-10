@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/go-jimu/components/config/loader"
-	"github.com/go-jimu/components/sloghelper"
+	"github.com/go-jimu/components/logging"
 	"github.com/talgent-work/workbench/internal/business/account"
 	"github.com/talgent-work/workbench/internal/business/agent"
 	"github.com/talgent-work/workbench/internal/business/computer"
@@ -18,6 +18,7 @@ import (
 	pkgclickhouse "github.com/talgent-work/workbench/internal/pkg/clickhouse"
 	"github.com/talgent-work/workbench/internal/pkg/connectrpc"
 	"github.com/talgent-work/workbench/internal/pkg/database"
+	"github.com/talgent-work/workbench/internal/pkg/eventbus"
 	pkgkubernetes "github.com/talgent-work/workbench/internal/pkg/kubernetes"
 	"github.com/talgent-work/workbench/internal/pkg/lifecyclelog"
 	"github.com/talgent-work/workbench/internal/pkg/messagebus"
@@ -48,12 +49,16 @@ type Option struct {
 	AgentComputerPresence   agent.ComputerPresenceConfig   `json:"agent-computer-presence" yaml:"agent-computer-presence" toml:"agent-computer-presence"`
 	AgentApplicationRemoval agent.ApplicationRemovalConfig `json:"agent-application-removal" yaml:"agent-application-removal" toml:"agent-application-removal"`
 	fx.Out
-	Logger         sloghelper.Options `json:"logger" toml:"logger" yaml:"logger"`
-	HTTP           connectrpc.Option  `json:"http" toml:"http" yaml:"http"`
-	ExecutionMySQL database.Option    `name:"execution" json:"execution-mysql" toml:"execution-mysql" yaml:"execution-mysql"`
-	Kafka          messagebus.Option  `json:"kafka" toml:"kafka" yaml:"kafka"`
-	NATS           pkgnats.Config     `json:"nats" toml:"nats" yaml:"nats"`
-	Redis          pkgredis.Config    `json:"redis" toml:"redis" yaml:"redis"`
+	Logger         logging.Options   `json:"logger" toml:"logger" yaml:"logger"`
+	HTTP           connectrpc.Option `json:"http" toml:"http" yaml:"http"`
+	ExecutionMySQL database.Option   `name:"execution" json:"execution-mysql" toml:"execution-mysql" yaml:"execution-mysql"`
+	Kafka          messagebus.Option `json:"kafka" toml:"kafka" yaml:"kafka"`
+	// Outbox and Inbox are the policies of every context's
+	// records in its own database; each zero field takes its default.
+	Outbox eventbus.OutboxOption  `json:"outbox" toml:"outbox" yaml:"outbox"`
+	Inbox  messagebus.InboxOption `json:"inbox" toml:"inbox" yaml:"inbox"`
+	NATS   pkgnats.Config         `json:"nats" toml:"nats" yaml:"nats"`
+	Redis  pkgredis.Config        `json:"redis" toml:"redis" yaml:"redis"`
 
 	// WorkbenchMySQL holds Storage's and Marketplace's records.
 	WorkbenchMySQL       database.Option     `name:"workbench" json:"workbench-mysql" toml:"workbench-mysql" yaml:"workbench-mysql"`
@@ -85,32 +90,32 @@ type Option struct {
 func main() {
 	var opt Option
 	if err := loader.Load(&opt, loader.WithConfigurationDirectory("./configs/controlplane", "defaults"), loader.WithConfigFilePrefix("controlplane")); err != nil {
-		slog.Error("failed to load controlplane configuration", slog.Any("error", err))
+		slog.Error("failed to load controlplane configuration", logging.Error(err))
 		os.Exit(1)
 	}
 	if err := validateOption(opt); err != nil {
-		slog.Error("invalid controlplane configuration", slog.Any("error", err))
+		slog.Error("invalid controlplane configuration", logging.Error(err))
 		os.Exit(1)
 	}
 	app := fx.New(appOptions(opt)...)
 	// The fx event log is silenced; report why the process could not start.
 	if err := app.Err(); err != nil {
-		slog.Error("controlplane could not be assembled", slog.Any("error", err))
+		slog.Error("controlplane could not be assembled", logging.Error(err))
 		os.Exit(1)
 	}
 	startCtx, cancel := context.WithTimeout(context.Background(), app.StartTimeout())
 	defer cancel()
 	if err := app.Start(startCtx); err != nil {
-		slog.Error("controlplane could not start", slog.Any("error", err))
+		slog.Error("controlplane could not start", logging.Error(err))
 		os.Exit(1)
 	}
-	// A module that cannot go on, such as a stopped Kafka consumer, shuts the
+	// A runtime that cannot go on, such as a stopped Kafka consumer, shuts the
 	// application down with a failure exit code so that the process restarts.
 	shutdown := <-app.Wait()
 	stopCtx, cancelStop := context.WithTimeout(context.Background(), app.StopTimeout())
 	defer cancelStop()
 	if err := app.Stop(stopCtx); err != nil {
-		slog.Error("controlplane did not stop cleanly", slog.Any("error", err))
+		slog.Error("controlplane did not stop cleanly", logging.Error(err))
 		os.Exit(1)
 	}
 	if shutdown.ExitCode != 0 {
@@ -123,16 +128,17 @@ func appOptions(opt Option) []fx.Option {
 		lifecyclelog.Option,
 		fx.StopTimeout(30 * time.Second),
 		fx.Supply(opt),
-		internalpkg.LoggerModule,
+		internalpkg.Module,
 		telemetry.Module("controlplane"),
 		database.Module(storage.Database),
 		database.Module("execution"),
 		database.Module(account.Database),
-		internalpkg.RedisModule,
+		pkgredis.Module,
 		connectrpc.Module,
-		messagebus.PublisherModule,
-		internalpkg.NATSLazyModule,
-		internalpkg.LazyClickHouseModule,
+		messagebus.Module,
+		pkgnats.Module,
+		pkgclickhouse.LazyModule,
+		pkgkubernetes.Module,
 		account.Module,
 		storage.Module,
 		marketplace.Module,
@@ -155,8 +161,8 @@ func appOptions(opt Option) []fx.Option {
 		pkgtaskqueue.Module(account.MaintenanceQueue),
 		pkgtaskqueue.Module(agent.RecoveryQueue),
 		pkgtaskqueue.Module(agent.PreparationQueue),
-		// The listener, consumers and task lanes stop before any business
-		// module closes its Domain Event dispatcher.
+		// Runs every context's dispatchers, Relays and purge loops, then the
+		// listener, consumers and task lanes, and stops them in reverse.
 		internalpkg.Lifecycle,
 	}
 }

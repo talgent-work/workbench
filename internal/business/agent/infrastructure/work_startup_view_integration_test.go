@@ -18,6 +18,7 @@ import (
 	"github.com/talgent-work/workbench/internal/business/agent/application"
 	"github.com/talgent-work/workbench/internal/business/agent/application/access"
 	"github.com/talgent-work/workbench/internal/business/agent/application/command"
+	"github.com/talgent-work/workbench/internal/business/agent/application/command/commandtest"
 	"github.com/talgent-work/workbench/internal/business/agent/application/query"
 	"github.com/talgent-work/workbench/internal/business/agent/application/query/querytest"
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
@@ -41,7 +42,7 @@ func TestStartingWorkViewAndThinkingLevel(t *testing.T) {
 	thinking := &workThinking{}
 	owners := access.NewWorkAuthorizer(infrastructure.NewWorkQueryRepository(f.jdb).WorkOwners)
 	views := query.NewModelOptionViews(infrastructure.NewWorkQueryRepository(f.jdb), models)
-	app := &application.Application{Works: f.sessions, Harness: thinking, WorkPrincipals: owners, WorkQueries: views, Models: models, Queries: application.Queries{
+	app := &application.Application{Transactions: commandtest.NewTransactions(), Works: f.sessions, Harness: thinking, WorkPrincipals: owners, WorkQueries: views, Models: models, Queries: application.Queries{
 		GetWork:     query.NewGetWorkHandler(f.agents, f.sessions, owners, application.AssembleAgentWorkEntity, querytest.NoRequiredResponse),
 		GetWorkView: query.NewGetWorkViewHandler(owners, views, execution.NewExecutionQueryRepository(f.jdb)),
 	}}
