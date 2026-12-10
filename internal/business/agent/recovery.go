@@ -41,6 +41,12 @@ type RecoveryConfig struct {
 
 const maxSweepInterval = time.Minute
 
+// Validate checks the sweep interval the recovery's sweeps start with.
+func (c RecoveryConfig) Validate() error {
+	_, err := c.sweepInterval()
+	return err
+}
+
 func (c RecoveryConfig) sweepInterval() (time.Duration, error) {
 	interval := c.SweepInterval.Duration()
 	if interval == 0 {

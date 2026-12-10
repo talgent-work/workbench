@@ -19,6 +19,10 @@ type CredentialChangeConfig struct {
 	ConsumerGroup string `json:"consumer-group" yaml:"consumer-group" toml:"consumer-group"`
 }
 
+// Validate admits every section: an empty consumer group takes the default
+// group.
+func (c CredentialChangeConfig) Validate() error { return nil }
+
 const defaultCredentialChangeGroup = "agent-credential-changes"
 
 // CredentialChangeModule consumes the Credential Change Published Fact and

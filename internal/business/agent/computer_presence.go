@@ -19,6 +19,10 @@ type ComputerPresenceConfig struct {
 	ConsumerGroup string `json:"consumer-group" yaml:"consumer-group" toml:"consumer-group"`
 }
 
+// Validate admits every section: an empty consumer group takes the default
+// group.
+func (c ComputerPresenceConfig) Validate() error { return nil }
+
 const defaultComputerPresenceGroup = "agent-computer-presence"
 
 // ComputerPresenceModule consumes Computer Became Unreachable and Computer

@@ -83,3 +83,18 @@ func TestAdmitRunTellsALeftDeskFromAnotherRunsDesk(t *testing.T) {
 	require.ErrorIs(t, err, command.ErrStartRequestConflict)
 	require.NotErrorIs(t, err, command.ErrDeskUnavailable)
 }
+
+// The section requires Computer's address and token, and, only with a relay
+// address, the public addresses Managed Computers reach the platform at.
+func TestConfigRequiresManagedAddressesOnlyWithARelay(t *testing.T) {
+	cloudOnly := Config{Address: "http://computer", Token: "control"}
+	require.NoError(t, cloudOnly.Validate())
+	require.Error(t, Config{Address: "http://computer"}.Validate())
+
+	managed := cloudOnly
+	managed.RelayAddress = "http://relay"
+	require.Error(t, managed.Validate(), "a relay needs the addresses its machines reach")
+	managed.MCPAddress, managed.WorkspaceFileAddress = "https://entry/mcp", "https://entry/files"
+	managed.TelemetryAddress, managed.TelemetryCollectorAddress = "https://entry/otlp", "http://collector:4318"
+	require.NoError(t, managed.Validate())
+}

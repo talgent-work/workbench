@@ -62,9 +62,27 @@ type Client struct {
 
 var _ command.ComputerPort = (*Client)(nil)
 
+// Validate requires Computer's address and the control token Agent presents
+// to it, and, with a relay address, the public addresses Managed Computers
+// reach the platform at; their forms are checked where they are used.
+func (c Config) Validate() error {
+	if strings.TrimSpace(c.Address) == "" || strings.TrimSpace(c.Token) == "" {
+		return oops.New("agent: Computer address and control token are required")
+	}
+	if strings.TrimSpace(c.RelayAddress) == "" {
+		return nil
+	}
+	for name, value := range map[string]string{"mcp-address": c.MCPAddress, "workspace-file-address": c.WorkspaceFileAddress, "telemetry-address": c.TelemetryAddress, "telemetry-collector-address": c.TelemetryCollectorAddress} {
+		if strings.TrimSpace(value) == "" {
+			return oops.With("field", name).Errorf("agent: %s is required with relay-address", name)
+		}
+	}
+	return nil
+}
+
 func NewClient(httpClient connecthttp.HTTPClient, config Config, logger *slog.Logger) (*Client, error) {
-	if strings.TrimSpace(config.Address) == "" || strings.TrimSpace(config.Token) == "" {
-		return nil, oops.New("agent: Computer address and control token are required")
+	if err := config.Validate(); err != nil {
+		return nil, err
 	}
 	return &Client{admission: computerprivatev1connect.NewAdmissionServiceClient(connect.NewClient(connecthttp.NewTransport(httpClient, config.Address, connecthttp.WithReadMaxBytes(0)))), token: config.Token, logger: logger}, nil
 }

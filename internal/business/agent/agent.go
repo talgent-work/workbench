@@ -4,10 +4,12 @@ package agent
 import (
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"connectrpc.com/connect/v2"
 	"github.com/go-jimu/components/message/inbox"
+	"github.com/samber/oops"
 	"github.com/talgent-work/workbench/internal/pkg/connectrpc"
 	"github.com/talgent-work/workbench/internal/pkg/eventbus"
 	"github.com/talgent-work/workbench/internal/pkg/messagebus"
@@ -71,6 +73,16 @@ type inboxIn struct {
 type RPCConfig struct {
 	ControlToken  string `json:"control-token" toml:"control-token" yaml:"control-token"`
 	FeedbackToken string `json:"feedback-token" toml:"feedback-token" yaml:"feedback-token"`
+}
+
+// Validate requires both tokens: the private API refuses every call
+// without its control token, and every execution report without the
+// feedback token.
+func (c RPCConfig) Validate() error {
+	if strings.TrimSpace(c.ControlToken) == "" || strings.TrimSpace(c.FeedbackToken) == "" {
+		return oops.New("agent: the control token and the feedback token are required")
+	}
+	return nil
 }
 
 var Module = fx.Module("domain.agent",

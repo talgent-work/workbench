@@ -17,6 +17,10 @@ type InputChangeConfig struct {
 	ConsumerGroup string `json:"consumer-group" yaml:"consumer-group" toml:"consumer-group"`
 }
 
+// Validate admits every section: an empty consumer group takes the default
+// group.
+func (c InputChangeConfig) Validate() error { return nil }
+
 const defaultInputChangeGroup = "agent-input-changes"
 
 // InputChangeModule consumes the File Change Published Fact: the Works on

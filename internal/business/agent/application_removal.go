@@ -18,6 +18,10 @@ type ApplicationRemovalConfig struct {
 	ConsumerGroup string `json:"consumer-group" yaml:"consumer-group" toml:"consumer-group"`
 }
 
+// Validate admits every section: an empty consumer group takes the default
+// group.
+func (c ApplicationRemovalConfig) Validate() error { return nil }
+
 const defaultApplicationRemovalGroup = "agent-application-removal"
 
 // ApplicationRemovalModule consumes Application Removed and closes every

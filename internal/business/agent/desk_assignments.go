@@ -20,6 +20,10 @@ type DeskAssignmentConfig struct {
 	ConsumerGroup string `json:"consumer-group" yaml:"consumer-group" toml:"consumer-group"`
 }
 
+// Validate admits every section: an empty consumer group takes the default
+// group.
+func (c DeskAssignmentConfig) Validate() error { return nil }
+
 const defaultDeskAssignmentGroup = "agent-desk-assignments"
 
 // DeskAssignmentModule consumes the Desk Assigned Published Fact and seats
