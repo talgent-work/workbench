@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"strings"
-
-	"github.com/talgent-work/workbench/internal/pkg/authn"
 )
 
 var (
@@ -77,46 +75,49 @@ type WorkScope struct {
 // nothing.
 var errWorkNotObserved = errors.New("work has no observations")
 
-// reader is the authenticated person or Application a read is for, never
-// both; possessing an identifier grants nothing.
-type reader struct{ userID, applicationID string }
+// Reader is who a read is for, as the transport found the request's
+// authenticated Principal: an Application, or else a person. Possessing an
+// identifier grants nothing.
+type Reader struct{ UserID, ApplicationID string }
 
-// id is the reader as Agent's Work access knows it.
-func (r reader) id() string {
-	if r.applicationID != "" {
-		return r.applicationID
+// admitted is the authenticated reader, an Application or a person, never
+// both.
+func (r Reader) admitted() (Reader, error) {
+	if id := strings.TrimSpace(r.ApplicationID); id != "" {
+		return Reader{ApplicationID: id}, nil
 	}
-	return r.userID
+	if id := strings.TrimSpace(r.UserID); id != "" {
+		return Reader{UserID: id}, nil
+	}
+	return Reader{}, ErrAuthorizationUnauthenticated
 }
 
-func readerOf(ctx context.Context) (reader, error) {
-	if application, ok := authn.CurrentApplication(ctx); ok && strings.TrimSpace(application.ID) != "" {
-		return reader{applicationID: strings.TrimSpace(application.ID)}, nil
+// id is the reader as Agent's Work access knows it.
+func (r Reader) id() string {
+	if r.ApplicationID != "" {
+		return r.ApplicationID
 	}
-	if id, _ := authn.CurrentUserID(ctx); id != "" {
-		return reader{userID: id}, nil
-	}
-	return reader{}, ErrAuthorizationUnauthenticated
+	return r.UserID
 }
 
 // person is the authenticated person; an Application reads nothing a person
 // reads as themselves.
-func person(ctx context.Context) (string, error) {
-	r, err := readerOf(ctx)
+func (r Reader) person() (string, error) {
+	admitted, err := r.admitted()
 	if err != nil {
 		return "", err
 	}
-	if r.userID == "" {
+	if admitted.UserID == "" {
 		return "", ErrAuthorizationPermissionDenied
 	}
-	return r.userID, nil
+	return admitted.UserID, nil
 }
 
 // authorizeWorkCaller admits a person to the observations of an Extension
 // Work Caller's Works under the access decision of the extension defining its
 // kind. An Application reads no Extension Work.
-func (q *Queries) authorizeWorkCaller(ctx context.Context, caller WorkCaller) error {
-	reader, err := person(ctx)
+func (q *Queries) authorizeWorkCaller(ctx context.Context, r Reader, caller WorkCaller) error {
+	reader, err := r.person()
 	if err != nil {
 		return err
 	}
@@ -140,7 +141,7 @@ func (q *Queries) authorizeWorkCaller(ctx context.Context, caller WorkCaller) er
 // whether it has no measurements or carries another Work Caller, and so is an
 // Extension Work named as a Standalone one; the refusals look alike, so no
 // reader probes which Works exist under Work Callers they cannot read.
-func (q *Queries) authorizeScope(ctx context.Context, scope WorkScope, workRequired bool) (WorkScope, error) {
+func (q *Queries) authorizeScope(ctx context.Context, r Reader, scope WorkScope, workRequired bool) (WorkScope, error) {
 	scope.AgentWorkID = strings.TrimSpace(scope.AgentWorkID)
 	if workRequired || !scope.WorkCaller.Present() {
 		if _, err := required(scope.AgentWorkID, "agent_work_id"); err != nil {
@@ -148,9 +149,9 @@ func (q *Queries) authorizeScope(ctx context.Context, scope WorkScope, workRequi
 		}
 	}
 	if scope.WorkCaller.Present() {
-		return q.authorizeExtensionScope(ctx, scope)
+		return q.authorizeExtensionScope(ctx, r, scope)
 	}
-	reader, err := readerOf(ctx)
+	reader, err := r.admitted()
 	if err != nil {
 		return scope, err
 	}
@@ -173,12 +174,12 @@ func (q *Queries) authorizeScope(ctx context.Context, scope WorkScope, workRequi
 	return scope, nil
 }
 
-func (q *Queries) authorizeExtensionScope(ctx context.Context, scope WorkScope) (WorkScope, error) {
+func (q *Queries) authorizeExtensionScope(ctx context.Context, r Reader, scope WorkScope) (WorkScope, error) {
 	caller, err := extensionCaller(scope.WorkCaller)
 	if err != nil {
 		return scope, err
 	}
-	if err := q.authorizeWorkCaller(ctx, caller); err != nil {
+	if err := q.authorizeWorkCaller(ctx, r, caller); err != nil {
 		return scope, err
 	}
 	scope.WorkCaller = caller
@@ -198,17 +199,17 @@ func (q *Queries) authorizeExtensionScope(ctx context.Context, scope WorkScope) 
 // authorizeApplication resolves the Application a read names: the
 // Application itself, which may name only itself, or an Application the
 // person owns, also after its removal (Application usage access).
-func (q *Queries) authorizeApplication(ctx context.Context, requested string) (string, error) {
-	reader, err := readerOf(ctx)
+func (q *Queries) authorizeApplication(ctx context.Context, r Reader, requested string) (string, error) {
+	reader, err := r.admitted()
 	if err != nil {
 		return "", err
 	}
 	requested = strings.TrimSpace(requested)
-	if reader.applicationID != "" {
-		if requested != "" && requested != reader.applicationID {
+	if reader.ApplicationID != "" {
+		if requested != "" && requested != reader.ApplicationID {
 			return "", ErrAuthorizationPermissionDenied
 		}
-		return reader.applicationID, nil
+		return reader.ApplicationID, nil
 	}
 	if requested, err = required(requested, "application_id"); err != nil {
 		return "", err
@@ -223,7 +224,7 @@ func (q *Queries) authorizeApplication(ctx context.Context, requested string) (s
 	if err != nil {
 		return "", errors.Join(ErrAuthorizationUnavailable, err)
 	}
-	if owned.OwnerUserID == "" || owned.OwnerUserID != reader.userID {
+	if owned.OwnerUserID == "" || owned.OwnerUserID != reader.UserID {
 		return "", ErrAuthorizationPermissionDenied
 	}
 	return requested, nil

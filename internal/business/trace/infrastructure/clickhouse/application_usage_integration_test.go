@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/talgent-work/workbench/internal/business/trace/application/query"
-	"github.com/talgent-work/workbench/internal/pkg/authn"
 )
 
 const (
@@ -106,8 +105,8 @@ func applicationQueries(t *testing.T) (*query.Queries, *sql.DB) {
 	return query.NewQueries(repo, repo, nil, agent, applicationOwners{applicationA: ownerA, applicationB: "someone-else"}), db
 }
 
-func asApplication(id string) context.Context {
-	return authn.WithPrincipal(context.Background(), authn.ApplicationPrincipal(authn.Application{ID: id}))
+func asApplication(id string) query.Reader {
+	return query.Reader{ApplicationID: id}
 }
 
 func outputTokens(totals []query.TraceMetricTotal) float64 {
@@ -127,7 +126,7 @@ func TestApplicationUsageIsolatesApplications(t *testing.T) {
 	base := seedApplicationUsage(t, db)
 	window := query.TraceMetricOptions{StartTime: base, EndTime: base.Add(time.Hour), StepSeconds: 3600}
 
-	own, err := queries.GetApplicationTraceMetrics(asApplication(applicationA), query.ApplicationUsageOptions{TraceMetricOptions: window})
+	own, err := queries.GetApplicationTraceMetrics(context.Background(), asApplication(applicationA), query.ApplicationUsageOptions{TraceMetricOptions: window})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,10 +138,10 @@ func TestApplicationUsageIsolatesApplications(t *testing.T) {
 			t.Fatalf("bucket of another owner: %+v", bucket)
 		}
 	}
-	if _, err := queries.GetApplicationTraceMetrics(asApplication(applicationA), query.ApplicationUsageOptions{ApplicationID: applicationB, TraceMetricOptions: window}); !errors.Is(err, query.ErrAuthorizationPermissionDenied) {
+	if _, err := queries.GetApplicationTraceMetrics(context.Background(), asApplication(applicationA), query.ApplicationUsageOptions{ApplicationID: applicationB, TraceMetricOptions: window}); !errors.Is(err, query.ErrAuthorizationPermissionDenied) {
 		t.Fatalf("naming another Application: %v", err)
 	}
-	other, err := queries.GetApplicationTraceMetrics(asApplication(applicationB), query.ApplicationUsageOptions{TraceMetricOptions: window})
+	other, err := queries.GetApplicationTraceMetrics(context.Background(), asApplication(applicationB), query.ApplicationUsageOptions{TraceMetricOptions: window})
 	if err != nil || outputTokens(other.Totals) != 1000 {
 		t.Fatalf("Application B = %+v, %v", other, err)
 	}
@@ -154,15 +153,15 @@ func TestApplicationUsageAdmitsItsOwnerOnly(t *testing.T) {
 	queries, db := applicationQueries(t)
 	base := seedApplicationUsage(t, db)
 	window := query.TraceMetricOptions{StartTime: base, EndTime: base.Add(time.Hour), StepSeconds: 3600}
-	owner := authn.WithAuthenticatedUser(context.Background(), authn.AuthenticatedUser{ID: ownerA})
-	usage, err := queries.GetApplicationTraceMetrics(owner, query.ApplicationUsageOptions{ApplicationID: applicationA, TraceMetricOptions: window})
+	owner := query.Reader{UserID: ownerA}
+	usage, err := queries.GetApplicationTraceMetrics(context.Background(), owner, query.ApplicationUsageOptions{ApplicationID: applicationA, TraceMetricOptions: window})
 	if err != nil || outputTokens(usage.Totals) != 137 {
 		t.Fatalf("owner read = %+v, %v", usage, err)
 	}
-	if _, err := queries.GetApplicationTraceMetrics(owner, query.ApplicationUsageOptions{ApplicationID: applicationB, TraceMetricOptions: window}); !errors.Is(err, query.ErrAuthorizationPermissionDenied) {
+	if _, err := queries.GetApplicationTraceMetrics(context.Background(), owner, query.ApplicationUsageOptions{ApplicationID: applicationB, TraceMetricOptions: window}); !errors.Is(err, query.ErrAuthorizationPermissionDenied) {
 		t.Fatalf("another owner's Application: %v", err)
 	}
-	if _, err := queries.GetApplicationTraceMetrics(owner, query.ApplicationUsageOptions{TraceMetricOptions: window}); !errors.Is(err, query.ErrInvalidQuery) {
+	if _, err := queries.GetApplicationTraceMetrics(context.Background(), owner, query.ApplicationUsageOptions{TraceMetricOptions: window}); !errors.Is(err, query.ErrInvalidQuery) {
 		t.Fatalf("a person must name the Application: %v", err)
 	}
 }
@@ -175,16 +174,16 @@ func TestApplicationUsageNarrowsAndBreaksDownByWorkLabels(t *testing.T) {
 	base := seedApplicationUsage(t, db)
 	window := query.TraceMetricOptions{StartTime: base, EndTime: base.Add(time.Hour), StepSeconds: 3600}
 
-	acme, err := queries.GetApplicationTraceMetrics(asApplication(applicationA), query.ApplicationUsageOptions{TraceMetricOptions: window, Labels: map[string]string{"tenant": "acme"}})
+	acme, err := queries.GetApplicationTraceMetrics(context.Background(), asApplication(applicationA), query.ApplicationUsageOptions{TraceMetricOptions: window, Labels: map[string]string{"tenant": "acme"}})
 	if err != nil || outputTokens(acme.Totals) != 130 {
 		t.Fatalf("tenant=acme = %+v, %v; want 130, never Application B's acme Work", acme, err)
 	}
-	none, err := queries.GetApplicationTraceMetrics(asApplication(applicationA), query.ApplicationUsageOptions{TraceMetricOptions: window, Labels: map[string]string{"tenant": "globex"}})
+	none, err := queries.GetApplicationTraceMetrics(context.Background(), asApplication(applicationA), query.ApplicationUsageOptions{TraceMetricOptions: window, Labels: map[string]string{"tenant": "globex"}})
 	if err != nil || len(none.Buckets) != 0 || len(none.Totals) != 0 {
 		t.Fatalf("no Work carries tenant=globex: %+v, %v", none, err)
 	}
 
-	byTenant, err := queries.GetApplicationTraceMetrics(asApplication(applicationA), query.ApplicationUsageOptions{TraceMetricOptions: window, BreakdownKey: "tenant", ListLabelKeys: true})
+	byTenant, err := queries.GetApplicationTraceMetrics(context.Background(), asApplication(applicationA), query.ApplicationUsageOptions{TraceMetricOptions: window, BreakdownKey: "tenant", ListLabelKeys: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -256,11 +255,11 @@ func TestListSpansByApplicationReadsItsWorks(t *testing.T) {
 			t.Fatalf("insert span: %v", err)
 		}
 	}
-	all, err := queries.ListSpansByApplication(asApplication(applicationA), query.ApplicationSpanOptions{})
+	all, err := queries.ListSpansByApplication(context.Background(), asApplication(applicationA), query.ApplicationSpanOptions{})
 	if err != nil || len(all.Spans) != 2 || all.Spans[0].AgentWorkID != "app-a-work-3" {
 		t.Fatalf("Application A spans = %+v, %v; want its two, newest first", all, err)
 	}
-	acme, err := queries.ListSpansByApplication(asApplication(applicationA), query.ApplicationSpanOptions{Labels: map[string]string{"user": "u1"}})
+	acme, err := queries.ListSpansByApplication(context.Background(), asApplication(applicationA), query.ApplicationSpanOptions{Labels: map[string]string{"user": "u1"}})
 	if err != nil || len(acme.Spans) != 1 || acme.Spans[0].AgentWorkID != "app-a-work-1" {
 		t.Fatalf("user=u1 spans = %+v, %v", acme, err)
 	}

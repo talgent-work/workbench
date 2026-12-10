@@ -63,7 +63,7 @@ type ApplicationSpanOptions struct {
 // (Application usage access), narrowed and broken down by Work Labels that
 // Agent resolves to Works; Observability keeps no label (Usage by Work
 // Label).
-func (q *Queries) GetApplicationTraceMetrics(ctx context.Context, opts ApplicationUsageOptions) (*ApplicationUsage, error) {
+func (q *Queries) GetApplicationTraceMetrics(ctx context.Context, reader Reader, opts ApplicationUsageOptions) (*ApplicationUsage, error) {
 	if err := validateMetricOptions(opts.TraceMetricOptions); err != nil {
 		return nil, err
 	}
@@ -72,7 +72,7 @@ func (q *Queries) GetApplicationTraceMetrics(ctx context.Context, opts Applicati
 		return nil, err
 	}
 	breakdownKey := strings.TrimSpace(opts.BreakdownKey)
-	application, err := q.authorizeApplication(ctx, opts.ApplicationID)
+	application, err := q.authorizeApplication(ctx, reader, opts.ApplicationID)
 	if err != nil {
 		return nil, err
 	}
@@ -106,12 +106,12 @@ func (q *Queries) GetApplicationTraceMetrics(ctx context.Context, opts Applicati
 // ListSpansByApplication lists the spans of an Application's Works for the
 // Application or its Application Owner, narrowed by Work Labels that Agent
 // resolves to the Works with native evidence still kept.
-func (q *Queries) ListSpansByApplication(ctx context.Context, opts ApplicationSpanOptions) (*SpanListResult, error) {
+func (q *Queries) ListSpansByApplication(ctx context.Context, reader Reader, opts ApplicationSpanOptions) (*SpanListResult, error) {
 	labels, err := labelFilter(opts.Labels)
 	if err != nil {
 		return nil, err
 	}
-	application, err := q.authorizeApplication(ctx, opts.ApplicationID)
+	application, err := q.authorizeApplication(ctx, reader, opts.ApplicationID)
 	if err != nil {
 		return nil, err
 	}

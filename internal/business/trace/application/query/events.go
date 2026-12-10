@@ -31,11 +31,11 @@ type EventResult struct {
 
 // ListEvents reads an Extension Work Caller's events, narrowed to one of its
 // Works when named, or one Standalone Work's.
-func (q *Queries) ListEvents(ctx context.Context, opts EventOptions) (*EventResult, error) {
+func (q *Queries) ListEvents(ctx context.Context, reader Reader, opts EventOptions) (*EventResult, error) {
 	if err := validateTimeRange(opts.StartTime, opts.EndTime); err != nil {
 		return nil, err
 	}
-	scope, err := q.authorizeScope(ctx, WorkScope{WorkCaller: opts.WorkCaller, AgentWorkID: opts.AgentWorkID}, false)
+	scope, err := q.authorizeScope(ctx, reader, WorkScope{WorkCaller: opts.WorkCaller, AgentWorkID: opts.AgentWorkID}, false)
 	if errors.Is(err, errWorkNotObserved) {
 		return &EventResult{}, nil
 	}
