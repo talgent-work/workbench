@@ -10,9 +10,11 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/go-jimu/components/logging"
+	"go.uber.org/fx"
+
 	"github.com/talgent-work/workbench/internal/business/marketplace/application"
 	"github.com/talgent-work/workbench/internal/business/marketplace/domain"
-	"go.uber.org/fx"
 )
 
 // PlatformConnectorEntry registers one platform Connector people install,
@@ -118,7 +120,7 @@ func registerPlatformConnectors(lifecycle fx.Lifecycle, app *application.Applica
 		}
 		for _, publication := range publications {
 			if err := app.EstablishPlatformConnector(ctx, publication); err != nil {
-				logger.ErrorContext(ctx, "platform Connector publication failed", slog.String("connector", publication.Name), slog.Any("error", err))
+				logger.ErrorContext(ctx, "platform Connector publication failed", slog.String("connector", publication.Name), logging.Error(err))
 				return err
 			}
 		}

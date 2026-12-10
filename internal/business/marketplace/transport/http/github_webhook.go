@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/go-jimu/components/logging"
 	"github.com/talgent-work/workbench/internal/business/marketplace/application"
 	"github.com/talgent-work/workbench/internal/business/marketplace/domain"
 )
@@ -81,7 +82,7 @@ func (h *WebhookHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			slog.String("delivery_id", delivery),
 			slog.String("event", event),
 			slog.String("action", action),
-			slog.Any("error", err),
+			logging.Error(err),
 		)
 		http.Error(w, "github webhook handling failed", code)
 		return

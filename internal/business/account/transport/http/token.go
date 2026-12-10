@@ -3,12 +3,12 @@ package http
 import (
 	"encoding/json"
 	"errors"
-	"log/slog"
 	"mime"
 	"net/http"
 	"net/url"
 	"time"
 
+	"github.com/go-jimu/components/logging"
 	"github.com/talgent-work/workbench/internal/business/account/application"
 	"github.com/talgent-work/workbench/internal/business/account/domain"
 )
@@ -49,7 +49,7 @@ func (h *Handler) token(w http.ResponseWriter, r *http.Request) {
 		writeTokenError(w, tokenError{http.StatusUnauthorized, "invalid_client", "the client is unknown or its secret does not match"}, basic)
 		return
 	case err != nil:
-		h.logger.ErrorContext(r.Context(), "application identity token not issued", slog.Any("error", err))
+		h.logger.ErrorContext(r.Context(), "application identity token not issued", logging.Error(err))
 		writeTokenError(w, tokenError{http.StatusServiceUnavailable, "temporarily_unavailable", "the token could not be issued; retry later"}, basic)
 		return
 	}

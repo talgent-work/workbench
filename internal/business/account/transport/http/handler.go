@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"time"
 
+	"github.com/go-jimu/components/logging"
 	"github.com/talgent-work/workbench/internal/business/account/application"
 	"github.com/talgent-work/workbench/internal/business/account/domain"
 )
@@ -94,13 +95,13 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 	attempt, err := h.attempts.start(h.targets.from(r.Host, r.URL.Query().Get("next")), h.cfg.Now())
 	if err != nil {
-		h.logger.ErrorContext(r.Context(), "sign-in attempt could not start", slog.Any("error", err))
+		h.logger.ErrorContext(r.Context(), "sign-in attempt could not start", logging.Error(err))
 		http.Error(w, "sign-in unavailable", http.StatusInternalServerError)
 		return
 	}
 	value, err := h.attempts.encode(attempt)
 	if err != nil {
-		h.logger.ErrorContext(r.Context(), "sign-in attempt could not be encoded", slog.Any("error", err))
+		h.logger.ErrorContext(r.Context(), "sign-in attempt could not be encoded", logging.Error(err))
 		http.Error(w, "sign-in unavailable", http.StatusInternalServerError)
 		return
 	}
@@ -160,7 +161,7 @@ func (h *Handler) callback(w http.ResponseWriter, r *http.Request) {
 		h.failSignIn(w, r, attempt.Next, failureEmail)
 		return
 	case err != nil:
-		h.logger.ErrorContext(r.Context(), "github sign-in failed", slog.Any("error", err))
+		h.logger.ErrorContext(r.Context(), "github sign-in failed", logging.Error(err))
 		h.failSignIn(w, r, attempt.Next, failureUnavailable)
 		return
 	}
@@ -199,7 +200,7 @@ func (h *Handler) refresh(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "sign in again", http.StatusUnauthorized)
 		return
 	case err != nil:
-		h.logger.ErrorContext(r.Context(), "login session refresh failed", slog.Any("error", err))
+		h.logger.ErrorContext(r.Context(), "login session refresh failed", logging.Error(err))
 		http.Error(w, "refresh unavailable", http.StatusServiceUnavailable)
 		return
 	}
@@ -223,7 +224,7 @@ func (h *Handler) logout(w http.ResponseWriter, r *http.Request) {
 	if err != nil && !errors.Is(err, application.ErrIdentityTokenInvalid) {
 		// The session is still live; keep this device's cookies so signing
 		// out can be retried rather than leaving a session nobody can end.
-		h.logger.ErrorContext(r.Context(), "login session revocation failed", slog.Any("error", err))
+		h.logger.ErrorContext(r.Context(), "login session revocation failed", logging.Error(err))
 		http.Error(w, "sign-out incomplete", http.StatusServiceUnavailable)
 		return
 	}
@@ -234,7 +235,7 @@ func (h *Handler) logout(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) jwks(w http.ResponseWriter, r *http.Request) {
 	body, err := h.app.PublishedKeys(r.Context())
 	if err != nil {
-		h.logger.ErrorContext(r.Context(), "identity token keys unavailable", slog.Any("error", err))
+		h.logger.ErrorContext(r.Context(), "identity token keys unavailable", logging.Error(err))
 		http.Error(w, "keys unavailable", http.StatusServiceUnavailable)
 		return
 	}
