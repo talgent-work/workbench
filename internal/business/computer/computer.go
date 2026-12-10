@@ -16,7 +16,6 @@ import (
 	"github.com/go-jimu/components/logging"
 	"github.com/go-jimu/components/transaction"
 	"github.com/google/uuid"
-	goredis "github.com/redis/go-redis/v9"
 	"github.com/samber/oops"
 	"go.uber.org/fx"
 	corev1 "k8s.io/api/core/v1"
@@ -110,7 +109,7 @@ func quantities(raw map[string]string, what string) (corev1.ResourceList, error)
 // records live in computer_outbox_records.
 const Context = "computer"
 
-var Module = fx.Module("domain.computer",
+var Module = fx.Module("business.computer",
 	database.Bind(Database),
 	eventbus.Outbox(Context),
 	// Every message Computer publishes leaves through its Outbox.
@@ -121,7 +120,7 @@ var Module = fx.Module("domain.computer",
 		infrastructure.NewComputerRepository,
 		infrastructure.NewDeskRepository,
 		infrastructure.NewQueries,
-		func(rdb *goredis.Client) *registration.Store { return registration.NewStore(rdb) },
+		registration.NewStore,
 		infrastructure.NewGatewayConnections,
 		newApplication,
 	),
