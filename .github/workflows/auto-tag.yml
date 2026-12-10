@@ -1,11 +1,13 @@
 name: Auto Tag
 
 on:
-  # Release merged code even when the PR head commit contains [skip ci].
-  pull_request_target:
+  # A merged pull request reaches master as its merge commit; the repositories
+  # allow merge commits only, so its subject names the source branch. GitHub
+  # blocks pull_request_target on public repositories by default, and push is
+  # a trusted trigger. A merge whose message carries [skip ci] is not released.
+  push:
     branches:
     - master
-    types: [ closed ]
 
 permissions:
   contents: write
@@ -16,44 +18,30 @@ concurrency:
 
 jobs:
   auto-tag:
-    if: github.event.pull_request.merged == true
+    if: startsWith(github.event.head_commit.message, 'Merge pull request ')
     runs-on: ubuntu-latest
     outputs:
       new_tag: ${{ steps.autotag.outputs.new_tag }}
     steps:
-    # The checks run from master: the merge commit may predate the scripts.
     - uses: actions/checkout@v6
       with:
         fetch-depth: 0
 
-    # GitHub also marks a PR merged when another branch carried its commits
-    # into master; only a PR merged into master itself is released.
-    - name: Check the pull request itself was merged into master
-      id: merged
-      env:
-        MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
-      run: |
-        if bash scripts/ci/released-merge.sh "$MERGE_SHA" origin/master; then
-          echo "release=true" >> "$GITHUB_OUTPUT"
-        else
-          echo "Merge commit $MERGE_SHA is not on master's first-parent history; not released."
-        fi
-
-    # The bump follows only the head branch prefix (scripts/ci/next-version.sh);
-    # the tag lands on the merge commit, read with the script from master.
+    # The bump follows only the source branch prefix (scripts/ci/next-version.sh),
+    # read from the merge commit's subject (scripts/ci/merged-branch.sh); the
+    # tag lands on the pushed merge commit.
     - name: Tag the release
-      if: steps.merged.outputs.release == 'true'
       id: autotag
       env:
-        HEAD_BRANCH: ${{ github.event.pull_request.head.ref }}
-        MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+        MESSAGE: ${{ github.event.head_commit.message }}
       run: |
-        tag=$(bash scripts/ci/next-version.sh "$HEAD_BRANCH")
+        branch=$(bash scripts/ci/merged-branch.sh "$MESSAGE")
+        tag=$(bash scripts/ci/next-version.sh "$branch")
         git config user.name "github-actions[bot]"
         git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-        git tag -a "$tag" -m "Release: $tag" "$MERGE_SHA"
+        git tag -a "$tag" -m "Release: $tag" "$GITHUB_SHA"
         git push origin "refs/tags/$tag"
-        echo "Released $tag from $HEAD_BRANCH at $MERGE_SHA."
+        echo "Released $tag from $branch at $GITHUB_SHA."
         echo "new_tag=$tag" >> "$GITHUB_OUTPUT"
 
   release:

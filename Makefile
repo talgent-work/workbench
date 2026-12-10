@@ -84,7 +84,7 @@ test-scripts:
 	bash test/test-target-selection-test.sh
 	bash test/docker-build-workflow-test.sh
 	bash test/prune-actions-caches-test.sh
-	bash test/released-merge-test.sh
+	bash test/merged-branch-test.sh
 	bash test/next-version-test.sh
 	bash test/sandbox-dockerfile-test.sh
 	bash test/marketplace-sync-test.sh

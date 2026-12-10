@@ -37,14 +37,15 @@ assert_file_not_contains() {
   fi
 }
 
-# Merge publication must not be suppressed by a PR head's [skip ci] marker.
-if ! grep -Fq '  pull_request_target:' "${ROOT_DIR}/.github/workflows/auto-tag.yml"; then
-  fail "merged PR release must use pull_request_target"
+# A merged pull request is released from its merge commit's push to master:
+# pull_request_target is blocked on public repositories by default.
+if ! grep -Fq '  push:' "${ROOT_DIR}/.github/workflows/auto-tag.yml" || grep -Fq '  pull_request_target:' "${ROOT_DIR}/.github/workflows/auto-tag.yml"; then
+  fail "merged PR release must run on the push of its merge commit"
 fi
-# Only a PR merged into master itself is released, not one another branch carried in.
-for gate in 'bash scripts/ci/released-merge.sh "$MERGE_SHA" origin/master' "    if: steps.merged.outputs.release == 'true'"; do
+# Only a push whose commit merged a pull request is released, from its source branch.
+for gate in "    if: startsWith(github.event.head_commit.message, 'Merge pull request ')" 'bash scripts/ci/merged-branch.sh "$MESSAGE"'; do
   if ! grep -Fq "$gate" "${ROOT_DIR}/.github/workflows/auto-tag.yml"; then
-    fail "merged PR release must check its own merge: $gate"
+    fail "merged PR release must read its merge commit: $gate"
   fi
 done
 for trigger in '    branches-ignore: [master]' '  workflow_dispatch:'; do
