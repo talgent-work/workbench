@@ -45,7 +45,7 @@ func (f *DirectoryFiles) current(id domain.DirectoryID) (string, error) {
 		return "", nil
 	}
 	if err != nil {
-		return "", oops.Wrap(err)
+		return "", oops.With("directory", f.relative(id)).Wrap(err)
 	}
 	return path.Base(target), nil
 }
@@ -55,7 +55,7 @@ func (f *DirectoryFiles) current(id domain.DirectoryID) (string, error) {
 func (f *DirectoryFiles) CurrentContent(_ context.Context, id domain.DirectoryID) (domain.ContentRevision, error) {
 	content, err := f.current(id)
 	if err != nil {
-		return "", oops.With("operation", "storage.current_content", "directory", f.relative(id)).Wrap(err)
+		return "", err
 	}
 	return domain.ContentRevision(content), nil
 }
@@ -74,7 +74,7 @@ func (f *DirectoryFiles) ReadContent(ctx context.Context, id domain.DirectoryID,
 	if len(paths) == 0 {
 		paths, err = filesUnder(directory)
 		if err != nil {
-			return application.Content{}, oops.With("operation", "storage.read_content", "directory", f.relative(id)).Wrap(err)
+			return application.Content{}, err
 		}
 	}
 	var files []application.ContentFile
@@ -134,7 +134,7 @@ func (f *DirectoryFiles) ReplaceContent(ctx context.Context, id domain.Directory
 			return "", oops.Wrap(err)
 		}
 		if err := writeContentFile(staged, file); err != nil {
-			return "", operation.Wrap(err)
+			return "", err
 		}
 	}
 	if err := os.MkdirAll(filepath.Join(space, contentsFolder), directoryMode); err != nil {

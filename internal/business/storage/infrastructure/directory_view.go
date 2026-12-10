@@ -138,7 +138,7 @@ func inspectOpened(opened application.OpenedWorkspaceFile) (application.Workspac
 	}
 	structure, err := inspectContent(reader, opened.SizeBytes)
 	if err != nil {
-		return application.WorkspaceFileVersion{}, domain.ContentStructure{}, oops.With("operation", "storage.inspect_workspace_file").Wrap(err)
+		return application.WorkspaceFileVersion{}, domain.ContentStructure{}, err
 	}
 	return application.WorkspaceFileVersion{SizeBytes: opened.SizeBytes, ModifiedAt: opened.ModifiedAt}, structure, nil
 }

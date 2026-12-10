@@ -126,7 +126,7 @@ func (r *Repository) queryMetricBuckets(ctx context.Context, scope metricScope, 
 
 	buckets, err := scanMetricBuckets(rows)
 	if err != nil {
-		return nil, oops.With("operation", "trace.scan").Wrap(err)
+		return nil, err
 	}
 	return &query.TraceMetricResult{
 		Buckets: buckets,

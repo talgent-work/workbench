@@ -69,7 +69,7 @@ func (r *Repository) listSpans(ctx context.Context, scope spanListScope, opts qu
 		defer rows.Close()
 		read, err := scanSpans(rows)
 		if err != nil {
-			return nil, oops.With("operation", "trace.scan").Wrap(err)
+			return nil, err
 		}
 		listed := make([]listedSpan, len(read))
 		for i, span := range read {
@@ -168,7 +168,7 @@ func (r *Repository) GetByIdentity(ctx context.Context, identity query.SpanIdent
 	defer rows.Close()
 	spans, err := scanSpans(rows)
 	if err != nil {
-		return nil, oops.With("operation", "trace.scan").Wrap(err)
+		return nil, err
 	}
 	if len(spans) == 0 {
 		return nil, nil

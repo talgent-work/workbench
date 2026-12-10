@@ -136,7 +136,7 @@ func scanMessages(rows driver.Rows) ([]*query.Message, error) {
 	for rows.Next() {
 		m, err := scanMessage(rows)
 		if err != nil {
-			return nil, oops.Wrap(err)
+			return nil, err
 		}
 		out = append(out, m)
 	}

@@ -40,7 +40,7 @@ func (f *DirectoryFiles) viewRoot(ctx context.Context, id domain.DirectoryID) (i
 	unix.Close(folder)
 	content, err := f.current(id)
 	if err != nil {
-		return -1, false, operation.Wrap(err)
+		return -1, false, err
 	}
 	if content == "" {
 		return -1, true, errNoCurrentContent

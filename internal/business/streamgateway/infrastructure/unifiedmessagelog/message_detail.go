@@ -76,7 +76,7 @@ func (r *ClickHouseReader) GetToolDetail(ctx context.Context, request query.Tool
 		} else {
 			preview, err := toolPreviewFromJSON(previewJSON)
 			if err != nil {
-				return query.ToolDetail{}, oops.With("operation", "tool.detail.preview").Wrap(err)
+				return query.ToolDetail{}, err
 			}
 			result.Output, result.Preview = detail, preview
 		}

@@ -62,14 +62,14 @@ func carryFileID(target int, name string, pending int, staged string) error {
 	file, err := readFileID(replaced)
 	unix.Close(replaced)
 	if err != nil || file == "" {
-		return operation.Wrap(err)
+		return err
 	}
 	content, err := unix.Openat(pending, staged, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return operation.Wrap(err)
 	}
 	defer unix.Close(content)
-	return operation.Wrap(writeFileID(content, file, 0))
+	return writeFileID(content, file, 0)
 }
 
 // IdentifyFile is the File ID of the file at the position. A file Storage
@@ -104,10 +104,10 @@ func (f *DirectoryFiles) IdentifyFile(ctx context.Context, position domain.FileP
 	err = writeFileID(fd, given, unix.XATTR_CREATE)
 	if errors.Is(err, unix.EEXIST) {
 		file, err := readFileID(fd)
-		return file, operation.Wrap(err)
+		return file, err
 	}
 	if err != nil {
-		return "", operation.Wrap(err)
+		return "", err
 	}
 	return given, nil
 }

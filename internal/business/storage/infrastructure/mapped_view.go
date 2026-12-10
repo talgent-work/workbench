@@ -65,20 +65,20 @@ func (f *DirectoryFiles) MapFiles(ctx context.Context, id domain.DirectoryID, ma
 	}
 	sources, err := f.mappedFiles(id)
 	if err != nil {
-		return operation.Wrap(err)
+		return err
 	}
 	if err := os.MkdirAll(view, directoryMode); err != nil {
 		return operation.Wrap(err)
 	}
 	if err := pruneView(view, sources); err != nil {
-		return operation.Wrap(err)
+		return err
 	}
 	for _, relative := range sortedKeys(sources) {
 		if err := ctx.Err(); err != nil {
 			return oops.Wrap(err)
 		}
 		if err := linkInto(view, relative, sources[relative]); err != nil {
-			return operation.Wrap(err)
+			return err
 		}
 	}
 	return nil
@@ -98,7 +98,7 @@ func (f *DirectoryFiles) UnmapFiles(ctx context.Context, mapped domain.MappedPat
 	if err := os.RemoveAll(view); err != nil {
 		return operation.Wrap(err)
 	}
-	return operation.Wrap(f.removeEmptyParents(view))
+	return f.removeEmptyParents(view)
 }
 
 // PrepareMappedView creates the folder of each standing path, which a
@@ -204,7 +204,7 @@ func (f *DirectoryFiles) PruneMappedView(ctx context.Context, mapped []domain.Ma
 			above[string(standing)] = true
 		}
 	}
-	return oops.With("operation", "storage.prune_mapped_view").Wrap(f.pruneFolder(ctx, root, "", held, above))
+	return f.pruneFolder(ctx, root, "", held, above)
 }
 
 // pruneFolder prunes the folder at relative beneath root: a mapped path is

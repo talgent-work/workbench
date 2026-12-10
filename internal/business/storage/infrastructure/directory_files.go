@@ -127,7 +127,7 @@ func (f *DirectoryFiles) Allocate(ctx context.Context, id domain.DirectoryID) er
 	}
 	if f.layout.SandboxWrites {
 		if err := f.own(parent, id.Name); err != nil {
-			return oops.With("operation", "storage.allocate", "directory", f.relative(id)).Wrap(err)
+			return err
 		}
 	}
 	return oops.With("operation", "storage.allocate").Wrap(unix.Fsync(parent))
@@ -159,21 +159,22 @@ func (f *DirectoryFiles) PrepareMountPoints(ctx context.Context, id domain.Direc
 			return err
 		}
 		if err := f.prepare(root, string(point)); err != nil {
-			return oops.With("operation", "storage.prepare_mount_points", "directory", f.relative(id), "mount_point", string(point)).Wrap(err)
+			return err
 		}
 	}
 	return nil
 }
 
 func (f *DirectoryFiles) prepare(root int, point string) error {
+	failed := oops.With("mount_point", point)
 	fd, err := unix.Dup(root)
 	if err != nil {
-		return oops.Wrap(err)
+		return failed.Wrap(err)
 	}
 	for _, part := range strings.Split(point, "/") {
 		if err := unix.Mkdirat(fd, part, f.directoryMode()); err != nil && !errors.Is(err, unix.EEXIST) {
 			unix.Close(fd)
-			return oops.Wrap(err)
+			return failed.Wrap(err)
 		}
 		if err := f.own(fd, part); err != nil {
 			unix.Close(fd)
@@ -182,11 +183,11 @@ func (f *DirectoryFiles) prepare(root int, point string) error {
 		next, err := unix.Openat(fd, part, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 		unix.Close(fd)
 		if err != nil {
-			return oops.Wrap(err)
+			return failed.Wrap(err)
 		}
 		fd = next
 	}
-	return oops.Wrap(unix.Close(fd))
+	return failed.Wrap(unix.Close(fd))
 }
 
 func (f *DirectoryFiles) Locate(id domain.DirectoryID) application.MountLocation {
