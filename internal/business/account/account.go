@@ -295,7 +295,7 @@ func register(r registration) {
 
 // Module wires Account into the controlplane process. The named MySQL
 // connection "account" must be supplied by process composition.
-var Module = fx.Module("domain.account",
+var Module = fx.Module("business.account",
 	database.Bind(Database),
 	eventbus.Outbox(Context),
 	// Every message Account publishes leaves through its Outbox.

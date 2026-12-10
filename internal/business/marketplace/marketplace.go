@@ -82,7 +82,7 @@ const (
 // records live in marketplace_outbox_records.
 const Context = "marketplace"
 
-var Module = fx.Module("domain.marketplace",
+var Module = fx.Module("business.marketplace",
 	// The Outbox, Marketplace's only dispatcher, serves the connections too;
 	// every message Marketplace publishes leaves through it.
 	eventbus.Outbox(Context),
