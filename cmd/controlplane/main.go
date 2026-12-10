@@ -90,23 +90,23 @@ type Option struct {
 func main() {
 	var opt Option
 	if err := loader.Load(&opt, loader.WithConfigurationDirectory("./configs/controlplane", "defaults"), loader.WithConfigFilePrefix("controlplane")); err != nil {
-		slog.Error("failed to load controlplane configuration", slog.Any("error", err))
+		slog.Error("failed to load controlplane configuration", logging.Error(err))
 		os.Exit(1)
 	}
 	if err := validateOption(opt); err != nil {
-		slog.Error("invalid controlplane configuration", slog.Any("error", err))
+		slog.Error("invalid controlplane configuration", logging.Error(err))
 		os.Exit(1)
 	}
 	app := fx.New(appOptions(opt)...)
 	// The fx event log is silenced; report why the process could not start.
 	if err := app.Err(); err != nil {
-		slog.Error("controlplane could not be assembled", slog.Any("error", err))
+		slog.Error("controlplane could not be assembled", logging.Error(err))
 		os.Exit(1)
 	}
 	startCtx, cancel := context.WithTimeout(context.Background(), app.StartTimeout())
 	defer cancel()
 	if err := app.Start(startCtx); err != nil {
-		slog.Error("controlplane could not start", slog.Any("error", err))
+		slog.Error("controlplane could not start", logging.Error(err))
 		os.Exit(1)
 	}
 	// A runtime that cannot go on, such as a stopped Kafka consumer, shuts the
@@ -115,7 +115,7 @@ func main() {
 	stopCtx, cancelStop := context.WithTimeout(context.Background(), app.StopTimeout())
 	defer cancelStop()
 	if err := app.Stop(stopCtx); err != nil {
-		slog.Error("controlplane did not stop cleanly", slog.Any("error", err))
+		slog.Error("controlplane did not stop cleanly", logging.Error(err))
 		os.Exit(1)
 	}
 	if shutdown.ExitCode != 0 {

@@ -30,7 +30,7 @@ type Option struct {
 func main() {
 	var opt Option
 	if err := loader.Load(&opt, loader.WithConfigurationDirectory("./configs/computer-gateway", "defaults"), loader.WithConfigFilePrefix("computer-gateway")); err != nil {
-		slog.Error("failed to load configuration", slog.String("error", err.Error()))
+		slog.Error("failed to load configuration", logging.Error(err))
 		os.Exit(1)
 	}
 	fx.New(

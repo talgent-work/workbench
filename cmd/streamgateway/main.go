@@ -33,7 +33,7 @@ type Option struct {
 func main() {
 	var opt Option
 	if err := loader.Load(&opt, loader.WithConfigurationDirectory("./configs/streamgateway", "defaults"), loader.WithConfigFilePrefix("streamgateway")); err != nil {
-		slog.Error("failed to load configuration", slog.String("error", err.Error()))
+		slog.Error("failed to load configuration", logging.Error(err))
 		os.Exit(1)
 	}
 
