@@ -67,8 +67,9 @@ func TestConnectingWithTheSuccessorConfirmsTheRotation(t *testing.T) {
 	require.ErrorIs(t, err, domain.ErrCredentialRejected, "a replaced credential rotates nothing")
 }
 
-// Removal revokes the credential for good, every Desk on the Computer leaves
-// in the same commit, and Computer Removed is dispatched with it once.
+// Removal revokes the credential for good and dispatches Computer Removed
+// once; Vacate Removed Desks then makes every Desk on the Computer leave,
+// and a repeated run of it changes nothing.
 func TestRemovalRevokesTheCredentialAndVacatesEveryDesk(t *testing.T) {
 	f := newManaged(t)
 	events := &dispatched{}
@@ -93,11 +94,15 @@ func TestRemovalRevokesTheCredentialAndVacatesEveryDesk(t *testing.T) {
 	removed := dispatchedOf[domain.ComputerRemoved](events)
 	require.Equal(t, []domain.ComputerRemoved{{ComputerID: laptop.ID}}, eventtest.Named(t, removed))
 	require.Equal(t, f.now.UTC(), removed[0].OccurredAt)
-	require.Len(t, dispatchedOf[domain.DeskVacated](events), 2, "both Desks leave in the removal's commit")
+	require.Empty(t, dispatchedOf[domain.DeskVacated](events), "the removal commits alone")
+	require.Equal(t, domain.StateRemoved, f.memory.computers[laptop.ID].State)
+
+	require.NoError(t, f.app.VacateRemovedDesks(ctx, removed[0]))
+	require.NoError(t, f.app.VacateRemovedDesks(ctx, removed[0]), "a repeated run changes nothing")
+	require.Len(t, dispatchedOf[domain.DeskVacated](events), 2, "both Desks leave once")
 	require.Empty(t, dispatchedOf[domain.DeskSeated](events), "a removed Computer seats no waiting Desk")
 
 	stored := f.memory.computers[laptop.ID]
-	require.Equal(t, domain.StateRemoved, stored.State)
 	require.Equal(t, domain.Room{}, stored.Occupied)
 	require.Empty(t, stored.WaitingLine)
 	for _, desk := range f.memory.desks {

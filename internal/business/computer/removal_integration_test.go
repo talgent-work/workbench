@@ -5,6 +5,7 @@ package computer_test
 import (
 	"context"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect/v2"
 	"github.com/go-jimu/components/message"
@@ -66,8 +67,8 @@ func TestACallerComputerRefusesIsNoCredentialRefusal(t *testing.T) {
 	require.Equal(t, connect.CodeUnauthenticated, connect.CodeOf(err))
 }
 
-// Removing a Computer revokes its credential, vacates its Desks and rejects
-// every later run; it is no longer listed, and only its owner removes it. A
+// Removing a Computer revokes its credential, rejects every later run and
+// then vacates its Desks; it is no longer listed, and only its owner removes it. A
 // machine holding the successor it saved before confirming it is told the
 // Computer was removed too.
 func TestARemovedComputerRefusesItsMachineAndEveryRun(t *testing.T) {
@@ -102,9 +103,10 @@ func TestARemovedComputerRefusesItsMachineAndEveryRun(t *testing.T) {
 	_, err = c.connections.RotateCredential(ctx, &computerprivatev1.RotateCredentialRequest{ComputerId: id, Credential: machine.GetCredential()})
 	require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
 	require.Equal(t, computerprivatev1.AdmissionAnswer_ADMISSION_ANSWER_REJECTED, run(uuid.NewString()).GetAnswer(), "a removed Computer rejects every run")
-	standing, err := c.admission.GetDesk(ctx, &computerprivatev1.GetDeskRequest{DeskId: desk})
-	require.NoError(t, err)
-	require.Equal(t, computerprivatev1.DeskState_DESK_STATE_VACATED, standing.GetState(), "every Desk on it left with the removal")
+	require.Eventually(t, func() bool {
+		standing, err := c.admission.GetDesk(ctx, &computerprivatev1.GetDeskRequest{DeskId: desk})
+		return err == nil && standing.GetState() == computerprivatev1.DeskState_DESK_STATE_VACATED
+	}, 5*time.Second, 20*time.Millisecond, "every Desk on it leaves once the removal committed")
 	described, err := c.admission.DescribeComputer(ctx, &computerprivatev1.DescribeComputerRequest{ComputerId: id})
 	require.NoError(t, err)
 	require.True(t, described.GetRemoved())

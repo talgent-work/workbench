@@ -124,7 +124,7 @@ var Module = fx.Module("business.computer",
 		infrastructure.NewGatewayConnections,
 		newApplication,
 	),
-	fx.Invoke(ensureCloud, registerHandlers),
+	fx.Invoke(ensureCloud, registerHandlers, bindEventHandlers),
 	fx.Provide(fx.Annotate(presenceSweeping, fx.ResultTags(runtimes.Tag))),
 )
 

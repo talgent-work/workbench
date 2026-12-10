@@ -2,17 +2,16 @@ package application
 
 import (
 	"context"
-	"time"
 
 	"github.com/talgent-work/workbench/internal/business/computer/domain"
 )
 
 // RemoveComputer removes one of the person's own Managed Computers for good;
-// another person's is not found. Its credential is revoked, and every Desk
-// on it leaves in the same commit, so none of its runs starts or waits on
-// it. Its machine's connection is ended by the next check of it, and Agent
-// takes the removal as the loss of every Work's execution environment on it.
-// Removing it again changes nothing.
+// another person's is not found. Its credential is revoked and it admits no
+// run from the commit on; every Desk on it then leaves through
+// VacateRemovedDesks. Its machine's connection is ended by the next check of
+// it, and Agent takes the removal as the loss of every Work's execution
+// environment on it. Removing it again changes nothing.
 func (a *Application) RemoveComputer(ctx context.Context, ownerID, computerID string) error {
 	removed := false
 	err := retryConcurrent(ctx, func() error {
@@ -33,15 +32,11 @@ func (a *Application) RemoveComputer(ctx context.Context, ownerID, computerID st
 			if len(events) == 0 {
 				return nil
 			}
-			left, err := a.vacateDesks(ctx, computer, now)
-			if err != nil {
-				return err
-			}
 			if err := a.computers.Save(ctx, computer); err != nil {
 				return err
 			}
 			removed = true
-			return a.events.DispatchAll(ctx, append(events, left...))
+			return a.events.DispatchAll(ctx, events)
 		})
 	})
 	if err == nil && removed {
@@ -50,29 +45,20 @@ func (a *Application) RemoveComputer(ctx context.Context, ownerID, computerID st
 	return err
 }
 
-// vacateDesks makes every Desk on a removed Computer leave, its room or its
-// place in line returning to the Computer (Vacate Removed Desks), and
-// returns the events of their leaving.
-func (a *Application) vacateDesks(ctx context.Context, computer *domain.Computer, now time.Time) ([]domain.Event, error) {
-	desks, err := a.desks.ListOpen(ctx, computer.ID)
+// VacateRemovedDesks applies Vacate Removed Desks once a Computer's removal
+// committed: every Desk still open on it leaves as LeaveDesk makes it, its
+// room or its place in line returning to the Computer in the same commit
+// (Atomic departure). A removed Computer seats nobody, and a Desk that
+// already left is not listed, so a repeated run changes nothing.
+func (a *Application) VacateRemovedDesks(ctx context.Context, removed domain.ComputerRemoved) error {
+	desks, err := a.desks.ListOpen(ctx, removed.ComputerID)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	var left []domain.Event
 	for _, desk := range desks {
-		desk.Leave(now)
-		events := desk.Events.Drain()
-		vacated, ok := lastVacated(events)
-		if !ok {
-			continue
+		if err := a.LeaveDesk(ctx, desk.ID); err != nil {
+			return err
 		}
-		if err := computer.FreeDesk(vacated); err != nil {
-			return nil, err
-		}
-		if err := a.desks.Save(ctx, desk); err != nil {
-			return nil, err
-		}
-		left = append(left, events...)
 	}
-	return left, nil
+	return nil
 }
