@@ -17,7 +17,7 @@ type Transactions interface {
 	// Within runs fn in a transaction of Agent's database, or in the one ctx
 	// already carries, such as the transaction in which an Inbox applies a
 	// message.
-	Within(ctx context.Context, fn func(context.Context) error) error
+	transaction.Transactor
 	// Dispatch dispatches events in the transaction ctx carries; outside one
 	// it fails.
 	Dispatch(ctx context.Context, events ...domain.Event) error
