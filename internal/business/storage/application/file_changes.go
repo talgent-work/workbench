@@ -5,6 +5,8 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/go-jimu/components/logging"
+
 	"github.com/talgent-work/workbench/internal/business/storage/domain"
 )
 
@@ -32,6 +34,6 @@ func (a *Application) fileChanged(ctx context.Context, directory domain.Director
 	if err != nil {
 		a.logger.ErrorContext(ctx, "storage file change not recorded; its message is lost",
 			slog.String("directory", directory.Key()), slog.String("file", name), slog.String("previous_file", previousName),
-			slog.String("operation", string(operation)), slog.Any("error", err))
+			slog.String("operation", string(operation)), logging.Error(err))
 	}
 }

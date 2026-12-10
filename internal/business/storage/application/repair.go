@@ -5,6 +5,8 @@ import (
 	"errors"
 	"log/slog"
 
+	"github.com/go-jimu/components/logging"
+
 	"github.com/talgent-work/workbench/internal/business/storage/domain"
 )
 
@@ -30,7 +32,7 @@ func (a *Application) RepairMappedView(ctx context.Context) error {
 			return err
 		}
 		if err := a.repairMapping(ctx, backend, mapping.Directory, mapping.Path); err != nil {
-			a.logger.WarnContext(ctx, "mapped path not repaired", slog.String("mapped_path", string(mapping.Path)), slog.Any("error", err))
+			a.logger.WarnContext(ctx, "mapped path not repaired", slog.String("mapped_path", string(mapping.Path)), logging.Error(err))
 			failures = append(failures, err)
 		}
 	}

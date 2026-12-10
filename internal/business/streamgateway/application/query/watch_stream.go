@@ -7,6 +7,8 @@ import (
 	"math/rand/v2"
 	"slices"
 	"time"
+
+	"github.com/go-jimu/components/logging"
 )
 
 type WatchStreamRequest struct {
@@ -183,7 +185,7 @@ func (w *WatchStream) readmit(ctx context.Context, stop context.CancelCauseFunc,
 			return
 		}
 		if err != nil && ctx.Err() == nil {
-			w.logger.WarnContext(ctx, "watch stream readmission unavailable", slog.String("agent_work_id", workID), slog.Any("error", err))
+			w.logger.WarnContext(ctx, "watch stream readmission unavailable", slog.String("agent_work_id", workID), logging.Error(err))
 		}
 	}
 }

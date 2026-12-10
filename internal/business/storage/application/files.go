@@ -4,9 +4,12 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"mime"
 	"path"
 	"time"
+
+	"github.com/go-jimu/components/logging"
 
 	"github.com/talgent-work/workbench/internal/business/storage/domain"
 )
@@ -272,7 +275,7 @@ func (a *Application) fileChange(ctx context.Context, backend DirectoryBackendPo
 // aligns them.
 func (a *Application) carriedOut(ctx context.Context, id domain.DirectoryID, err error) error {
 	if errors.Is(err, ErrMappedViewBehind) {
-		a.logger.WarnContext(ctx, "file change carried out; its mapped paths wait for the repair", "directory", id.Name, "error", err)
+		a.logger.WarnContext(ctx, "file change carried out; its mapped paths wait for the repair", slog.String("directory", id.Name), logging.Error(err))
 		return nil
 	}
 	return err

@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/go-jimu/components/logging"
 	natsgo "github.com/nats-io/nats.go"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
@@ -151,7 +152,7 @@ func (s *natsSubscription) receive(m *natsgo.Msg) {
 	}
 	payload, err := decodeFrame(kind, m.Data)
 	if err != nil {
-		s.logger.Warn("undecodable live frame", slog.String("kind", kind), slog.Any("error", err))
+		s.logger.Warn("undecodable live frame", slog.String("kind", kind), logging.Error(err))
 		return
 	}
 	if payload != nil {

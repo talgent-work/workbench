@@ -109,7 +109,7 @@ func (r *HubRegistry) build(ctx context.Context, workID string, entry *hubEntry)
 		// current ones end so their clients reconnect.
 		r.forget(workID, entry)
 		hub.end()
-		r.logger.Warn("live subscription ended", slog.String("agent_work_id", workID), slog.String("cause", "connection_closed"))
+		r.logger.WarnContext(ctx, "live subscription ended", slog.String("agent_work_id", workID), slog.String("cause", "connection_closed"))
 	}()
 }
 
