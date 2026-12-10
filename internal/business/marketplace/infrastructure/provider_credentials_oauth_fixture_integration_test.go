@@ -77,7 +77,7 @@ func newOAuthFixture(t *testing.T, client oauthprovider.Client, declaration doma
 	app := application.NewApplication(nil, nil, nil, persistence.NewProviderAuthorizationQueries(jdb), connections, application.ConnectorDependencies{})
 	mux := http.NewServeMux()
 	path, handler := "/"+marketplacepublicv1connect.MarketplaceServiceName+"/", connecttest.Handler(func(s *connect.Server) {
-		marketplacepublicv1connect.RegisterMarketplaceServiceHandler(s, transport.NewHandler(app, application.NewOwners(nil)))
+		marketplacepublicv1connect.RegisterMarketplaceServiceHandler(s, transport.NewHandler(app))
 	}, authn.NewPrincipalInterceptor())
 	mux.Handle(path, handler)
 	supplyPath, supplyHandler := "/"+marketplaceprivatev1connect.CredentialServiceName+"/", connecttest.Handler(func(s *connect.Server) {

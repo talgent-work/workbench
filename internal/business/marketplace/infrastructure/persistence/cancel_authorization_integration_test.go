@@ -66,10 +66,10 @@ func (p *cancellationAuthority) ObtainTargetCredential(context.Context, domain.C
 // declaredConnections are the Marketplace's personal connections in a
 // deployment declaring github, reached through the given GitHub parts and
 // authorization port.
-func declaredConnections(store application.AuthorizationStore, queries *ProviderAuthorizationQueries, github application.GitHubPort, tasks application.MarketplaceTaskQueuePort, port domain.ProviderAuthorizationPort) *application.PersonalConnections {
+func declaredConnections(store application.AuthorizationStore, queries *ProviderAuthorizationQueries, github application.GitHubPort, tasks application.MarketplaceTaskQueuePort, port domain.ProviderAuthorizationPort, owners *application.Owners) *application.PersonalConnections {
 	providers := providertest.Declarations{providertest.GitHub()}
 	return application.NewPersonalConnections(application.ConnectionDependencies{Authorizations: store, Queries: queries, Providers: providers, GitHub: github, Tasks: tasks,
-		Credentials: application.NewProviderCredentials(store, providers, onePort{port}, nil, application.CredentialTiming{})})
+		Credentials: application.NewProviderCredentials(store, providers, onePort{port}, nil, application.CredentialTiming{}), Owners: owners})
 }
 
 type onePort struct {
@@ -111,10 +111,10 @@ func TestCancelPersonalAuthorizationPersistsProviderOutcomeAndFencesRenewal(t *t
 	port := &cancellationAuthority{entered: make(chan struct{}, 2), confirm: make(chan bool, 2)}
 	reauthorization := &reauthorizationAuthority{}
 	store, changes := credentialChangesOn(t, jdb, repo)
-	connections := declaredConnections(store, NewProviderAuthorizationQueries(jdb), testGitHub{access: unobservableAccess{}, authority: reauthorization}, nil, port)
+	connections := declaredConnections(store, NewProviderAuthorizationQueries(jdb), testGitHub{access: unobservableAccess{}, authority: reauthorization}, nil, port, nil)
 	app := application.NewApplication(nil, nil, nil, nil, connections, application.ConnectorDependencies{})
 	path, handler := "/"+marketplacepublicv1connect.MarketplaceServiceName+"/", connecttest.Handler(func(s *connect.Server) {
-		marketplacepublicv1connect.RegisterMarketplaceServiceHandler(s, transport.NewHandler(app, application.NewOwners(nil)))
+		marketplacepublicv1connect.RegisterMarketplaceServiceHandler(s, transport.NewHandler(app))
 	}, authn.NewPrincipalInterceptor())
 	mux := http.NewServeMux()
 	mux.Handle(path, handler)

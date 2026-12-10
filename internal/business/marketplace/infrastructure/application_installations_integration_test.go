@@ -57,16 +57,16 @@ func setupApplications(t *testing.T) (*application.Application, marketplacepubli
 	require.NoError(t, err)
 	repository := infrastructure.NewInstalledPluginRepository(jdb)
 	connectors, serve := connectorDependencies(t, jdb)
-	app := application.NewApplication(repository, repository, catalogFixture{}, persistence.NewProviderAuthorizationQueries(jdb), declaredConnections(jdb), connectors)
-	serve(app)
 	owners := application.NewOwners(accountAnswers{
 		ownedApplication:   {ID: ownedApplication, OwnerID: applicationOwner},
 		removedApplication: {ID: removedApplication, OwnerID: applicationOwner, Removed: true},
 		otherApplication:   {ID: otherApplication, OwnerID: anotherPerson},
 	})
+	app := application.NewApplication(repository, repository, catalogFixture{}, persistence.NewProviderAuthorizationQueries(jdb), declaredConnections(jdb, owners), connectors)
+	serve(app)
 	mux := http.NewServeMux()
 	path, handler := "/"+marketplacepublicv1connect.MarketplaceServiceName+"/", connecttest.Handler(func(s *connect.Server) {
-		marketplacepublicv1connect.RegisterMarketplaceServiceHandler(s, transport.NewHandler(app, owners))
+		marketplacepublicv1connect.RegisterMarketplaceServiceHandler(s, transport.NewHandler(app))
 	}, authn.NewPrincipalInterceptor())
 	mux.Handle(path, handler)
 	selectionPath, selectionHandler := "/"+marketplaceprivatev1connect.SelectionServiceName+"/", connecttest.Handler(func(s *connect.Server) {

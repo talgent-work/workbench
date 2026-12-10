@@ -3,7 +3,6 @@ package application
 import (
 	"context"
 	"errors"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -14,10 +13,20 @@ type ProviderAuthorizationInfo struct {
 	ID, OwnerID, Provider, ProviderAccountID, ProviderLogin, Status string
 }
 
-func (a *PersonalConnections) CompletePersonalAuthorization(ctx context.Context, input CompleteProviderAuthorizationInput) (ProviderAuthorizationInfo, error) {
-	if strings.TrimSpace(input.OwnerID) == "" {
-		return ProviderAuthorizationInfo{}, ErrUnauthenticated
+// CompleteProviderAuthorization is the Provider's answer to an owner's
+// connection request: its one-use Code and the State the request began with.
+type CompleteProviderAuthorization struct {
+	Provider    domain.Provider
+	Code, State string
+	RedirectURI string
+}
+
+func (a *PersonalConnections) CompletePersonalAuthorization(ctx context.Context, requester Requester, complete CompleteProviderAuthorization) (ProviderAuthorizationInfo, error) {
+	owner, err := a.owners.Resolve(ctx, requester)
+	if err != nil {
+		return ProviderAuthorizationInfo{}, err
 	}
+	input := CompleteProviderAuthorizationInput{OwnerID: owner, Provider: complete.Provider, Code: complete.Code, State: complete.State, RedirectURI: complete.RedirectURI}
 	port, establishErr := a.establishment(input.Provider)
 	if establishErr != nil {
 		return ProviderAuthorizationInfo{}, establishErr

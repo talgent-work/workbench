@@ -49,7 +49,7 @@ func TestOwnersResolveWhoseAuthorizationsARequestReaches(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			owner, err := owners.Resolve(ctx, tc.caller, tc.application)
+			owner, err := owners.Resolve(ctx, application.Requester{Caller: tc.caller, ApplicationID: tc.application})
 			if tc.err != nil {
 				require.ErrorIs(t, err, tc.err)
 				return
@@ -61,7 +61,7 @@ func TestOwnersResolveWhoseAuthorizationsARequestReaches(t *testing.T) {
 }
 
 func TestOwnersResolveReportsAnUnavailableAccount(t *testing.T) {
-	_, err := application.NewOwners(ownership{}).Resolve(context.Background(), application.Caller{UserID: "alice"}, "broken")
+	_, err := application.NewOwners(ownership{}).Resolve(context.Background(), application.Requester{Caller: application.Caller{UserID: "alice"}, ApplicationID: "broken"})
 	require.Error(t, err)
 	require.NotErrorIs(t, err, domain.ErrPermissionDenied)
 }

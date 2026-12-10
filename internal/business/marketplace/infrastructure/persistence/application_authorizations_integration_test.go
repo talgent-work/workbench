@@ -72,15 +72,15 @@ func TestAnApplicationOwnerManagesTheApplicationsAuthorizations(t *testing.T) {
 	require.NoError(t, repo.Save(ctx, own))
 	port := &cancellationAuthority{entered: make(chan struct{}, 2), confirm: make(chan bool, 2)}
 	store, _ := credentialChangesOn(t, jdb, repo)
-	connections := declaredConnections(store, NewProviderAuthorizationQueries(jdb), testGitHub{access: unobservableAccess{}, authority: &reauthorizationAuthority{}}, nil, port)
-	app := application.NewApplication(nil, nil, nil, NewProviderAuthorizationQueries(jdb), connections, application.ConnectorDependencies{})
 	owners := application.NewOwners(knownApplications{
 		desk:    {ID: desk, OwnerID: owner},
 		billing: {ID: billing, OwnerID: other},
 		retired: {ID: retired, OwnerID: owner, Removed: true},
 	})
+	connections := declaredConnections(store, NewProviderAuthorizationQueries(jdb), testGitHub{access: unobservableAccess{}, authority: &reauthorizationAuthority{}}, nil, port, owners)
+	app := application.NewApplication(nil, nil, nil, NewProviderAuthorizationQueries(jdb), connections, application.ConnectorDependencies{})
 	path, handler := "/"+marketplacepublicv1connect.MarketplaceServiceName+"/", connecttest.Handler(func(s *connect.Server) {
-		marketplacepublicv1connect.RegisterMarketplaceServiceHandler(s, transport.NewHandler(app, owners))
+		marketplacepublicv1connect.RegisterMarketplaceServiceHandler(s, transport.NewHandler(app))
 	}, authn.NewPrincipalInterceptor())
 	mux := http.NewServeMux()
 	mux.Handle(path, handler)

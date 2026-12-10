@@ -8,9 +8,10 @@ import (
 	"github.com/talgent-work/workbench/internal/business/marketplace/domain"
 )
 
-func (a *PersonalConnections) CancelPersonalAuthorization(ctx context.Context, actor, authorizationID string) (query.PersonalAuthorization, error) {
-	if strings.TrimSpace(actor) == "" {
-		return query.PersonalAuthorization{}, ErrUnauthenticated
+func (a *PersonalConnections) CancelPersonalAuthorization(ctx context.Context, requester Requester, authorizationID string) (query.PersonalAuthorization, error) {
+	actor, err := a.owners.Resolve(ctx, requester)
+	if err != nil {
+		return query.PersonalAuthorization{}, err
 	}
 	if strings.TrimSpace(authorizationID) == "" {
 		return query.PersonalAuthorization{}, ErrInvalidQuery

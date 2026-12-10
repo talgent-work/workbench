@@ -15,6 +15,7 @@ type PersonalConnections struct {
 	oauth          OAuthProviderPort
 	tasks          MarketplaceTaskQueuePort
 	credentials    *ProviderCredentials
+	owners         *Owners
 }
 
 // ConnectionDependencies are what PersonalConnections works with; OAuth and
@@ -27,9 +28,16 @@ type ConnectionDependencies struct {
 	OAuth          OAuthProviderPort
 	Tasks          MarketplaceTaskQueuePort
 	Credentials    *ProviderCredentials
+	// Owners decides whose authorizations, installations and Connectors a
+	// request reaches; absent, a request reaches no Application a person
+	// names.
+	Owners *Owners
 }
 
 func NewPersonalConnections(dependencies ConnectionDependencies) *PersonalConnections {
+	if dependencies.Owners == nil {
+		dependencies.Owners = NewOwners(nil)
+	}
 	return &PersonalConnections{authorizations: dependencies.Authorizations, queries: dependencies.Queries, providers: dependencies.Providers,
-		github: dependencies.GitHub, oauth: dependencies.OAuth, tasks: dependencies.Tasks, credentials: dependencies.Credentials}
+		github: dependencies.GitHub, oauth: dependencies.OAuth, tasks: dependencies.Tasks, credentials: dependencies.Credentials, owners: dependencies.Owners}
 }

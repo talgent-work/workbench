@@ -2,7 +2,6 @@ package application
 
 import (
 	"context"
-	"strings"
 
 	"github.com/talgent-work/workbench/internal/business/marketplace/application/query"
 	"github.com/talgent-work/workbench/internal/business/marketplace/domain"
@@ -11,9 +10,10 @@ import (
 // ListPersonalAuthorizations lists the owner's authorization references, each
 // with the targets its declared Provider serves; a Provider the deployment no
 // longer declares serves none.
-func (a *Application) ListPersonalAuthorizations(ctx context.Context, actor string) ([]query.PersonalAuthorization, error) {
-	if strings.TrimSpace(actor) == "" {
-		return nil, ErrUnauthenticated
+func (a *Application) ListPersonalAuthorizations(ctx context.Context, requester Requester) ([]query.PersonalAuthorization, error) {
+	actor, err := a.owners.Resolve(ctx, requester)
+	if err != nil {
+		return nil, err
 	}
 	authorizations, err := a.authorizations.ListPersonalAuthorizations(ctx, actor)
 	if err != nil {

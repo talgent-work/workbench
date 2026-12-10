@@ -47,6 +47,25 @@ type MCPConfiguration struct {
 	Arguments   []string `validate:"max=32,dive,max=4096"`
 }
 
+// NewMCPConfiguration declares the server an owner connects a Connector to:
+// over "http" at url, or over "stdio" by starting command with arguments. It
+// never takes headers or environment, which carry credentials.
+func NewMCPConfiguration(transport, url, command string, arguments []string) (MCPConfiguration, error) {
+	var configuration MCPConfiguration
+	switch transport {
+	case "http":
+		configuration = MCPConfiguration{Type: "http", URL: url}
+	case "stdio":
+		configuration = MCPConfiguration{Type: "stdio", Command: command, Arguments: slices.Clone(arguments)}
+	default:
+		return MCPConfiguration{}, ErrInvalidConnector
+	}
+	if err := configuration.Validate(); err != nil {
+		return MCPConfiguration{}, err
+	}
+	return configuration, nil
+}
+
 func (c MCPConfiguration) Clone() MCPConfiguration {
 	c.Arguments = slices.Clone(c.Arguments)
 	c.Environment = maps.Clone(c.Environment)

@@ -7,11 +7,7 @@ import (
 )
 
 func (h *Handler) ListPersonalAuthorizations(ctx context.Context, request *marketplacepublicv1.ListPersonalAuthorizationsRequest) (*marketplacepublicv1.ListPersonalAuthorizationsResponse, error) {
-	actor, err := h.owner(ctx, request.GetApplicationId())
-	if err != nil {
-		return nil, mapConnectionError(err)
-	}
-	references, err := h.application.ListPersonalAuthorizations(ctx, actor)
+	references, err := h.application.ListPersonalAuthorizations(ctx, requester(ctx, request.GetApplicationId()))
 	if err != nil {
 		return nil, mapError(err)
 	}
@@ -23,11 +19,7 @@ func (h *Handler) ListPersonalAuthorizations(ctx context.Context, request *marke
 }
 
 func (h *Handler) CancelPersonalAuthorization(ctx context.Context, request *marketplacepublicv1.CancelPersonalAuthorizationRequest) (*marketplacepublicv1.CancelPersonalAuthorizationResponse, error) {
-	actor, err := h.owner(ctx, request.GetApplicationId())
-	if err != nil {
-		return nil, mapConnectionError(err)
-	}
-	reference, err := h.application.CancelPersonalAuthorization(ctx, actor, request.GetAuthorizationId())
+	reference, err := h.application.CancelPersonalAuthorization(ctx, requester(ctx, request.GetApplicationId()), request.GetAuthorizationId())
 	if err != nil {
 		return nil, mapConnectionError(err)
 	}

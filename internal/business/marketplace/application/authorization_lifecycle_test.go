@@ -2,10 +2,11 @@ package application
 
 import (
 	"context"
-	"github.com/talgent-work/workbench/internal/business/marketplace/domain"
-	"github.com/talgent-work/workbench/internal/pkg/authn"
 	"testing"
 	"time"
+
+	"github.com/talgent-work/workbench/internal/business/marketplace/domain"
+	"github.com/talgent-work/workbench/internal/pkg/authn"
 )
 
 // Completing provider authorization must persist the authorization under the
@@ -15,7 +16,7 @@ func TestApplication_CompleteProviderAuthorization_SavesActorScopedAuthorization
 	app.authorizer.authorization = mustAuthorization(t, "user-1", "octocat")
 
 	ctx := authn.WithAuthenticatedUser(context.Background(), authn.AuthenticatedUser{ID: "user-1"})
-	resp, err := app.CompletePersonalAuthorization(ctx, CompleteProviderAuthorizationInput{OwnerID: "user-1",
+	resp, err := app.CompletePersonalAuthorization(ctx, person("user-1"), CompleteProviderAuthorization{
 		Provider:    "github",
 		Code:        "code-1",
 		State:       "state-1",
@@ -47,7 +48,7 @@ func TestApplication_CompleteProviderAuthorization_ReplacesExistingAuthorization
 	app.authorizer.authorization.RefreshTokenExpiresAt = refreshExpiresAt
 
 	ctx := authn.WithAuthenticatedUser(context.Background(), authn.AuthenticatedUser{ID: "user-1"})
-	_, err := app.CompletePersonalAuthorization(ctx, CompleteProviderAuthorizationInput{OwnerID: "user-1",
+	_, err := app.CompletePersonalAuthorization(ctx, person("user-1"), CompleteProviderAuthorization{
 		Provider: "github",
 		Code:     "code-1",
 		State:    "state-1",
@@ -73,7 +74,7 @@ func TestApplication_GetProviderConnectionState_NoAuthorizationReturnsConnectAct
 	app := newTestApplication(t)
 
 	ctx := authn.WithAuthenticatedUser(context.Background(), authn.AuthenticatedUser{ID: "user-1"})
-	resp, err := app.GetPersonalConnection(ctx, "user-1", domain.ProviderGitHub)
+	resp, err := app.GetPersonalConnection(ctx, person("user-1"), domain.ProviderGitHub)
 	if err != nil {
 		t.Fatalf("GetProviderConnectionState: %v", err)
 	}
@@ -97,7 +98,7 @@ func TestApplication_GetProviderConnectionState_ActiveAuthorizationSurfacesCapab
 	app.authorizations.save(auth)
 
 	ctx := authn.WithAuthenticatedUser(context.Background(), authn.AuthenticatedUser{ID: "user-1"})
-	resp, err := app.GetPersonalConnection(ctx, "user-1", domain.ProviderGitHub)
+	resp, err := app.GetPersonalConnection(ctx, person("user-1"), domain.ProviderGitHub)
 	if err != nil {
 		t.Fatalf("GetProviderConnectionState: %v", err)
 	}
@@ -126,7 +127,7 @@ func TestApplication_GetProviderConnectionState_ActiveTransientFailureMapsRetryL
 	app.authorizations.save(auth)
 
 	ctx := authn.WithAuthenticatedUser(context.Background(), authn.AuthenticatedUser{ID: "user-1"})
-	resp, err := app.GetPersonalConnection(ctx, "user-1", domain.ProviderGitHub)
+	resp, err := app.GetPersonalConnection(ctx, person("user-1"), domain.ProviderGitHub)
 	if err != nil {
 		t.Fatalf("GetProviderConnectionState: %v", err)
 	}
@@ -181,7 +182,7 @@ func TestApplication_GetProviderConnectionState_DurableProviderStatesMapActionsA
 			app.authorizations.save(auth)
 
 			ctx := authn.WithAuthenticatedUser(context.Background(), authn.AuthenticatedUser{ID: "user-1"})
-			resp, err := app.GetPersonalConnection(ctx, "user-1", domain.ProviderGitHub)
+			resp, err := app.GetPersonalConnection(ctx, person("user-1"), domain.ProviderGitHub)
 			if err != nil {
 				t.Fatalf("GetProviderConnectionState: %v", err)
 			}

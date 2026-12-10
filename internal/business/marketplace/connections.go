@@ -124,9 +124,10 @@ var ConnectionsModule = fx.Module(
 		return tokenmaintenance.NewRefreshScan(authorizations, candidates, enqueuer, cfg, time.Now)
 	}),
 	fx.Provide(func(store application.AuthorizationStore, queries query.ProviderAuthorizationQueryRepository, providers application.ProviderDeclarations,
-		github application.GitHubPort, oauth application.OAuthProviderPort, tasks application.MarketplaceTaskQueuePort, credentials *application.ProviderCredentials) *application.PersonalConnections {
+		github application.GitHubPort, oauth application.OAuthProviderPort, tasks application.MarketplaceTaskQueuePort, credentials *application.ProviderCredentials,
+		owners *application.Owners) *application.PersonalConnections {
 		return application.NewPersonalConnections(application.ConnectionDependencies{Authorizations: store, Queries: queries, Providers: providers,
-			GitHub: github, OAuth: oauth, Tasks: tasks, Credentials: credentials})
+			GitHub: github, OAuth: oauth, Tasks: tasks, Credentials: credentials, Owners: owners})
 	}),
 	TaskqueueModule,
 	fx.Invoke(func(params connectionHandlerParams) {

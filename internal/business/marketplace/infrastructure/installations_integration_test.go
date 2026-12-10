@@ -78,10 +78,10 @@ func setupWithCatalog(t *testing.T, catalog application.PluginCatalogQueryReposi
 	require.NoError(t, err)
 	repository := infrastructure.NewInstalledPluginRepository(jdb)
 	connectors, serve := connectorDependencies(t, jdb)
-	app := application.NewApplication(repository, repository, catalog, persistence.NewProviderAuthorizationQueries(jdb), declaredConnections(jdb), connectors)
+	app := application.NewApplication(repository, repository, catalog, persistence.NewProviderAuthorizationQueries(jdb), declaredConnections(jdb, nil), connectors)
 	serve(app)
 	path, handler := "/"+marketplacepublicv1connect.MarketplaceServiceName+"/", connecttest.Handler(func(s *connect.Server) {
-		marketplacepublicv1connect.RegisterMarketplaceServiceHandler(s, transport.NewHandler(app, application.NewOwners(nil)))
+		marketplacepublicv1connect.RegisterMarketplaceServiceHandler(s, transport.NewHandler(app))
 	}, authn.NewPrincipalInterceptor())
 	mux := http.NewServeMux()
 	mux.Handle(path, handler)
@@ -176,7 +176,7 @@ func TestPersonalInstallationConcurrencyAndPagination(t *testing.T) {
 	results := make(chan error, 8)
 	for range 8 {
 		wg.Go(func() {
-			_, err := app.Install(ctx, application.InstallPlugin{OwnerID: "owner", Slug: "reviewer"})
+			_, err := app.Install(ctx, person("owner"), application.InstallPlugin{Slug: "reviewer"})
 			results <- err
 		})
 	}
@@ -199,16 +199,16 @@ func TestPersonalInstallationConcurrencyAndPagination(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, repository.Save(ctx, plugin))
 	}
-	first, err := app.ListInstallations(ctx, "owner", "", 2)
+	first, err := app.ListInstallations(ctx, person("owner"), "", 2)
 	require.NoError(t, err)
 	require.Equal(t, "alpha", first.Plugins[0].Slug)
 	require.Equal(t, "omega", first.Plugins[1].Slug)
-	last, err := app.ListInstallations(ctx, "owner", first.NextCursor, 2)
+	last, err := app.ListInstallations(ctx, person("owner"), first.NextCursor, 2)
 	require.NoError(t, err)
 	require.Len(t, last.Plugins, 1)
 	require.Equal(t, "reviewer", last.Plugins[0].Slug)
 	require.Empty(t, last.NextCursor)
-	other, err := app.ListInstallations(ctx, "other", "", 2)
+	other, err := app.ListInstallations(ctx, person("other"), "", 2)
 	require.NoError(t, err)
 	require.Empty(t, other.Plugins)
 }
@@ -260,7 +260,12 @@ func (publisherNames) ApplicationName(_ context.Context, id string) (string, err
 	return "Application " + id[len(id)-2:], nil
 }
 
-func declaredConnections(db *jimuxorm.DB) *application.PersonalConnections {
+func declaredConnections(db *jimuxorm.DB, owners *application.Owners) *application.PersonalConnections {
 	return application.NewPersonalConnections(application.ConnectionDependencies{Authorizations: persistence.NewProviderAuthorizations(db),
-		Queries: persistence.NewProviderAuthorizationQueries(db), Providers: providertest.Declarations{providertest.GitHub(), providertest.Enterprise()}})
+		Queries: persistence.NewProviderAuthorizationQueries(db), Providers: providertest.Declarations{providertest.GitHub(), providertest.Enterprise()}, Owners: owners})
+}
+
+// person is a request a person makes for their own.
+func person(id string) application.Requester {
+	return application.Requester{Caller: application.Caller{UserID: id}}
 }
