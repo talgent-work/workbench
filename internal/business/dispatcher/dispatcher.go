@@ -28,7 +28,7 @@ type InstanceID string
 
 type GRPCAddr string
 
-var Module = fx.Module("domain.dispatcher",
+var Module = fx.Module("business.dispatcher",
 	nativeExecutionModule,
 	fx.Provide(newOwnership),
 	fx.Provide(fx.Annotate(dispatcherredis.NewInputBuffer, fx.As(fx.Self()), fx.As(new(command.InputBuffer)))),
