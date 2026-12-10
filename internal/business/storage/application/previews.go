@@ -255,9 +255,14 @@ func (a *Application) readPreviewCopy(ctx context.Context, grant AccessGrant) (O
 	if err != nil {
 		return OpenedFile{}, err
 	}
-	name := grant.Path[:len(grant.Path)-len(path.Ext(grant.Path))] + ".pdf"
+	name := path.Base(grant.Path)
+	position, err := domain.NewFilePosition(grant.Directory, name[:len(name)-len(path.Ext(name))]+".pdf")
+	if err != nil {
+		content.Close()
+		return OpenedFile{}, ErrInvalidLink
+	}
 	return OpenedFile{Content: content, File: StoredFile{
-		Position: domain.FilePosition{Directory: grant.Directory, Name: name}, SizeBytes: size, ModifiedAt: current.MadeAt,
+		Position: position, SizeBytes: size, ModifiedAt: current.MadeAt,
 		Attributes: FileAttributes{ContentType: "application/pdf", ContentDigest: key.Digest},
 	}}, nil
 }

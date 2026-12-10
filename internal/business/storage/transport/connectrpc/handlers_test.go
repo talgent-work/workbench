@@ -81,6 +81,19 @@ func TestContentExpectationFromTheContract(t *testing.T) {
 	require.ErrorIs(t, err, domain.ErrInvalidContentRevision)
 }
 
+// A content file's path is admitted as a clean relative path before the
+// replacement starts.
+func TestContentFilesFromTheContract(t *testing.T) {
+	files, err := contentFilesFromProto([]*storageprivatev1.ContentFile{{Path: "pages/payments.md", Content: []byte("x")}})
+	require.NoError(t, err)
+	require.Equal(t, []application.ContentFile{{Path: "pages/payments.md", Content: []byte("x")}}, files)
+
+	for _, path := range []string{"", "../x", "/abs", "a//b"} {
+		_, err := contentFilesFromProto([]*storageprivatev1.ContentFile{{Path: path}})
+		require.ErrorIs(t, err, domain.ErrInvalidContentPath, path)
+	}
+}
+
 // An Artifact command refuses in the public contract's vocabulary: a reason
 // it names keeps its detail, a private-only one travels without one.
 func TestArtifactRefusalsSpeakThePublicContract(t *testing.T) {

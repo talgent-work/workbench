@@ -130,6 +130,7 @@ func TestPreviewCopyIsRenderedOnceOnOpening(t *testing.T) {
 	require.Equal(t, "%PDF-1.7 rendered", body)
 	require.Equal(t, "application/pdf", header.Get("Content-Type"))
 	require.True(t, strings.HasPrefix(header.Get("Content-Disposition"), "inline"))
+	require.Contains(t, header.Get("Content-Disposition"), "filename=letter.pdf", "the copy is served under the file's name with a .pdf extension")
 	require.Equal(t, []string{f.files(caseInputs)["letter.docx"].Attributes.ContentDigest + ".pdf"}, previewEntries(t, f))
 
 	link, err := f.app.IssueAccessLink(t.Context(), at(caseInputs, "letter.docx"), true)

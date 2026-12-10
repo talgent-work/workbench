@@ -185,7 +185,12 @@ func (a *Application) readWorkspaceFile(ctx context.Context, backend DirectoryBa
 		opened.Content.Close()
 		return OpenedFile{}, ErrContentChanged
 	}
+	position, err := domain.NewFilePosition(grant.Directory, path.Base(grant.Path))
+	if err != nil {
+		opened.Content.Close()
+		return OpenedFile{}, ErrInvalidLink
+	}
 	return OpenedFile{Content: opened.Content, File: StoredFile{
-		Position: domain.FilePosition{Directory: grant.Directory, Name: path.Base(grant.Path)}, SizeBytes: opened.SizeBytes, ModifiedAt: opened.ModifiedAt,
+		Position: position, SizeBytes: opened.SizeBytes, ModifiedAt: opened.ModifiedAt,
 	}}, nil
 }
