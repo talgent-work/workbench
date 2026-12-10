@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/samber/oops"
 	"github.com/talgent-work/workbench/internal/business/marketplace/application/query"
 	"github.com/talgent-work/workbench/internal/business/marketplace/domain"
 )
@@ -58,7 +59,7 @@ func (a *Application) EstablishPlatformConnector(ctx context.Context, publicatio
 	}
 	for attempt := 0; attempt < 3; attempt++ {
 		if err := ctx.Err(); err != nil {
-			return err
+			return oops.Wrap(err)
 		}
 		connector, err := a.connectors.GetPlatform(ctx, publication.Name)
 		switch {

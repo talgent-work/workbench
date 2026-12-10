@@ -7,7 +7,6 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
-	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -19,6 +18,7 @@ import (
 	"github.com/go-jimu/components/event"
 	"github.com/go-jimu/components/transaction"
 	jimuxorm "github.com/go-jimu/contrib/transaction/xorm"
+	"github.com/samber/oops"
 	"go.uber.org/fx"
 
 	"github.com/talgent-work/contracts/gen/go/account/private/v1/accountprivatev1connect"
@@ -119,24 +119,24 @@ func (c Config) policy() (policy, error) {
 	} {
 		parsed, err := time.ParseDuration(strings.TrimSpace(field.raw))
 		if err != nil || parsed <= 0 {
-			return policy{}, fmt.Errorf("account config: %s must be a positive duration", field.name)
+			return policy{}, oops.Errorf("account config: %s must be a positive duration", field.name)
 		}
 		*field.target = parsed
 	}
 	if p.lifetimes.Access > p.lifetimes.Sliding || p.lifetimes.Sliding > p.lifetimes.Absolute {
-		return policy{}, errors.New("account config: lifetimes must satisfy access <= sliding <= absolute")
+		return policy{}, oops.New("account config: lifetimes must satisfy access <= sliding <= absolute")
 	}
 	if p.lifetimes.Replay > p.lifetimes.Access {
-		return policy{}, errors.New("account config: session-refresh-replay must not be longer than access-token-lifetime")
+		return policy{}, oops.New("account config: session-refresh-replay must not be longer than access-token-lifetime")
 	}
 	if p.agentToken < p.lifetimes.Access {
-		return policy{}, errors.New("account config: agent-token-lifetime must not be shorter than access-token-lifetime")
+		return policy{}, oops.New("account config: agent-token-lifetime must not be shorter than access-token-lifetime")
 	}
 	// An Application's token is short like a person's: the entry verifies it
 	// without calling Account, so its lifetime bounds how long a revoked
 	// Client Secret or a removed Application keeps passing.
 	if p.applicationToken > p.lifetimes.Access {
-		return policy{}, errors.New("account config: application-token-lifetime must not be longer than access-token-lifetime")
+		return policy{}, oops.New("account config: application-token-lifetime must not be longer than access-token-lifetime")
 	}
 	return p, nil
 }
@@ -147,7 +147,7 @@ func (c Config) Validate() error {
 		return err
 	}
 	if strings.TrimSpace(c.MasterKeyPath) == "" {
-		return errors.New("account config: master-key-path is required")
+		return oops.New("account config: master-key-path is required")
 	}
 	return nil
 }
@@ -159,7 +159,7 @@ func readMasterKey(path string) ([]byte, error) {
 	}
 	key, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(raw)))
 	if err != nil || len(key) != 32 {
-		return nil, errors.New("account master key must be 32 base64-encoded bytes")
+		return nil, oops.New("account master key must be 32 base64-encoded bytes")
 	}
 	return key, nil
 }

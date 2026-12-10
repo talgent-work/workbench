@@ -1,12 +1,12 @@
 package marketplace
 
 import (
-	"errors"
 	"log/slog"
 	"time"
 
 	"connectrpc.com/connect/v2"
 	componenttask "github.com/go-jimu/components/task"
+	"github.com/samber/oops"
 	"github.com/talgent-work/contracts/gen/go/marketplace/private/v1/marketplaceprivatev1connect"
 	"github.com/talgent-work/workbench/internal/business/marketplace/application"
 	catalogtask "github.com/talgent-work/workbench/internal/business/marketplace/application/task"
@@ -31,7 +31,7 @@ func (c SynchronizationConfig) Validate() error {
 		return nil
 	}
 	if c.IntervalSeconds <= 0 || c.TimeoutSeconds <= 0 || c.TimeoutSeconds >= c.IntervalSeconds {
-		return errors.New("marketplace: positive sync timeout shorter than interval required")
+		return oops.New("marketplace: positive sync timeout shorter than interval required")
 	}
 	return c.Acquisition.Validate()
 }

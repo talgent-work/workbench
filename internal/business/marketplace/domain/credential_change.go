@@ -1,11 +1,10 @@
 package domain
 
 import (
-	"errors"
-	"fmt"
 	"time"
 
 	domainevent "github.com/go-jimu/components/event"
+	"github.com/samber/oops"
 
 	"github.com/talgent-work/workbench/internal/pkg/occurrence"
 )
@@ -39,10 +38,10 @@ func (e CredentialChanged) Validate() error {
 	switch e.Change {
 	case CredentialRenewed, CredentialReauthorized, CredentialRevoked, CredentialReconnectRequired:
 	default:
-		return fmt.Errorf("marketplace: unknown credential change %q", e.Change)
+		return oops.Errorf("marketplace: unknown credential change %q", e.Change)
 	}
 	if e.AuthorizationID == "" {
-		return errors.New("marketplace: a credential change names its authorization")
+		return oops.New("marketplace: a credential change names its authorization")
 	}
 	return nil
 }

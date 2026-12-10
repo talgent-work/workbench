@@ -1,7 +1,6 @@
 package marketplace
 
 import (
-	"errors"
 	"log/slog"
 	"net/http"
 	"path/filepath"
@@ -11,6 +10,7 @@ import (
 	"github.com/go-jimu/components/event"
 	"github.com/go-jimu/components/transaction"
 	jimuxorm "github.com/go-jimu/contrib/transaction/xorm"
+	"github.com/samber/oops"
 	"github.com/talgent-work/contracts/gen/go/marketplace/private/v1/marketplaceprivatev1connect"
 	"github.com/talgent-work/contracts/gen/go/marketplace/public/v1/marketplacepublicv1connect"
 	"github.com/talgent-work/workbench/internal/business/marketplace/application"
@@ -57,7 +57,7 @@ func (c Config) Validate() error {
 		return err
 	}
 	if !filepath.IsAbs(c.Directory) || strings.TrimSpace(c.Name) == "" || strings.TrimSpace(c.Owner) == "" {
-		return errors.New("marketplace: absolute catalog directory, name and owner are required")
+		return oops.New("marketplace: absolute catalog directory, name and owner are required")
 	}
 	return nil
 }

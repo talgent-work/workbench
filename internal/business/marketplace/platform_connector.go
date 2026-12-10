@@ -2,7 +2,6 @@ package marketplace
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -12,6 +11,7 @@ import (
 
 	"go.uber.org/fx"
 
+	"github.com/samber/oops"
 	"github.com/talgent-work/workbench/internal/business/marketplace/application"
 	"github.com/talgent-work/workbench/internal/business/marketplace/domain"
 )
@@ -51,7 +51,7 @@ type PlatformConnectorConfig struct {
 func (c PlatformConnectorConfig) publication() (application.PlatformConnector, error) {
 	address, err := url.Parse(strings.TrimRight(strings.TrimSpace(c.GatewayAddress), "/"))
 	if err != nil || (address.Scheme != "http" && address.Scheme != "https") || address.Host == "" || address.RawQuery != "" || address.Fragment != "" {
-		return application.PlatformConnector{}, errors.New("marketplace: the platform Connector needs the Gateway's address")
+		return application.PlatformConnector{}, oops.New("marketplace: the platform Connector needs the Gateway's address")
 	}
 	// The sandbox's Credential Proxy adds the Work's Identity Token to every
 	// request to the Gateway; the configuration names none.
@@ -93,7 +93,7 @@ func connectorPublications(config Config) ([]application.PlatformConnector, erro
 		entry := config.Connectors[name]
 		provider, declared := config.Providers[entry.Provider]
 		if !declared {
-			return nil, fmt.Errorf("marketplace: Connector %s names Provider %q, which is not declared", name, entry.Provider)
+			return nil, oops.Errorf("marketplace: Connector %s names Provider %q, which is not declared", name, entry.Provider)
 		}
 		if enabled, err := provider.enabled(entry.Provider); err != nil || !enabled {
 			if err != nil {

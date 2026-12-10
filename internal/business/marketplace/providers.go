@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/samber/oops"
 	"github.com/talgent-work/workbench/internal/business/marketplace/application"
 	"github.com/talgent-work/workbench/internal/business/marketplace/domain"
 	scmgithub "github.com/talgent-work/workbench/internal/business/marketplace/infrastructure/github"
@@ -55,7 +56,7 @@ func (c ProviderConfig) enabled(name string) (bool, error) {
 	}
 	enabled, err := strconv.ParseBool(strings.TrimSpace(c.Enabled))
 	if err != nil {
-		return false, fmt.Errorf("marketplace: Provider %s: enabled must be boolean", name)
+		return false, oops.Errorf("marketplace: Provider %s: enabled must be boolean", name)
 	}
 	return enabled, nil
 }
@@ -85,7 +86,7 @@ func (c ProviderConfig) declaration(name string) (domain.ProviderDeclaration, er
 		return domain.ProviderDeclaration{}, fmt.Errorf("marketplace: Provider %s: %w", name, err)
 	}
 	if name == string(domain.ProviderGitHub) && declaration.Derivation != domain.SharedTargetCredential {
-		return domain.ProviderDeclaration{}, fmt.Errorf("marketplace: Provider github takes shared target credentials")
+		return domain.ProviderDeclaration{}, oops.Errorf("marketplace: Provider github takes shared target credentials")
 	}
 	return declaration, nil
 }
@@ -124,7 +125,7 @@ func newProviderCatalog(config Config) (*providerCatalog, error) {
 		// One target name means one Vault credential in a Work.
 		for _, target := range declaration.Targets {
 			if owner, taken := targets[target.Name]; taken {
-				return nil, fmt.Errorf("marketplace: target %s is declared by Providers %s and %s", target.Name, owner, name)
+				return nil, oops.Errorf("marketplace: target %s is declared by Providers %s and %s", target.Name, owner, name)
 			}
 			targets[target.Name] = name
 		}
@@ -133,7 +134,7 @@ func newProviderCatalog(config Config) (*providerCatalog, error) {
 		for target, config := range provider.Targets {
 			resource := strings.TrimSpace(config.Resource)
 			if (declaration.Derivation == domain.PerTargetCredential) != (resource != "") {
-				return nil, fmt.Errorf("marketplace: Provider %s: target %s names a resource exactly when target credentials are per-target", name, target)
+				return nil, oops.Errorf("marketplace: Provider %s: target %s names a resource exactly when target credentials are per-target", name, target)
 			}
 			if resource != "" {
 				if client.TargetResources == nil {
@@ -188,7 +189,7 @@ func (c *providerCatalog) gitHub(adapter scmgithub.Config, cipherKey string) (sc
 		for _, target := range declaration.Targets {
 			for _, host := range target.Hosts {
 				if !adapter.MaySendCredentialTo(string(host)) {
-					return scmgithub.Config{}, fmt.Errorf("marketplace: the github Provider's App is not on GitHub.com, yet target %s reaches %s", target.Name, host)
+					return scmgithub.Config{}, oops.Errorf("marketplace: the github Provider's App is not on GitHub.com, yet target %s reaches %s", target.Name, host)
 				}
 			}
 		}
