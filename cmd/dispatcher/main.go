@@ -45,6 +45,10 @@ func main() {
 	if opt.InstanceID == "" {
 		opt.InstanceID = dispatcher.InstanceID("disp-" + uuid.Must(uuid.NewV7()).String()[:8])
 	}
+	if err := validateOption(opt); err != nil {
+		slog.Error("invalid configuration", logging.Error(err))
+		os.Exit(1)
+	}
 
 	app := fx.New(
 		lifecyclelog.Option,
