@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 
+	"github.com/talgent-work/workbench/internal/business/agent/application/command"
 	"github.com/talgent-work/workbench/internal/business/agent/application/query"
 	agenttask "github.com/talgent-work/workbench/internal/business/agent/application/task"
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
@@ -13,17 +14,15 @@ import (
 const ApplicationRemovedConsumer = "agent.application-removed"
 
 // ApplicationRemoved follows Account's fact that an Application was removed
-// for good (Close removed Application's Works): each Work the Application owns
-// that is not closed yet gets its own close task, keyed by the Work, so a
-// repeated or reordered fact queues nothing twice. Agent keeps no obligation
-// for these closes: a lost fact leaves the Works open, undrivable, until
-// their idle timeout stops them.
-//
-// The removal is recorded on the Application's Agent in the message's Inbox
-// transaction, whose message ID it is given, and the closes are queued in
-// it, after the record their tasks check: a queue that fails rolls the
-// record back for the message's retry, which queues again under the same
-// keys. A definition changed concurrently fails the message, which the
+// for good (Close removed Application's Works): the removal is recorded on
+// the Application's Agent in the message's Inbox transaction, whose message
+// ID it is given, together with ApplicationRemovalRecorded, whose must-run
+// handler queues the closes after commit. Each Work the Application owns that
+// is not closed yet then gets its own close task, keyed by the Work, so a
+// repeated or reordered fact queues nothing twice, and a removal that rolls
+// back queues nothing. Agent keeps no obligation for these closes: a lost
+// fact leaves the Works open, undrivable, until their idle timeout stops
+// them. A definition changed concurrently fails the message, which the
 // consumer retries in a new transaction.
 func (r *Recovery) ApplicationRemoved(ctx context.Context, messageID, applicationID string) error {
 	applicationID = strings.TrimSpace(applicationID)
@@ -36,20 +35,19 @@ func (r *Recovery) ApplicationRemoved(ctx context.Context, messageID, applicatio
 		return err
 	}
 	_, err = r.inbox.Within(ctx, ApplicationRemovedConsumer, messageID, func(ctx context.Context) error {
-		// First the Application stops acting as its Agent's Owner, so no
-		// stream, read or control it still holds is admitted again; then its
-		// Works close.
-		if err := r.recordApplicationRemoved(ctx, found.AgentID); err != nil {
-			return err
-		}
-		return r.closeApplicationWorks(ctx, applicationID)
+		// The Application stops acting as its Agent's Owner first, so no
+		// stream, read or control it still holds is admitted again; its Works
+		// close once the removal committed.
+		return r.recordApplicationRemoved(ctx, found.AgentID)
 	})
 	return err
 }
 
-// closeApplicationWorks queues the close of every unclosed Work the
-// Application owns, each keyed by its Work.
-func (r *Recovery) closeApplicationWorks(ctx context.Context, applicationID string) error {
+// CloseApplicationWorks queues the close of every unclosed Work of the
+// removed Application, each keyed by its Work, as ApplicationRemovalRecorded
+// asks.
+func (r *Recovery) CloseApplicationWorks(ctx context.Context, removed domain.ApplicationRemovalRecorded) error {
+	applicationID := removed.ApplicationID
 	unclosed := false
 	list := func(ctx context.Context, after string, limit int) ([]string, error) {
 		works, err := r.app.WorkQueries.ListWorkViews(ctx, query.WorkListFilter{AgentOwner: applicationID, Archived: &unclosed, AfterID: after, Limit: limit})
@@ -70,17 +68,23 @@ func (r *Recovery) closeApplicationWorks(ctx context.Context, applicationID stri
 }
 
 // recordApplicationRemoved records the removal on the Application's Agent
-// (Removed Application admits nothing) once.
+// (Removed Application admits nothing) once, and dispatches the request for
+// its Works' closes every time.
 func (r *Recovery) recordApplicationRemoved(ctx context.Context, agentID string) error {
 	definition, err := r.app.Definitions.Get(ctx, agentID)
 	if err != nil {
 		return err
 	}
 	changed, err := definition.RecordApplicationRemoved()
-	if err != nil || !changed {
+	if err != nil {
 		return err
 	}
-	return r.app.Definitions.Save(ctx, definition)
+	if changed {
+		if err := r.app.Definitions.Save(ctx, definition); err != nil {
+			return err
+		}
+	}
+	return command.DispatchRecorded(ctx, r.app.Transactions, definition.Events)
 }
 
 // CloseRemovedApplicationWork closes one Work of a removed Application, as its

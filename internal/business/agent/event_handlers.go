@@ -35,6 +35,7 @@ const (
 	handlerWakeClosureOnExecutionEnded = "agent.wake-closure-on-execution-ended"
 	handlerWakeClosureOnClosing        = "agent.wake-closure-on-closing"
 	handlerRequestWorkReclamation      = "agent.request-work-reclamation"
+	handlerCloseRemovedApplicationWork = "agent.close-removed-application-works"
 )
 
 // OutboxTag names Agent's Outbox for RecoveryModule, which binds the
@@ -92,18 +93,22 @@ type recoveryHandlerDependencies struct {
 	fx.In
 	Outbox   *outbox.Outbox `name:"agent"`
 	Recovery eventhandler.WorkRecovery
+	Removed  eventhandler.RemovedApplicationWorks
 	Logger   *slog.Logger
 }
 
 // bindRecoveryHandlers binds the handlers whose effect is a recovery task:
-// the consequences of closing a Work and its reclamation request.
+// the consequences of closing a Work, its reclamation request, and the
+// closes of a removed Application's Works.
 func bindRecoveryHandlers(in recoveryHandlerDependencies) error {
 	closures := eventhandler.NewWorkClosures(in.Recovery)
 	reclamations := eventhandler.NewWorkReclamations(in.Recovery)
+	removed := eventhandler.NewRemovedApplicationCloses(in.Removed)
 	return errors.Join(
 		bindHandler(in.Outbox, in.Logger, handlerWakeClosureOnExecutionEnded, closures.ExecutionEnded),
 		bindHandler(in.Outbox, in.Logger, handlerWakeClosureOnClosing, closures.ClosingEntered),
 		bindHandler(in.Outbox, in.Logger, handlerRequestWorkReclamation, reclamations.Handle),
+		bindHandler(in.Outbox, in.Logger, handlerCloseRemovedApplicationWork, removed.Handle),
 	)
 }
 

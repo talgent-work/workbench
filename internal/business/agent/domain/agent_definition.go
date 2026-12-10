@@ -176,6 +176,9 @@ type AgentDefinition struct {
 	// as no Owner (Removed Application admits nothing).
 	ApplicationRemoved bool
 	Version            int `validate:"gte=0"`
+	// Events are the events recorded since the definition was loaded; the
+	// use case that saves it dispatches them in the same transaction.
+	Events EventCollection
 }
 
 func NewAgentDefinition(input AgentDefinitionInput) (*AgentDefinition, error) {
@@ -247,11 +250,18 @@ func AdmittedOwners(owners []string, applicationRemoved bool) []string {
 
 // RecordApplicationRemoved records that the Application owning this
 // definition was removed, reporting whether that changed it; repeating it
-// changes nothing. Only an Application's Agent has an Application to lose.
+// changes nothing. Each call, a repeated one too, records
+// ApplicationRemovalRecorded, which asks again for the closes of the Works
+// still unclosed. Only an Application's Agent has an Application to lose.
 func (a *AgentDefinition) RecordApplicationRemoved() (bool, error) {
-	if a.OwningApplication() == "" {
+	application := a.OwningApplication()
+	if application == "" {
 		return false, fmt.Errorf("%w: no Application owns this Agent", ErrInvalidAgentDefinition)
 	}
+	if a.Events == nil {
+		a.Events = NewEventCollection()
+	}
+	a.Events.Add(name(ApplicationRemovalRecorded{AgentID: a.ID, ApplicationID: application}))
 	if a.ApplicationRemoved {
 		return false, nil
 	}

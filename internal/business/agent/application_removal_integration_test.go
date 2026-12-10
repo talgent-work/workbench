@@ -6,8 +6,10 @@ import (
 	"context"
 	"sync"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect/v2"
+	"github.com/go-jimu/components/event/outbox"
 	integrationmessage "github.com/go-jimu/components/message"
 	componenttask "github.com/go-jimu/components/task"
 	"github.com/google/uuid"
@@ -15,10 +17,13 @@ import (
 	accountintegrationv1 "github.com/talgent-work/contracts/gen/go/account/integration/v1"
 	agentprivatev1 "github.com/talgent-work/contracts/gen/go/agent/private/v1"
 	agentpublicv1 "github.com/talgent-work/contracts/gen/go/agent/public/v1"
+	"go.uber.org/fx"
 
+	"github.com/talgent-work/workbench/internal/business/agent"
 	"github.com/talgent-work/workbench/internal/business/agent/application"
 	"github.com/talgent-work/workbench/internal/business/agent/application/access"
 	"github.com/talgent-work/workbench/internal/business/agent/application/command/commandtest"
+	"github.com/talgent-work/workbench/internal/business/agent/application/eventhandler"
 	agenttask "github.com/talgent-work/workbench/internal/business/agent/application/task"
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
 	"github.com/talgent-work/workbench/internal/business/agent/transport/messagehandler"
@@ -43,9 +48,19 @@ func (q *queuedTasks) Enqueue(_ context.Context, task componenttask.Task, opts .
 
 // Account's Application Removed queues one bounded close per unclosed Work of
 // that Application, and nothing for another Application's or a person's
-// Work; each close stops a running Work first, as any close does.
+// Work; each close stops a running Work first, as any close does. The closes
+// are queued by the must-run handler of the removal's event, after the
+// removal committed, never inside its transaction.
 func TestARemovedApplicationsWorksAreClosed(t *testing.T) {
-	m := newLifecycleModule(t).start()
+	m := newLifecycleModule(t)
+	recorded := make(chan domain.ApplicationRemovalRecorded, 4)
+	m.options = append(m.options, fx.Invoke(fx.Annotate(func(ob *outbox.Outbox) error {
+		return outbox.Bind(ob, "agent.test-application-removal-recorded", func(_ context.Context, removed domain.ApplicationRemovalRecorded) error {
+			recorded <- removed
+			return nil
+		})
+	}, fx.ParamTags(agent.OutboxTag))))
+	m.start()
 	desk, billing := m.as("application", supportDesk), m.as("application", billingBot)
 	person := m.as("user", uuid.NewString())
 
@@ -76,6 +91,7 @@ func TestARemovedApplicationsWorksAreClosed(t *testing.T) {
 
 	queued := &queuedTasks{}
 	recovery := application.NewRecovery(m.app, queued, &commandtest.ObjectTasks{}, nil, nil, nil, nil, nil, m.inbox)
+	closes := eventhandler.NewRemovedApplicationCloses(recovery)
 	payload := &accountintegrationv1.ApplicationRemovedV1{EventId: uuid.NewString(), ApplicationId: supportDesk}
 	fact, err := integrationmessage.New(integrationmessage.KindOf(payload), payload, integrationmessage.WithKey(supportDesk))
 	require.NoError(t, err)
@@ -85,6 +101,9 @@ func TestARemovedApplicationsWorksAreClosed(t *testing.T) {
 	applied, err := m.db.Table("agent_inbox_records").Where("consumer = ? AND message_id = ?", application.ApplicationRemovedConsumer, fact.ID()).Count()
 	require.NoError(t, err)
 	require.EqualValues(t, 1, applied, "the removal commits with its Inbox record")
+	require.Empty(t, queued.tasks, "nothing is queued inside the removal's transaction")
+	removed := receiveRemoval(t, recorded)
+	require.Equal(t, supportDesk, removed.ApplicationID)
 
 	// Removed Application admits nothing: a stream it still holds is refused
 	// at its next re-admission, and so is every read and control.
@@ -95,6 +114,7 @@ func TestARemovedApplicationsWorksAreClosed(t *testing.T) {
 	_, err = desk.work.SendMessage(desk.ctx, &agentpublicv1.SendMessageRequest{WorkId: work, InputId: uuid.NewString(), Text: "late"})
 	require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
 
+	require.NoError(t, closes.Handle(m.ctx, removed))
 	require.Len(t, queued.tasks, 1, "only the removed Application's Work is closed")
 	task := queued.tasks[0]
 	require.Equal(t, agenttask.CloseRemovedApplicationWork.Kind, task.Kind())
@@ -118,12 +138,24 @@ func TestARemovedApplicationsWorksAreClosed(t *testing.T) {
 		require.Empty(t, untouched.CloseRequestReference, "another owner's Work is not closed")
 	}
 
-	queued.tasks, queued.retries = nil, nil
-	require.NoError(t, handler.Handle(m.ctx, fact, payload))
-	require.Empty(t, queued.tasks, "a redelivered message queues nothing again")
 	again, err := integrationmessage.New(integrationmessage.KindOf(payload), payload, integrationmessage.WithKey(supportDesk))
 	require.NoError(t, err)
-	require.NoError(t, handler.Handle(m.ctx, again, payload), "another message of the fact queues the closes of the Works still unclosed")
+	require.NoError(t, handler.Handle(m.ctx, again, payload), "another message of the fact asks again for the closes of the Works still unclosed")
+	queued.tasks, queued.retries = nil, nil
+	require.NoError(t, closes.Handle(m.ctx, receiveRemoval(t, recorded)))
 	require.Len(t, queued.tasks, 1)
 	require.Equal(t, task.ID(), queued.tasks[0].ID(), "keyed by the Work, so the queued task absorbs it")
+}
+
+// receiveRemoval waits for the next ApplicationRemovalRecorded the module's
+// Outbox delivered after commit.
+func receiveRemoval(t *testing.T, recorded <-chan domain.ApplicationRemovalRecorded) domain.ApplicationRemovalRecorded {
+	t.Helper()
+	select {
+	case removed := <-recorded:
+		return removed
+	case <-time.After(30 * time.Second):
+		t.Fatal("the removal's event was not delivered after commit")
+		return domain.ApplicationRemovalRecorded{}
+	}
 }

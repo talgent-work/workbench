@@ -29,7 +29,7 @@ func SaveWork(ctx context.Context, tx Transactions, works domain.AgentWorkReposi
 	if err := works.Save(ctx, work); err != nil {
 		return err
 	}
-	return dispatchRecorded(ctx, tx, work.Events)
+	return DispatchRecorded(ctx, tx, work.Events)
 }
 
 // SaveExecution saves an execution and dispatches the events it recorded,
@@ -38,7 +38,7 @@ func SaveExecution(ctx context.Context, tx Transactions, executions domain.Agent
 	if err := executions.Save(ctx, execution); err != nil {
 		return err
 	}
-	return dispatchRecorded(ctx, tx, execution.Events)
+	return DispatchRecorded(ctx, tx, execution.Events)
 }
 
 // CommitWork saves a Work and dispatches its events in one transaction, or in
@@ -54,7 +54,9 @@ func CommitExecution(ctx context.Context, tx Transactions, executions domain.Age
 	return tx.Within(ctx, func(ctx context.Context) error { return SaveExecution(ctx, tx, executions, execution) })
 }
 
-func dispatchRecorded(ctx context.Context, tx Transactions, recorded domain.EventCollection) error {
+// DispatchRecorded dispatches the events a Root recorded, in the transaction
+// ctx carries, and leaves none recorded.
+func DispatchRecorded(ctx context.Context, tx Transactions, recorded domain.EventCollection) error {
 	if recorded == nil || recorded.Len() == 0 {
 		return nil
 	}

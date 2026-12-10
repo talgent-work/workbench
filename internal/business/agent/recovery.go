@@ -69,10 +69,10 @@ var RecoveryModule = fx.Module("agent.recovery",
 		// and for the recovery of each Work owed a Resume.
 		fx.Annotate(command.NewComputerReconnectionHandler, fx.As(fx.Self()), fx.As(new(application.OwedResumes))),
 		application.NewRecovery,
-		// The consequences of closing a Work, and a Closed Work's Work
-		// Reclamation Request, are queued on the recovery queue by must-run
-		// handlers of the Work's events.
-		fx.Annotate(func(r *application.Recovery) *application.Recovery { return r }, fx.As(new(eventhandler.WorkRecovery))),
+		// The consequences of closing a Work, a Closed Work's Work
+		// Reclamation Request, and the closes of a removed Application's
+		// Works are queued on the recovery queue by must-run handlers.
+		fx.Annotate(func(r *application.Recovery) *application.Recovery { return r }, fx.As(new(eventhandler.WorkRecovery)), fx.As(new(eventhandler.RemovedApplicationWorks))),
 		command.NewReconcileExecutionHandler,
 		fx.Annotate(newRecoverySweep, fx.ResultTags(pkgtaskqueue.PeriodicTaskTag(RecoveryQueue))),
 	),

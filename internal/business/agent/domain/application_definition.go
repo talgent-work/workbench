@@ -69,3 +69,21 @@ func (a *AgentDefinition) admitsApplicationOwner(requester DefinitionRequester) 
 func (a *AgentDefinition) admitsConfiguration(requester DefinitionRequester) bool {
 	return a.IsOwner(requester.ID) || a.admitsApplicationOwner(requester)
 }
+
+// EventKindApplicationRemovalRecorded is the kind of ApplicationRemovalRecorded.
+const EventKindApplicationRemovalRecorded EventKind = "agent.definition.application_removal_recorded"
+
+// ApplicationRemovalRecorded records that an Application's Agent learned its
+// Application was removed: every Work of the Application not closed yet is
+// to be closed (Close removed Application's Works). It commits with the
+// removal, so the closes are queued after commit and never for a removal
+// that rolled back.
+type ApplicationRemovalRecorded struct {
+	Occurrence
+	AgentID       string `json:"agent_id"`
+	ApplicationID string `json:"application_id"`
+}
+
+func (ApplicationRemovalRecorded) Kind() EventKind            { return EventKindApplicationRemovalRecorded }
+func (e ApplicationRemovalRecorded) Key() string              { return e.AgentID }
+func (e ApplicationRemovalRecorded) named(o Occurrence) Event { e.Occurrence = o; return e }

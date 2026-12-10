@@ -70,6 +70,15 @@ func TestARemovedApplicationActsAsNoOwner(t *testing.T) {
 	changed, err = agent.RecordApplicationRemoved()
 	require.NoError(t, err)
 	require.False(t, changed, "repeating it changes nothing")
+	events := agent.Events.Drain()
+	require.Len(t, events, 2, "each fact asks again for the closes of the Works still unclosed")
+	for _, recorded := range events {
+		removed, ok := recorded.(domain.ApplicationRemovalRecorded)
+		require.True(t, ok)
+		require.Equal(t, agent.ID, removed.AgentID)
+		require.Equal(t, applicationID, removed.ApplicationID)
+		require.NotEmpty(t, removed.EventID)
+	}
 
 	person, err := domain.NewAgentDefinition(domain.AgentDefinitionInput{Owners: []string{"0193a7c2-6f1e-7c2a-9b3d-0000000000aa"}, Purpose: domain.StandaloneWorkPurpose, UsageScope: domain.UsageScope{Kind: "employee", Reference: "0193a7c2-6f1e-7c2a-9b3d-0000000000aa"}})
 	require.NoError(t, err)

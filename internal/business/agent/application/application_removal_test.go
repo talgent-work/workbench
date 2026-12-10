@@ -51,29 +51,38 @@ func (unclosedWorks) ListWorkViews(_ context.Context, filter query.WorkListFilte
 	return []query.WorkSummary{{WorkID: "work-1"}}, nil
 }
 
-// Application Removed records the removal and queues its Works' closes in
-// the message's Inbox transaction: a definition changed concurrently fails
-// the message, with no retry inside the transaction, and the consumer's
-// retry applies it; a message applied queues nothing again.
+// Application Removed records the removal in the message's Inbox
+// transaction, with the event whose handler queues its Works' closes after
+// commit: a definition changed concurrently fails the message, with no retry
+// inside the transaction, and leaves neither the event nor a close; the
+// consumer's retry applies it; a message applied asks for nothing again.
 func TestAnApplicationRemovalAppliesOnceInItsInbox(t *testing.T) {
 	ctx := context.Background()
 	definition, err := domain.NewAgentDefinition(domain.ApplicationDefinitionInput("support-desk", "Support Desk"))
 	require.NoError(t, err)
 	definition.ID = "agent-1"
 	agent := &applicationAgent{definition: *definition, conflicts: 1}
-	app := &application.Application{Transactions: commandtest.NewTransactions(), Definitions: agent, DefinitionQueries: agent, WorkQueries: unclosedWorks{}}
+	tx := commandtest.NewTransactions()
+	app := &application.Application{Transactions: tx, Definitions: agent, DefinitionQueries: agent, WorkQueries: unclosedWorks{}}
 	f := newRecoveryFixture(app, executionLookups{}, nil)
 
 	require.ErrorIs(t, f.recovery.ApplicationRemoved(ctx, "removed", "support-desk"), domain.ErrConcurrentModification)
 	require.Equal(t, 1, agent.saves, "a conflict goes back to the consumer, not retried in the transaction")
 	require.False(t, agent.definition.ApplicationRemoved)
-	require.Empty(t, f.enqueuer.keys, "nothing is queued for a removal not recorded")
+	require.Empty(t, tx.Dispatched, "a removal not recorded asks for no close")
 
 	require.NoError(t, f.recovery.ApplicationRemoved(ctx, "removed", "support-desk"))
 	require.True(t, agent.definition.ApplicationRemoved)
-	require.Len(t, f.enqueuer.keys, 1)
+	require.Empty(t, f.enqueuer.keys, "nothing is queued inside the removal's transaction")
+	require.Len(t, tx.Dispatched, 1)
+	removed, ok := tx.Dispatched[0].(domain.ApplicationRemovalRecorded)
+	require.True(t, ok)
+	require.Equal(t, domain.ApplicationRemovalRecorded{Occurrence: removed.Occurrence, AgentID: "agent-1", ApplicationID: "support-desk"}, removed)
+
+	require.NoError(t, f.recovery.CloseApplicationWorks(ctx, removed))
+	require.Len(t, f.enqueuer.keys, 1, "the event's handler queues one close per unclosed Work")
 
 	require.NoError(t, f.recovery.ApplicationRemoved(ctx, "removed", "support-desk"))
-	require.Len(t, f.enqueuer.keys, 1, "a message applied queues nothing again")
+	require.Len(t, tx.Dispatched, 1, "a message applied asks for nothing again")
 	require.Equal(t, 2, f.inbox.Runs)
 }
