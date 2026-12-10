@@ -1,8 +1,9 @@
 package infrastructure
 
 type directoryDO struct {
-	OwnerKey   string `xorm:"owner_key pk"`
-	Name       string `xorm:"name pk"`
+	ID         string `xorm:"id pk"`
+	OwnerKey   string `xorm:"owner_key"`
+	Name       string `xorm:"name"`
 	Backend    string `xorm:"backend"`
 	Lifetime   string `xorm:"lifetime"`
 	State      string `xorm:"state"`

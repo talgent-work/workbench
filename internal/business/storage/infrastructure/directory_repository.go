@@ -7,6 +7,7 @@ import (
 
 	jimuxorm "github.com/go-jimu/contrib/transaction/xorm"
 	drivermysql "github.com/go-sql-driver/mysql"
+	"github.com/google/uuid"
 	"github.com/samber/oops"
 	"xorm.io/xorm"
 
@@ -118,7 +119,9 @@ func saveDirectory(tx *xorm.Session, row *directoryDO, directory *domain.Directo
 	now := time.Now().UnixMilli()
 	row.UpdatedAt = now
 	if directory.Version == 0 {
-		row.Version, row.CreatedAt = 1, now
+		// The row's id is a persistence identity alone: the Directory is
+		// found by its owner and name, which the unique key keeps to one row.
+		row.ID, row.Version, row.CreatedAt = uuid.Must(uuid.NewV7()).String(), 1, now
 		if _, err := tx.Insert(row); err != nil {
 			var duplicate *drivermysql.MySQLError
 			if errors.As(err, &duplicate) && duplicate.Number == mysqlDuplicateEntry {

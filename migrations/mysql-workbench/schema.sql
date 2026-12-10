@@ -200,9 +200,10 @@ CREATE TABLE IF NOT EXISTS `scm_provider_authorization` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Provider authorizations';
 
 -- Owner: storage
--- The Directory aggregate, identified by its owner and name; the version
--- column serializes its changes, so it needs no id column of its own.
+-- The Directory aggregate, found by its owner and name; the version column
+-- serializes its changes.
 CREATE TABLE IF NOT EXISTS `storage_directory` (
+  `id` varchar(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT 'Directory UUIDv7 identity, given when it is first opened',
   `owner_key` varchar(255) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT 'Directory owner as one path element of the published layout: condition=value facts in condition order, percent-encoded',
   `name` varchar(255) COLLATE utf8mb4_bin NOT NULL COMMENT 'Directory name within its owner',
   `backend` varchar(16) NOT NULL DEFAULT '' COMMENT 'Backend fixed at first allocation: nas|juicefs',
@@ -215,8 +216,9 @@ CREATE TABLE IF NOT EXISTS `storage_directory` (
   `created_at` bigint NOT NULL DEFAULT '0' COMMENT 'Opening timestamp (ms)',
   `updated_at` bigint NOT NULL DEFAULT '0' COMMENT 'Update timestamp (ms)',
   `deleted_at` bigint NOT NULL DEFAULT '0' COMMENT 'Soft delete timestamp (ms), 0 = not deleted',
-  PRIMARY KEY (`owner_key`, `name`),
+  PRIMARY KEY (`id`),
   UNIQUE KEY `uniq_space_token` (`space_token`),
+  UNIQUE KEY `uniq_owner_key_name` (`owner_key`, `name`),
   KEY `idx_work_id_lifetime_deleted_at` (`work_id`, `lifetime`, `deleted_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Storage Directory: the Aggregate of one owner''s space under a name';
 

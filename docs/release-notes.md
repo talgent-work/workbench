@@ -41,6 +41,13 @@ database created by an earlier bootstrap keeps the other databases' tables, empt
 set, still names the one file it applies instead. A deployment that applies the schema with its own
 tooling reads these paths in place of `deploy/middleware/init/` and `deploy/middleware/migrations/`.
 
+Two tables now name their key `id`. With the earlier `controlplane` stopped, apply
+[`mysql-account/patches/20261210-agent-account-id.sql`](../migrations/mysql-account/patches/20261210-agent-account-id.sql)
+to `ACCOUNT_MYSQL_DATABASE` and
+[`mysql-workbench/patches/20261210-storage-directory-id.sql`](../migrations/mysql-workbench/patches/20261210-storage-directory-id.sql)
+to `WORKBENCH_MYSQL_DATABASE`, then start this release's; neither `controlplane` runs against the
+other's tables. Each script opens with its reversal.
+
 Marketplace's credential renewal and access-scope tasks now always run on the `scm-maintenance`
 queue: `marketplace.connections.maintenance.queue-name` is no longer read, so a deployment that set
 it to another queue must list `scm-maintenance` in `marketplace-taskqueue.queue-names`. Those tasks

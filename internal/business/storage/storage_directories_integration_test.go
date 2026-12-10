@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
 	"github.com/talgent-work/workbench/internal/business/storage/application"
@@ -56,6 +57,14 @@ func TestTwoWorksShareAPersistentDirectoryAndKeepTheirOwnWorkDirectories(t *test
 	require.FileExists(t, filepath.Join(f.working, again[0].SubPath, "scratch"))
 	require.FileExists(t, filepath.Join(f.working, second[1].SubPath, "memory.md"), "the other Work sees the shared state")
 	require.NoFileExists(t, filepath.Join(f.working, second[0].SubPath, "scratch"), "and never the first Work's own files")
+	rows, err := f.engine.QueryString("SELECT id FROM storage_directory")
+	require.NoError(t, err)
+	require.Len(t, rows, 3, "a repeated opening adds no Directory")
+	for _, row := range rows {
+		id, err := uuid.Parse(row["id"])
+		require.NoError(t, err)
+		require.Equal(t, uuid.Version(7), id.Version(), "a new Directory gets a UUIDv7 id")
+	}
 
 	token, err := f.app.OpenDirectory(t.Context(), harnessState())
 	require.NoError(t, err)
