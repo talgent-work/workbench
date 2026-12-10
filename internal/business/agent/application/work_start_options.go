@@ -61,12 +61,12 @@ func (a *Application) GetWorkStartOptions(ctx context.Context, input query.WorkS
 	if caller == (domain.WorkCaller{}) {
 		caller, _ = owner.OwnerWorkCaller()
 	}
-	base.RequiredPlugins = a.BuiltInPlugins.ComposeRequiredPlugins(caller, base.RequiredPlugins, input.RequiredPlugins)
+	required := a.BuiltInPlugins.ComposeRequiredPlugins(caller, base.RequiredPlugins, input.RequiredPlugins)
 	personal, err := a.Catalog.ListPersonalPlugins(ctx, input.SubjectID)
 	if err != nil {
 		return query.WorkStartOptions{}, err
 	}
-	slugs, err := (domain.StartupCapabilityInput{RequiredPlugins: base.RequiredPlugins, PersonalPlugins: personal}).SelectedSlugs()
+	slugs, err := (domain.StartupCapabilityInput{RequiredPlugins: required, PersonalPlugins: personal}).SelectedSlugs()
 	if err != nil {
 		return query.WorkStartOptions{}, err
 	}
@@ -77,7 +77,7 @@ func (a *Application) GetWorkStartOptions(ctx context.Context, input query.WorkS
 		if err != nil {
 			return query.WorkStartOptions{}, err
 		}
-		value.Plugins = append(value.Plugins, AssembleWorkPluginOption(release, slices.Contains(base.RequiredPlugins, slug)))
+		value.Plugins = append(value.Plugins, AssembleWorkPluginOption(release, slices.Contains(required, slug)))
 	}
 	// The same composition as creation: required entries plus the subject's
 	// enabled installations of Offered entries.

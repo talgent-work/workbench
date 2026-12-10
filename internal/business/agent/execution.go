@@ -76,14 +76,14 @@ const (
 // terms are the configured lease terms, defaults filling what is unset;
 // Sandboxes validates them.
 func (c ExecutionLeaseConfig) terms() domain.LeaseTerms {
-	terms := domain.LeaseTerms{Duration: c.Duration.Duration(), RenewalThreshold: c.RenewalThreshold.Duration()}
-	if terms.Duration == 0 {
-		terms.Duration = defaultLeaseDuration
+	duration, threshold := c.Duration.Duration(), c.RenewalThreshold.Duration()
+	if duration == 0 {
+		duration = defaultLeaseDuration
 	}
-	if terms.RenewalThreshold == 0 {
-		terms.RenewalThreshold = defaultLeaseRenewalThreshold
+	if threshold == 0 {
+		threshold = defaultLeaseRenewalThreshold
 	}
-	return terms
+	return domain.LeaseTerms{Duration: duration, RenewalThreshold: threshold}
 }
 
 // defaultServerCreationTimeout is the sandbox creation timeout the deployed

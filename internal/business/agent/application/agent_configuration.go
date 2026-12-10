@@ -248,7 +248,7 @@ func (a *Application) OwnApplicationAgent(ctx context.Context, applicationID str
 		return query.AgentAppearanceView{}, err
 	}
 	if !exists {
-		return query.AgentAppearanceView{Appearance: domain.AgentAppearance{Name: strings.TrimSpace(found.Name), Icon: domain.DefaultAgentIcon}}, nil
+		return query.AgentAppearanceView{Appearance: domain.DefaultApplicationAppearance(found.Name)}, nil
 	}
 	definition, err := a.Definitions.Get(ctx, located.AgentID)
 	if err != nil {

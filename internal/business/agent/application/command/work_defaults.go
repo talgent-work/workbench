@@ -3,7 +3,6 @@ package command
 import (
 	"context"
 	"errors"
-	"strings"
 
 	"github.com/samber/oops"
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
@@ -37,7 +36,7 @@ func NewChangeAgentWorkDefaultsHandler(agents domain.AgentDefinitionRepository, 
 // Owner and returns them as saved, retrying a concurrent change of the
 // definition. Works created earlier keep what they started with.
 func (h *ChangeAgentWorkDefaultsHandler) Handle(ctx context.Context, input ChangeAgentWorkDefaults) (domain.WorkDefaults, error) {
-	offer := h.models.Offer(domain.WorkModelSelection{ConfigurationID: strings.TrimSpace(input.Defaults.ModelConfigurationID)})
+	offer := h.models.Offer(input.Defaults.Model())
 	for range 8 {
 		if err := ctx.Err(); err != nil {
 			return domain.WorkDefaults{}, oops.Wrap(err)

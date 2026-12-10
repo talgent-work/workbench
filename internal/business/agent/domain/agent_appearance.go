@@ -69,6 +69,13 @@ func DefaultEmployeeAppearance(displayName string) AgentAppearance {
 	return AgentAppearance{Name: EmployeeDefaultAgentName(displayName), Icon: DefaultAgentIcon}
 }
 
+// DefaultApplicationAppearance is the appearance an Application's Agent is
+// established with: the Application's name and the default icon (Default
+// Application name).
+func DefaultApplicationAppearance(applicationName string) AgentAppearance {
+	return AgentAppearance{Name: strings.TrimSpace(applicationName), Icon: DefaultAgentIcon}
+}
+
 // Appearance reports the current name and icon.
 func (a *AgentDefinition) Appearance() AgentAppearance {
 	return AgentAppearance{Name: a.AgentName, Icon: a.Icon}

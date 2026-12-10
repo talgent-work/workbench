@@ -61,7 +61,7 @@ func (d WorkDefaults) validate() error {
 // Model is the default Model Configuration as a Work model selection; zero
 // when the defaults name none.
 func (d WorkDefaults) Model() WorkModelSelection {
-	return WorkModelSelection{ConfigurationID: d.ModelConfigurationID}
+	return WorkModelSelection{ConfigurationID: strings.TrimSpace(d.ModelConfigurationID)}
 }
 
 // ReadWorkDefaults returns an Application's Agent's Work defaults to the

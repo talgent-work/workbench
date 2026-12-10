@@ -59,7 +59,9 @@ func (a *Application) retainThinkingLevel(ctx context.Context, work *domain.Agen
 		if err := ctx.Err(); err != nil {
 			return oops.Wrap(err)
 		}
-		work.ThinkingLevel = level
+		if err := work.RetainThinkingLevel(level); err != nil {
+			return err
+		}
 		err := command.CommitWork(ctx, a.Transactions, a.Works, work)
 		if !errors.Is(err, domain.ErrConcurrentModification) {
 			return err
