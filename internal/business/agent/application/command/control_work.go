@@ -29,6 +29,11 @@ func (h sessionControl) apply(ctx context.Context, request WorkControl, change f
 	if err := h.access.AuthorizeWork(ctx, request.SubjectID, request.WorkID); err != nil {
 		return err
 	}
+	return h.commit(ctx, request, change)
+}
+
+// commit applies an admitted control to the Work in one transaction.
+func (h sessionControl) commit(ctx context.Context, request WorkControl, change func(context.Context, *domain.AgentWork, string) error) error {
 	return h.tx.Within(ctx, func(ctx context.Context) error {
 		session, err := h.sessions.Get(ctx, request.WorkID)
 		if err != nil {

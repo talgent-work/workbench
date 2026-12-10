@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/go-jimu/components/transaction"
 	"github.com/stretchr/testify/require"
 
 	"github.com/talgent-work/workbench/internal/business/agent/application/command"
@@ -116,4 +117,33 @@ func TestStopUnderStaleWorkVersionIsRejected(t *testing.T) {
 	current := 7
 	require.NoError(t, command.NewStopWorkHandler(store, sessionAccess{}, &commandtest.Executions{}, commandtest.NewTransactions()).Handle(context.Background(), command.WorkControl{SubjectID: "owner", WorkID: session.ID, RequestID: "stop", ExpectedVersion: &current}))
 	require.Equal(t, domain.WorkStopping, store.session.State)
+}
+
+// A close reads the input buffer before its transaction: Dispatcher lies
+// outside the rollback, so the read never holds the transaction open. The
+// input it finds still refuses the close of a running Work.
+func TestCloseReadsTheInputBufferBeforeItsTransaction(t *testing.T) {
+	store := &feedbackSessionStore{session: runningSession(t)}
+	buffer := &transactionWatchingBuffer{InputBuffer: &commandtest.InputBuffer{Inputs: []command.ExecutionInput{{ID: "pending", Text: "next"}}}}
+	handler := command.NewCloseWorkHandler(store, sessionAccess{}, &commandtest.Executions{}, buffer, commandtest.NewTransactionsInMemory())
+	err := handler.Handle(context.Background(), command.WorkControl{SubjectID: "owner", WorkID: store.session.ID, RequestID: "close"})
+	require.ErrorIs(t, err, domain.ErrInputPending)
+	require.Equal(t, 1, buffer.reads)
+	require.Zero(t, buffer.inTransaction, "the buffer is read outside the transaction")
+	require.Zero(t, store.saves)
+}
+
+// transactionWatchingBuffer counts the reads of the buffer, and those made
+// inside a transaction.
+type transactionWatchingBuffer struct {
+	*commandtest.InputBuffer
+	reads, inTransaction int
+}
+
+func (b *transactionWatchingBuffer) ReadBuffer(ctx context.Context, workID string) (command.BufferedInputs, error) {
+	b.reads++
+	if transaction.InTransaction(ctx) {
+		b.inTransaction++
+	}
+	return b.InputBuffer.ReadBuffer(ctx, workID)
 }
