@@ -3,8 +3,11 @@ package streamgateway
 
 import (
 	"net/http"
+	"net/url"
+	"strings"
 
 	"connectrpc.com/connect/v2"
+	"github.com/samber/oops"
 	"go.uber.org/fx"
 
 	"github.com/talgent-work/contracts/gen/go/streamgateway/public/v1/streamgatewaypublicv1connect"
@@ -21,6 +24,19 @@ import (
 type AgentConfig struct {
 	Address      string `json:"address" yaml:"address" toml:"address"`
 	ControlToken string `json:"control-token" yaml:"control-token" toml:"control-token"`
+}
+
+// Validate refuses a section the Work access client cannot start from: it
+// calls Agent at an absolute http(s) address with the control token.
+func (c AgentConfig) Validate() error {
+	address, err := url.Parse(strings.TrimSpace(c.Address))
+	if err != nil || address.Host == "" || (address.Scheme != "http" && address.Scheme != "https") {
+		return oops.New("streamgateway: agent address must be an absolute http(s) URL")
+	}
+	if strings.TrimSpace(c.ControlToken) == "" {
+		return oops.New("streamgateway: agent control-token is required")
+	}
+	return nil
 }
 
 // LiveConfig bounds the live streams one process serves; a zero field takes

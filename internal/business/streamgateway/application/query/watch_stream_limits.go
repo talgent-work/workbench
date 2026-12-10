@@ -5,6 +5,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/samber/oops"
 	"golang.org/x/time/rate"
 )
 
@@ -29,6 +30,16 @@ type WatchStreamOptions struct {
 	// ReadmissionInterval bounds how long an open stream outlives access Agent
 	// no longer grants when the withdrawal itself was lost.
 	ReadmissionInterval time.Duration `json:"readmission-interval" yaml:"readmission-interval" toml:"readmission-interval"`
+}
+
+// Validate refuses a negative bound: a zero field takes its default, a
+// negative one is a mistake that would otherwise pass for the default.
+func (o WatchStreamOptions) Validate() error {
+	if min(o.MaxStreams, o.MaxStreamsPerReader, o.OpenBurst) < 0 || o.OpensPerSecond < 0 ||
+		min(o.HeartbeatInterval, o.ReadmissionInterval) < 0 {
+		return oops.New("streamgateway: live bounds must not be negative")
+	}
+	return nil
 }
 
 func (o WatchStreamOptions) withDefaults() WatchStreamOptions {
