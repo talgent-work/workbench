@@ -135,6 +135,9 @@ func (c *Client) ResolvePlugin(ctx context.Context, user, slug string) (domain.P
 		return domain.PluginRelease{}, err
 	}
 	response, err := c.selection.ResolvePlugin(ctx, &marketplaceprivatev1.ResolvePluginRequest{Slug: slug})
+	if connect.CodeOf(err) == connect.CodeNotFound {
+		return domain.PluginRelease{}, oops.With("plugin", slug).Wrap(domain.ErrPluginNotPublished)
+	}
 	if err != nil {
 		return domain.PluginRelease{}, err
 	}

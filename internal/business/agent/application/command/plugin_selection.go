@@ -2,6 +2,7 @@ package command
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"strings"
 
@@ -48,19 +49,37 @@ func resolveStartupCapabilities(ctx context.Context, catalog MarketplacePort, ca
 	if defaultsOwner != "" {
 		input.EnabledConnectors = connectors.EnabledConnectors
 	}
-	slugs, err := input.SelectedSlugs()
+	input, releases, err := ResolveSelectedReleases(ctx, catalog, catalogUser, input)
 	if err != nil {
 		return domain.CapabilitySnapshot{}, err
+	}
+	return domain.NewCapabilitySnapshot(input, releases)
+}
+
+// ResolveSelectedReleases resolves the current release of each Plugin the
+// input selects, as catalogUser sees the catalog. It returns the input without
+// each withdrawn Plugin that only the owner's installation selected
+// (WithoutWithdrawnDefault), with the releases in selection order.
+func ResolveSelectedReleases(ctx context.Context, catalog MarketplacePort, catalogUser string, input domain.StartupCapabilityInput) (domain.StartupCapabilityInput, []domain.PluginRelease, error) {
+	slugs, err := input.SelectedSlugs()
+	if err != nil {
+		return input, nil, err
 	}
 	releases := make([]domain.PluginRelease, 0, len(slugs))
 	for _, slug := range slugs {
 		release, err := catalog.ResolvePlugin(ctx, catalogUser, slug)
+		if errors.Is(err, domain.ErrPluginNotPublished) {
+			if rest, left := input.WithoutWithdrawnDefault(slug); left {
+				input = rest
+				continue
+			}
+		}
 		if err != nil {
-			return domain.CapabilitySnapshot{}, err
+			return input, nil, err
 		}
 		releases = append(releases, release)
 	}
-	return domain.NewCapabilitySnapshot(input, releases)
+	return input, releases, nil
 }
 
 // PluginUpgrades reads the current release declarations of each Plugin a

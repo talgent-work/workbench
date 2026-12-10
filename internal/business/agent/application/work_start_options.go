@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/samber/oops"
+	"github.com/talgent-work/workbench/internal/business/agent/application/command"
 	"github.com/talgent-work/workbench/internal/business/agent/application/query"
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
 )
@@ -66,18 +67,14 @@ func (a *Application) GetWorkStartOptions(ctx context.Context, input query.WorkS
 	if err != nil {
 		return query.WorkStartOptions{}, err
 	}
-	slugs, err := (domain.StartupCapabilityInput{RequiredPlugins: required, PersonalPlugins: personal}).SelectedSlugs()
+	_, releases, err := command.ResolveSelectedReleases(ctx, a.Catalog, input.SubjectID, domain.StartupCapabilityInput{RequiredPlugins: required, PersonalPlugins: personal})
 	if err != nil {
 		return query.WorkStartOptions{}, err
 	}
 	value.DefaultStartupAgent = defaults.StartupAgent
 	value.DefaultModel, value.DefaultThinkingLevel = a.offeredDefaults(defaults)
-	for _, slug := range slugs {
-		release, err := a.Catalog.ResolvePlugin(ctx, input.SubjectID, slug)
-		if err != nil {
-			return query.WorkStartOptions{}, err
-		}
-		value.Plugins = append(value.Plugins, AssembleWorkPluginOption(release, slices.Contains(required, slug)))
+	for _, release := range releases {
+		value.Plugins = append(value.Plugins, AssembleWorkPluginOption(release, slices.Contains(required, release.Slug)))
 	}
 	// The same composition as creation: required entries plus the subject's
 	// enabled installations of Offered entries.
