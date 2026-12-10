@@ -25,7 +25,7 @@ import (
 	jimuxorm "github.com/go-jimu/contrib/transaction/xorm"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
-	shared "github.com/talgent-work/workbench/internal/pkg/opensandbox"
+	shared "github.com/talgent-work/workbench/internal/business/agent/infrastructure/opensandbox"
 	"xorm.io/xorm"
 )
 

@@ -1,4 +1,4 @@
-// Package opensandbox owns the shared lifecycle API client. Execd process I/O
+// Package opensandbox is Agent's client of the OpenSandbox lifecycle API. Execd process I/O
 // uses the separate execd client and never passes through the lifecycle server.
 package opensandbox
 

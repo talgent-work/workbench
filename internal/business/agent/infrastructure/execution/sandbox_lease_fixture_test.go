@@ -11,7 +11,7 @@ import (
 	sdk "github.com/alibaba/OpenSandbox/sdks/sandbox/go"
 	"github.com/stretchr/testify/require"
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
-	shared "github.com/talgent-work/workbench/internal/pkg/opensandbox"
+	shared "github.com/talgent-work/workbench/internal/business/agent/infrastructure/opensandbox"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes/fake"
 )
