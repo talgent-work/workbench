@@ -19,11 +19,11 @@ type AgentDefinition struct {
 }
 
 type GetAgentDefinitionHandler struct {
-	repository domain.AgentDefinitionRepository
+	repository AgentDefinitionReader
 	assemble   func(*domain.AgentDefinition) AgentDefinition
 }
 
-func NewGetAgentDefinitionHandler(repository domain.AgentDefinitionRepository, assemble func(*domain.AgentDefinition) AgentDefinition) *GetAgentDefinitionHandler {
+func NewGetAgentDefinitionHandler(repository AgentDefinitionReader, assemble func(*domain.AgentDefinition) AgentDefinition) *GetAgentDefinitionHandler {
 	return &GetAgentDefinitionHandler{repository: repository, assemble: assemble}
 }
 

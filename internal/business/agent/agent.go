@@ -100,7 +100,7 @@ var Module = fx.Module("domain.agent",
 	// Each person's Personal Variables, and those each execution took at its
 	// start, stay sealed under the Agent key.
 	fx.Provide(newPersonalVariableSealer, fx.Private),
-	fx.Provide(fx.Annotate(infrastructure.NewPersonalVariableSetRepository, fx.As(new(domain.PersonalVariableSetRepository)))),
+	fx.Provide(fx.Annotate(infrastructure.NewPersonalVariableSetRepository, fx.As(new(domain.PersonalVariableSetRepository)), fx.As(new(query.PersonalVariableSetReader)))),
 	fx.Provide(command.NewExecutionCoordination),
 	// Storage owns every space a Work uses; the workspace reader reads a
 	// Cloud Work's Session Workspace through the same client.
@@ -118,8 +118,8 @@ var Module = fx.Module("domain.agent",
 	fx.Provide(fx.Annotate(infrastructure.NewAgentDefinitionQueryRepository, fx.As(new(query.AgentDefinitionQueryRepository)))),
 	fx.Provide(func() func() time.Time { return time.Now }, fx.Private),
 	fx.Provide(BuiltInPluginsConfig.Plugins, fx.Private),
-	fx.Provide(fx.Annotate(infrastructure.NewAgentDefinitionRepository, fx.As(new(domain.AgentDefinitionRepository)))),
-	fx.Provide(fx.Annotate(newCommittedWorks, fx.As(fx.Self()), fx.As(new(domain.AgentWorkRepository)))),
+	fx.Provide(fx.Annotate(infrastructure.NewAgentDefinitionRepository, fx.As(new(domain.AgentDefinitionRepository)), fx.As(new(query.AgentDefinitionReader)))),
+	fx.Provide(fx.Annotate(newCommittedWorks, fx.As(fx.Self()), fx.As(new(domain.AgentWorkRepository)), fx.As(new(query.AgentWorkReader)))),
 	fx.Provide(newWorkAuthorizer),
 	fx.Provide(fx.Annotate(command.NewCatalogPluginUpgrades, fx.As(new(command.PluginUpgrades)))),
 	fx.Provide(newWorkQueryRepository),

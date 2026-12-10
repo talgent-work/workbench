@@ -9,10 +9,10 @@ import (
 // GetAgentSoulHandler reads a definition's Soul for one of its Owners or an
 // Application's Agent's Application Owner.
 type GetAgentSoulHandler struct {
-	agents domain.AgentDefinitionRepository
+	agents AgentDefinitionReader
 }
 
-func NewGetAgentSoulHandler(agents domain.AgentDefinitionRepository) *GetAgentSoulHandler {
+func NewGetAgentSoulHandler(agents AgentDefinitionReader) *GetAgentSoulHandler {
 	return &GetAgentSoulHandler{agents: agents}
 }
 

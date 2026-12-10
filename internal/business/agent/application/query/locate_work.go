@@ -17,12 +17,12 @@ type LocateWork struct {
 }
 
 type LocateWorkHandler struct {
-	agents        domain.AgentDefinitionRepository
-	works         domain.AgentWorkRepository
+	agents        AgentDefinitionReader
+	works         AgentWorkReader
 	authorization access.WorkAuthorizer
 }
 
-func NewLocateWorkHandler(agents domain.AgentDefinitionRepository, works domain.AgentWorkRepository, authorization access.WorkAuthorizer) *LocateWorkHandler {
+func NewLocateWorkHandler(agents AgentDefinitionReader, works AgentWorkReader, authorization access.WorkAuthorizer) *LocateWorkHandler {
 	return &LocateWorkHandler{agents: agents, works: works, authorization: authorization}
 }
 

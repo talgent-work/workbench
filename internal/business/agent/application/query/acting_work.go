@@ -3,8 +3,6 @@ package query
 import (
 	"context"
 	"time"
-
-	"github.com/talgent-work/workbench/internal/business/agent/domain"
 )
 
 // actingWait bounds how long an action waits for a delivered reply to resolve
@@ -24,11 +22,11 @@ type AdmitAgentAction struct {
 // AdmitAgentActionHandler answers the Acting Work Query Contract: whether a
 // Work may act now, as AgentWork's Admit Agent action decides it.
 type AdmitAgentActionHandler struct {
-	works            domain.AgentWorkRepository
+	works            AgentWorkReader
 	requiredResponse RequiredResponseReader
 }
 
-func NewAdmitAgentActionHandler(works domain.AgentWorkRepository, requiredResponse RequiredResponseReader) *AdmitAgentActionHandler {
+func NewAdmitAgentActionHandler(works AgentWorkReader, requiredResponse RequiredResponseReader) *AdmitAgentActionHandler {
 	return &AdmitAgentActionHandler{works: works, requiredResponse: requiredResponse}
 }
 
