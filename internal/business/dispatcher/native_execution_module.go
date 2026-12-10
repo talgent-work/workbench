@@ -47,8 +47,8 @@ func newNativeExecutionsRuntime(lc fx.Lifecycle, feedback command.ExecutionFeedb
 	if err := config.Validate(); err != nil {
 		return nil, err
 	}
-	if strings.TrimSpace(feedbackConfig.Addr) == "" || strings.TrimSpace(feedbackConfig.Token) == "" {
-		return nil, oops.New("dispatcher: Agent feedback address and token required")
+	if err := feedbackConfig.Validate(); err != nil {
+		return nil, err
 	}
 	// Execd process HTTP endpoints use HTTP/1.1, independently of internal RPC.
 	manager, err := NewNativeExecutions(http.DefaultClient, feedback, delivery, ownership, buffer, timing, logger)

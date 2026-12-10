@@ -2,8 +2,11 @@ package dispatcher
 
 import (
 	"log/slog"
+	"net"
 	"net/http"
+	"strings"
 
+	"github.com/samber/oops"
 	"go.uber.org/fx"
 
 	"github.com/talgent-work/workbench/internal/business/dispatcher/application/command"
@@ -16,14 +19,47 @@ import (
 
 type OwnershipConfig = dispatcherredis.OwnershipConfig
 
+// AgentFeedbackConfig is where the dispatcher reports execution feedback to
+// Agent and the token it presents there.
 type AgentFeedbackConfig struct {
 	Addr  string `json:"addr" toml:"addr" yaml:"addr"`
 	Token string `json:"token" toml:"token" yaml:"token"`
 }
 
+// Validate requires both: every execution reports its feedback to Agent.
+func (c AgentFeedbackConfig) Validate() error {
+	if strings.TrimSpace(c.Addr) == "" || strings.TrimSpace(c.Token) == "" {
+		return oops.New("dispatcher: Agent feedback address and token required")
+	}
+	return nil
+}
+
+// InstanceID names this replica in the replica set.
 type InstanceID string
 
+// Validate requires an ID: replicas sharing an empty one would share their
+// liveness and owned Works. The process generates one when none is configured.
+func (id InstanceID) Validate() error {
+	if strings.TrimSpace(string(id)) == "" {
+		return oops.New("dispatcher: instance ID required")
+	}
+	return nil
+}
+
+// GRPCAddr is the host:port peers dial to reach this replica.
 type GRPCAddr string
+
+// Validate requires a host and a port, since peers route Works here by it.
+func (a GRPCAddr) Validate() error {
+	host, port, err := net.SplitHostPort(string(a))
+	if err != nil {
+		return oops.With("grpc_addr", string(a)).Wrap(err)
+	}
+	if host == "" || port == "" {
+		return oops.With("grpc_addr", string(a)).New("dispatcher: gRPC address needs a host and a port")
+	}
+	return nil
+}
 
 var Module = fx.Module("business.dispatcher",
 	nativeExecutionModule,
