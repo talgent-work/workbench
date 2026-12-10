@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/samber/oops"
+
 	"github.com/talgent-work/workbench/internal/business/computer/domain"
 )
 
@@ -17,13 +19,16 @@ func roomFromRecord(record roomRecord) domain.Room {
 
 func encodeRoom(room domain.Room) (string, error) {
 	raw, err := json.Marshal(roomToRecord(room))
-	return string(raw), err
+	if err != nil {
+		return "", oops.Wrap(err)
+	}
+	return string(raw), nil
 }
 
 func decodeRoom(raw string) (domain.Room, error) {
 	var record roomRecord
 	if err := json.Unmarshal([]byte(raw), &record); err != nil {
-		return domain.Room{}, err
+		return domain.Room{}, oops.Wrap(err)
 	}
 	return roomFromRecord(record), nil
 }
@@ -57,7 +62,7 @@ func computerToDO(computer *domain.Computer) (*computerDO, error) {
 	}
 	waitingLine, err := json.Marshal(line)
 	if err != nil {
-		return nil, err
+		return nil, oops.Wrap(err)
 	}
 	return &computerDO{
 		ID: computer.ID, Kind: string(computer.Kind), OwnerID: computer.OwnerID, Name: computer.Name,
@@ -89,7 +94,7 @@ func roomFromDO(row *computerDO) (computerRoom, error) {
 	}
 	var line []waitingDeskRecord
 	if err := json.Unmarshal([]byte(row.WaitingLine), &line); err != nil {
-		return computerRoom{}, err
+		return computerRoom{}, oops.With("computer_id", row.ID).Wrap(err)
 	}
 	room := computerRoom{capacity: capacity, occupied: occupied}
 	for _, waiting := range line {

@@ -5,7 +5,6 @@ package cluster
 import (
 	"context"
 	"errors"
-	"fmt"
 	"math"
 
 	"github.com/samber/oops"
@@ -36,19 +35,19 @@ var _ application.CloudCapacity = (*Quota)(nil)
 
 func NewQuota(quotas typedcorev1.ResourceQuotaInterface, name string, demand corev1.ResourceList) (*Quota, error) {
 	if quotas == nil || name == "" {
-		return nil, errors.New("computer: quota client and name are required")
+		return nil, oops.New("computer: quota client and name are required")
 	}
 	for _, key := range []corev1.ResourceName{corev1.ResourceRequestsCPU, corev1.ResourceRequestsMemory} {
 		value, ok := demand[key]
 		if !ok || value.Sign() <= 0 {
-			return nil, fmt.Errorf("computer: positive execution demand for %s is required", key)
+			return nil, oops.Errorf("computer: positive execution demand for %s is required", key)
 		}
 	}
 	copied := demand.DeepCopy()
 	copied[corev1.ResourcePods] = resource.MustParse("1")
 	for key, value := range copied {
 		if value.Sign() < 0 {
-			return nil, fmt.Errorf("computer: negative execution demand for %s", key)
+			return nil, oops.Errorf("computer: negative execution demand for %s", key)
 		}
 	}
 	return &Quota{quotas: quotas, name: name, demand: copied}, nil

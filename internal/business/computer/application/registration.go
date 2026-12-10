@@ -5,10 +5,13 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"errors"
+	"log/slog"
 	"strings"
 	"time"
 
+	"github.com/go-jimu/components/logging"
 	"github.com/google/uuid"
+	"github.com/samber/oops"
 
 	"github.com/talgent-work/workbench/internal/business/computer/domain"
 )
@@ -84,7 +87,7 @@ func (a *Application) StartRegistration(ctx context.Context, machineName string)
 	}
 	computerID, err := uuid.NewV7()
 	if err != nil {
-		return StartedRegistration{}, err
+		return StartedRegistration{}, oops.Wrap(err)
 	}
 	expiresAt := a.now().Add(RegistrationTTL)
 	for range attempts {
@@ -105,7 +108,7 @@ func (a *Application) StartRegistration(ctx context.Context, machineName string)
 		}
 		return StartedRegistration{DeviceCode: deviceCode, UserCode: userCode, ExpiresAt: expiresAt, Interval: RedeemInterval}, nil
 	}
-	return StartedRegistration{}, errors.New("computer: no free user code")
+	return StartedRegistration{}, oops.New("computer: no free user code")
 }
 
 // NormalizeUserCode reads a user code as typed: case, spaces and the dash
@@ -193,7 +196,7 @@ func (a *Application) RedeemRegistration(ctx context.Context, deviceCode string)
 	// The Computer is registered; a registration left behind only expires,
 	// and redeeming it again finds the Computer taken.
 	if err := a.registrations.Close(ctx, pending); err != nil {
-		a.logger.WarnContext(ctx, "computer: registration left to expire", "computer_id", computer.ID, "error", err)
+		a.logger.WarnContext(ctx, "computer: registration left to expire", slog.String("computer_id", computer.ID), logging.Error(err))
 	}
 	return Redemption{ComputerID: computer.ID, Name: computer.Name, Credential: credential, ExpiresAt: computer.Credential.ExpiresAt}, nil
 }
@@ -201,7 +204,7 @@ func (a *Application) RedeemRegistration(ctx context.Context, deviceCode string)
 func secret(prefix string) (string, error) {
 	raw := make([]byte, 32)
 	if _, err := rand.Read(raw); err != nil {
-		return "", err
+		return "", oops.Wrap(err)
 	}
 	return prefix + base64.RawURLEncoding.EncodeToString(raw), nil
 }
@@ -209,7 +212,7 @@ func secret(prefix string) (string, error) {
 func newUserCode() (string, error) {
 	raw := make([]byte, userCodeLength)
 	if _, err := rand.Read(raw); err != nil {
-		return "", err
+		return "", oops.Wrap(err)
 	}
 	code := make([]byte, userCodeLength)
 	for i, b := range raw {

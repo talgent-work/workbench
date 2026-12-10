@@ -10,6 +10,7 @@ import (
 
 	"github.com/go-jimu/components/event"
 	"github.com/go-jimu/components/transaction"
+	"github.com/samber/oops"
 
 	"github.com/talgent-work/workbench/internal/business/computer/domain"
 )
@@ -100,7 +101,7 @@ func retryConcurrent(ctx context.Context, fn func() error) error {
 			return err
 		}
 		if ctxErr := ctx.Err(); ctxErr != nil {
-			return ctxErr
+			return oops.Wrap(ctxErr)
 		}
 	}
 	return err

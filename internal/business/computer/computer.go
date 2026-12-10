@@ -5,8 +5,6 @@ package computer
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"log/slog"
 	"net/url"
 	"regexp"
@@ -15,9 +13,11 @@ import (
 
 	"connectrpc.com/connect/v2"
 	"github.com/go-jimu/components/event"
+	"github.com/go-jimu/components/logging"
 	"github.com/go-jimu/components/transaction"
 	"github.com/google/uuid"
 	goredis "github.com/redis/go-redis/v9"
+	"github.com/samber/oops"
 	"go.uber.org/fx"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -76,7 +76,7 @@ type CloudConfig struct {
 
 func (c CloudConfig) cloud() (application.Cloud, corev1.ResourceList, error) {
 	if uuid.Validate(c.ID) != nil || strings.TrimSpace(c.Name) == "" {
-		return application.Cloud{}, nil, errors.New("computer: the Cloud needs a UUID identity and a name")
+		return application.Cloud{}, nil, oops.New("computer: the Cloud needs a UUID identity and a name")
 	}
 	demand, err := quantities(c.Demand, "demand")
 	if err != nil {
@@ -94,13 +94,13 @@ func quantities(raw map[string]string, what string) (corev1.ResourceList, error)
 	for name, value := range raw {
 		quantity, err := resource.ParseQuantity(value)
 		if err != nil {
-			return nil, fmt.Errorf("computer: invalid Cloud %s %s: %w", what, name, err)
+			return nil, oops.With("resource", name).Wrapf(err, "computer: invalid Cloud %s", what)
 		}
 		list[corev1.ResourceName(name)] = quantity
 	}
 	for _, key := range []corev1.ResourceName{corev1.ResourceRequestsCPU, corev1.ResourceRequestsMemory} {
 		if quantity, ok := list[key]; !ok || quantity.Sign() <= 0 {
-			return nil, fmt.Errorf("computer: positive Cloud %s %s is required", what, key)
+			return nil, oops.Errorf("computer: positive Cloud %s %s is required", what, key)
 		}
 	}
 	return list, nil
@@ -151,10 +151,10 @@ func newApplication(deps dependencies) (*application.Application, error) {
 		return nil, err
 	}
 	if config.MinimumVersion != "" && !minimumVersion.MatchString(config.MinimumVersion) {
-		return nil, errors.New("computer: the minimum version must be X.Y.Z or empty")
+		return nil, oops.New("computer: the minimum version must be X.Y.Z or empty")
 	}
 	if client == nil || strings.TrimSpace(config.Cloud.Namespace) == "" {
-		return nil, errors.New("computer: the Cloud's Kubernetes client and namespace are required")
+		return nil, oops.New("computer: the Cloud's Kubernetes client and namespace are required")
 	}
 	quota, err := cluster.NewQuota(client.CoreV1().ResourceQuotas(config.Cloud.Namespace), config.Cloud.QuotaName, demand)
 	if err != nil {
@@ -177,7 +177,7 @@ const presenceSweep = 30 * time.Second
 func presenceSweeping(app *application.Application, logger *slog.Logger) runtimes.Runtime {
 	return runtimes.Every("computer.presence-sweep", runtimes.Background, presenceSweep, func(ctx context.Context) {
 		if lost, err := app.SweepPresence(ctx); err != nil && ctx.Err() == nil {
-			logger.WarnContext(ctx, "computer: presence sweep failed", "error", err, "lost", lost)
+			logger.WarnContext(ctx, "computer: presence sweep failed", logging.Error(err), slog.Int("lost", lost))
 		}
 	})
 }
@@ -189,11 +189,11 @@ func ensureCloud(lc fx.Lifecycle, app *application.Application) {
 
 func registerHandlers(server connectrpc.Server, app *application.Application, config Config) error {
 	if strings.TrimSpace(config.ControlToken) == "" {
-		return errors.New("computer: control token is required")
+		return oops.New("computer: control token is required")
 	}
 	verification, err := url.Parse(config.VerificationURI)
 	if err != nil || verification.Scheme != "https" && verification.Scheme != "http" || verification.Host == "" {
-		return errors.New("computer: an absolute verification URI is required")
+		return oops.New("computer: an absolute verification URI is required")
 	}
 	server.Register(func(private *connect.Server) {
 		computerprivatev1connect.RegisterAdmissionServiceHandler(private, transport.NewAdmissionHandler(app, config.ControlToken))
