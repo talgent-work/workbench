@@ -3,6 +3,7 @@ package messagedelivery
 import (
 	"context"
 
+	"github.com/samber/oops"
 	"google.golang.org/protobuf/encoding/protojson"
 
 	streamgatewaypublicv1 "github.com/talgent-work/contracts/gen/go/streamgateway/public/v1"
@@ -27,13 +28,13 @@ func NewDraftNATSPublisher(conn natsConnector) *DraftNATSPublisher {
 func (p *DraftNATSPublisher) PublishDraft(_ context.Context, frame *streamgatewaypublicv1.MessageDraftFrame) error {
 	raw, err := draftProtoJSON.Marshal(frame)
 	if err != nil {
-		return err
+		return oops.Wrap(err)
 	}
 	nc, err := p.conn.Conn()
 	if err != nil {
 		return err
 	}
-	return nc.Publish(draftSubject(frame.GetAgentWorkId()), raw)
+	return oops.With("agent_work_id", frame.GetAgentWorkId()).Wrap(nc.Publish(draftSubject(frame.GetAgentWorkId()), raw))
 }
 
 func draftSubject(workID string) string {

@@ -81,7 +81,7 @@ func (c *Client) result(ctx context.Context, err error) error {
 		return nil
 	}
 	if ctx.Err() != nil {
-		return ctx.Err()
+		return oops.Wrap(ctx.Err())
 	}
 	result := command.ErrExecutionFeedbackUnavailable
 	switch connect.CodeOf(err) {

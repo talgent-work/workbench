@@ -4,6 +4,7 @@ import (
 	"context"
 
 	natsgo "github.com/nats-io/nats.go"
+	"github.com/samber/oops"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
@@ -38,13 +39,13 @@ func (p *LiveNATSPublisher) PublishLive(_ context.Context, msg *dispatcherpublic
 	}
 	raw, err := liveMessageProtoJSON.Marshal(live)
 	if err != nil {
-		return err
+		return oops.Wrap(err)
 	}
 	nc, err := p.conn.Conn()
 	if err != nil {
 		return err
 	}
-	return nc.Publish(liveMessageSubject(msg.GetAgentWorkId()), raw)
+	return oops.With("agent_work_id", msg.GetAgentWorkId()).Wrap(nc.Publish(liveMessageSubject(msg.GetAgentWorkId()), raw))
 }
 
 func liveMessageSubject(workID string) string {

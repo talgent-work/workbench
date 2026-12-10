@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/go-jimu/components/logging"
+	"github.com/samber/oops"
+
 	dispatcherpublicv1 "github.com/talgent-work/contracts/gen/go/dispatcher/public/v1"
 	streamgatewaypublicv1 "github.com/talgent-work/contracts/gen/go/streamgateway/public/v1"
 )
@@ -73,7 +75,7 @@ type Sink struct {
 
 func NewSink(log MessageLog, live LivePublisher, diagnostics DiagnosticPublisher, drafts DraftPublisher, logger *slog.Logger) (*Sink, error) {
 	if log == nil || live == nil || diagnostics == nil || drafts == nil || logger == nil {
-		return nil, errors.New("dispatcher: message delivery dependencies required")
+		return nil, oops.New("dispatcher: message delivery dependencies required")
 	}
 	s := &Sink{log: log, live: live, diagnostics: diagnostics, drafts: drafts, logger: logger.With("component", "dispatcher.message_delivery"),
 		queue: make(chan delivery, queueCapacity), published: make(chan *dispatcherpublicv1.UnifiedMessage, queueCapacity), closed: make(chan struct{}), done: make(chan struct{})}
@@ -114,7 +116,7 @@ func (s *Sink) DeliverResult(ctx context.Context, msg *dispatcherpublicv1.Unifie
 	case <-s.closed:
 		return ErrSinkClosed
 	case <-ctx.Done():
-		return ctx.Err()
+		return oops.Wrap(ctx.Err())
 	}
 	select {
 	case err := <-appended:
@@ -128,7 +130,7 @@ func (s *Sink) DeliverResult(ctx context.Context, msg *dispatcherpublicv1.Unifie
 			return ErrSinkClosed
 		}
 	case <-ctx.Done():
-		return ctx.Err()
+		return oops.Wrap(ctx.Err())
 	}
 }
 
@@ -152,7 +154,7 @@ func (s *Sink) Close(ctx context.Context) error {
 	case <-s.done:
 		return nil
 	case <-ctx.Done():
-		return ctx.Err()
+		return oops.Wrap(ctx.Err())
 	}
 }
 

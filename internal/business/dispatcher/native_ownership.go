@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/go-jimu/components/logging"
+	"github.com/samber/oops"
+
 	dispatcherredis "github.com/talgent-work/workbench/internal/business/dispatcher/infrastructure/redis"
 )
 
@@ -24,13 +26,13 @@ func (m *NativeExecutions) Start(ctx context.Context) error {
 	released := m.ownership.Released(m.ctx)
 	if _, err := released.Receive(ctx); err != nil {
 		_ = released.Close()
-		return err
+		return oops.Wrap(err)
 	}
 	appended := m.buffer.Appended(m.ctx)
 	if _, err := appended.Receive(ctx); err != nil {
 		_ = released.Close()
 		_ = appended.Close()
-		return err
+		return oops.Wrap(err)
 	}
 	m.loops.Add(4)
 	go func() {

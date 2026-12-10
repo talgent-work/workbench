@@ -1,12 +1,12 @@
 package dispatcher
 
 import (
-	"errors"
 	"log/slog"
 	"net/http"
 	"strings"
 
 	"connectrpc.com/connect/v2"
+	"github.com/samber/oops"
 	"go.uber.org/fx"
 
 	"github.com/talgent-work/contracts/gen/go/dispatcher/private/v1/dispatcherprivatev1connect"
@@ -26,7 +26,7 @@ type NativeExecutionConfig struct {
 
 func (c NativeExecutionConfig) Validate() error {
 	if strings.TrimSpace(c.ControlToken) == "" {
-		return errors.New("dispatcher: native execution control token required")
+		return oops.New("dispatcher: native execution control token required")
 	}
 	return nil
 }
@@ -48,7 +48,7 @@ func newNativeExecutionsRuntime(lc fx.Lifecycle, feedback command.ExecutionFeedb
 		return nil, err
 	}
 	if strings.TrimSpace(feedbackConfig.Addr) == "" || strings.TrimSpace(feedbackConfig.Token) == "" {
-		return nil, errors.New("dispatcher: Agent feedback address and token required")
+		return nil, oops.New("dispatcher: Agent feedback address and token required")
 	}
 	// Execd process HTTP endpoints use HTTP/1.1, independently of internal RPC.
 	manager, err := NewNativeExecutions(http.DefaultClient, feedback, delivery, ownership, buffer, timing, logger)

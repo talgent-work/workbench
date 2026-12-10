@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/samber/oops"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -47,13 +48,13 @@ func (p *DiagnosticNATSPublisher) PublishDiagnostic(_ context.Context, diagnosti
 	}
 	raw, err := diagnosticProtoJSON.Marshal(frame)
 	if err != nil {
-		return err
+		return oops.Wrap(err)
 	}
 	nc, err := p.conn.Conn()
 	if err != nil {
 		return err
 	}
-	return nc.Publish(diagnosticSubject(diagnostic.AgentWorkID), raw)
+	return oops.With("agent_work_id", diagnostic.AgentWorkID).Wrap(nc.Publish(diagnosticSubject(diagnostic.AgentWorkID), raw))
 }
 
 func diagnosticSubject(workID string) string {

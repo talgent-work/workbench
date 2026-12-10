@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/go-jimu/components/logging"
+	"github.com/samber/oops"
+
 	"github.com/google/uuid"
 
 	"github.com/talgent-work/workbench/internal/business/dispatcher/application"
@@ -102,7 +104,7 @@ var _ application.ProcessObservationReader = (*NativeExecutions)(nil)
 
 func NewNativeExecutions(client *http.Client, feedback command.ExecutionFeedbackReporter, delivery *messagedelivery.Sink, ownership *dispatcherredis.Ownership, buffer *dispatcherredis.InputBuffer, timing dispatcherredis.OwnershipConfig, logger *slog.Logger) (*NativeExecutions, error) {
 	if client == nil || feedback == nil || delivery == nil || ownership == nil || buffer == nil || logger == nil {
-		return nil, errors.New("dispatcher: native execution dependencies required")
+		return nil, oops.New("dispatcher: native execution dependencies required")
 	}
 	if err := timing.Validate(); err != nil {
 		return nil, err
@@ -141,7 +143,7 @@ func (m *NativeExecutions) adopt(ctx context.Context, workID string, binding *co
 		select {
 		case <-existing.claimed:
 		case <-ctx.Done():
-			return ctx.Err()
+			return oops.Wrap(ctx.Err())
 		}
 		if existing.claimErr != nil {
 			return existing.claimErr

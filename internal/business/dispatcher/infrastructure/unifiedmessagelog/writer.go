@@ -30,7 +30,7 @@ func (w *Writer) Append(ctx context.Context, messages ...*dispatcherpublicv1.Uni
 	for _, msg := range messages {
 		do, err := messageToDO(msg)
 		if err != nil {
-			return oops.Wrap(err)
+			return err
 		}
 		if err := batch.Append(
 			do.ID, do.AgentWorkID, do.TurnID, do.Agent, do.Kind, do.ToolCallID, do.InteractionID, do.PayloadJSON, do.Timestamp,
