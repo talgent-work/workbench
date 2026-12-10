@@ -10,6 +10,7 @@ import (
 
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
+	"github.com/samber/oops"
 	marketplaceprivatev1 "github.com/talgent-work/contracts/gen/go/marketplace/private/v1"
 	"github.com/talgent-work/contracts/gen/go/marketplace/private/v1/marketplaceprivatev1connect"
 	"github.com/talgent-work/contracts/gen/go/marketplace/public/v1/marketplacepublicv1connect"
@@ -28,7 +29,7 @@ type Config struct {
 func (c Config) Validate() error {
 	address, err := url.Parse(c.Address)
 	if err != nil || address.Host == "" || (address.Scheme != "http" && address.Scheme != "https") || address.User != nil || address.RawQuery != "" || address.Fragment != "" {
-		return errors.New("agent: a trusted internal Marketplace address is required")
+		return oops.New("agent: a trusted internal Marketplace address is required")
 	}
 	return nil
 }
@@ -47,7 +48,7 @@ func NewClient(httpClient *http.Client, config Config) (*Client, error) {
 		return nil, err
 	}
 	if httpClient == nil {
-		return nil, errors.New("agent: Marketplace HTTP client is required")
+		return nil, oops.New("agent: Marketplace HTTP client is required")
 	}
 	// Preserve the shared transport and timeout without changing the caller's
 	// client. Neither delegation headers nor credential material may be redirected.

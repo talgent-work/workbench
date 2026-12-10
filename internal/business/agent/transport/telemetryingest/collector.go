@@ -3,12 +3,13 @@ package telemetryingest
 import (
 	"bytes"
 	"context"
-	"errors"
 	"io"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/samber/oops"
 )
 
 // forwardTimeout bounds one forward to the Collector; the exporter retries a
@@ -30,7 +31,7 @@ type Collector struct {
 func NewCollector(client *http.Client, address string) (*Collector, error) {
 	u, err := url.Parse(address)
 	if client == nil || err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		return nil, errors.New("agent: the OTel Collector's OTLP HTTP address is required for Managed telemetry")
+		return nil, oops.New("agent: the OTel Collector's OTLP HTTP address is required for Managed telemetry")
 	}
 	h := *client
 	h.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }

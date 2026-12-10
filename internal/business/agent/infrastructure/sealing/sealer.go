@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"errors"
 
+	"github.com/samber/oops"
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
 )
 
@@ -33,15 +34,15 @@ type Sealer struct {
 // NewSealer takes the Agent key, KeySize bytes.
 func NewSealer(key []byte) (*Sealer, error) {
 	if len(key) != KeySize {
-		return nil, errors.New("agent: the Personal Variable key must be 32 bytes")
+		return nil, oops.New("agent: the Personal Variable key must be 32 bytes")
 	}
 	block, err := aes.NewCipher(key)
 	if err != nil {
-		return nil, err
+		return nil, oops.Wrap(err)
 	}
 	aead, err := cipher.NewGCM(block)
 	if err != nil {
-		return nil, err
+		return nil, oops.Wrap(err)
 	}
 	return &Sealer{aead: aead}, nil
 }
@@ -70,11 +71,11 @@ func (s *Sealer) Seal(variables []domain.PersonalVariable, binding Binding) ([]b
 	}
 	encoded, err := json.Marshal(plain)
 	if err != nil {
-		return nil, err
+		return nil, oops.Wrap(err)
 	}
 	nonce := make([]byte, s.aead.NonceSize())
 	if _, err := rand.Read(nonce); err != nil {
-		return nil, err
+		return nil, oops.Wrap(err)
 	}
 	return s.aead.Seal(nonce, nonce, encoded, []byte(binding)), nil
 }
@@ -88,11 +89,11 @@ func (s *Sealer) Open(sealed []byte, binding Binding) ([]domain.PersonalVariable
 	}
 	encoded, err := s.aead.Open(nil, sealed[:size], sealed[size:], []byte(binding))
 	if err != nil {
-		return nil, errors.New("agent: sealed Personal Variables do not open under the Agent key")
+		return nil, oops.New("agent: sealed Personal Variables do not open under the Agent key")
 	}
 	var plain []sealedVariable
 	if err := json.Unmarshal(encoded, &plain); err != nil {
-		return nil, errors.New("agent: sealed Personal Variables are malformed")
+		return nil, oops.New("agent: sealed Personal Variables are malformed")
 	}
 	variables := make([]domain.PersonalVariable, len(plain))
 	for i, variable := range plain {

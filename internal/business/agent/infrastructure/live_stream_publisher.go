@@ -2,10 +2,10 @@ package infrastructure
 
 import (
 	"context"
-	"errors"
 	"slices"
 
 	"github.com/nats-io/nats.go"
+	"github.com/samber/oops"
 	streamgatewaypublicv1 "github.com/talgent-work/contracts/gen/go/streamgateway/public/v1"
 	"github.com/talgent-work/workbench/internal/business/agent/application/command"
 	"github.com/talgent-work/workbench/internal/business/agent/application/eventhandler"
@@ -32,7 +32,7 @@ var (
 
 func NewLiveStreamPublisher(conn *pkgnats.LazyConn, workState func(query.WorkView) *streamgatewaypublicv1.WorkStateFrame) (*LiveStreamPublisher, error) {
 	if conn == nil || workState == nil {
-		return nil, errors.New("agent: a NATS connection and the Work state frame are required for live streams")
+		return nil, oops.New("agent: a NATS connection and the Work state frame are required for live streams")
 	}
 	return &LiveStreamPublisher{conn: conn, workState: workState}, nil
 }
@@ -66,12 +66,12 @@ func (p *LiveStreamPublisher) publishAs(id, subject string, frame proto.Message)
 	}
 	payload, err := proto.Marshal(frame)
 	if err != nil {
-		return err
+		return oops.Wrap(err)
 	}
 	msg := nats.NewMsg(subject)
 	msg.Data = payload
 	if id != "" {
 		msg.Header.Set(nats.MsgIdHdr, id)
 	}
-	return nc.PublishMsg(msg)
+	return oops.With("operation", "live_stream.publish").Wrap(nc.PublishMsg(msg))
 }

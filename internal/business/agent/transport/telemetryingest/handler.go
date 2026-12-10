@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/go-jimu/components/logging"
+	"github.com/samber/oops"
 
 	collogspb "go.opentelemetry.io/proto/otlp/collector/logs/v1"
 	coltracepb "go.opentelemetry.io/proto/otlp/collector/trace/v1"
@@ -155,7 +156,8 @@ func attributeTraces(body []byte, attributes map[string]string) ([]byte, error) 
 	for _, spans := range request.GetResourceSpans() {
 		spans.Resource = attributed(spans.GetResource(), attributes)
 	}
-	return proto.Marshal(&request)
+	encoded, err := proto.Marshal(&request)
+	return encoded, oops.Wrap(err)
 }
 
 func attributeLogs(body []byte, attributes map[string]string) ([]byte, error) {
@@ -166,5 +168,6 @@ func attributeLogs(body []byte, attributes map[string]string) ([]byte, error) {
 	for _, logs := range request.GetResourceLogs() {
 		logs.Resource = attributed(logs.GetResource(), attributes)
 	}
-	return proto.Marshal(&request)
+	encoded, err := proto.Marshal(&request)
+	return encoded, oops.Wrap(err)
 }
