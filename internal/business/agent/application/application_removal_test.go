@@ -79,7 +79,7 @@ func TestAnApplicationRemovalAppliesOnceInItsInbox(t *testing.T) {
 	require.True(t, ok)
 	require.Equal(t, domain.ApplicationRemovalRecorded{Occurrence: removed.Occurrence, AgentID: "agent-1", ApplicationID: "support-desk"}, removed)
 
-	require.NoError(t, f.recovery.CloseApplicationWorks(ctx, removed))
+	require.NoError(t, f.recovery.CloseApplicationWorks(ctx, removed.ApplicationID))
 	require.Len(t, f.enqueuer.keys, 1, "the event's handler queues one close per unclosed Work")
 
 	require.NoError(t, f.recovery.ApplicationRemoved(ctx, "removed", "support-desk"))

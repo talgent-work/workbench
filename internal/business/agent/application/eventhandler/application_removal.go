@@ -11,7 +11,7 @@ import (
 // keyed by the Work, so a repeated event collapses into the tasks already
 // queued.
 type RemovedApplicationWorks interface {
-	CloseApplicationWorks(ctx context.Context, removed domain.ApplicationRemovalRecorded) error
+	CloseApplicationWorks(ctx context.Context, applicationID string) error
 }
 
 // RemovedApplicationCloses queues the closes of a removed Application's Works
@@ -24,5 +24,5 @@ func NewRemovedApplicationCloses(works RemovedApplicationWorks) *RemovedApplicat
 }
 
 func (h *RemovedApplicationCloses) Handle(ctx context.Context, removed domain.ApplicationRemovalRecorded) error {
-	return h.works.CloseApplicationWorks(ctx, removed)
+	return h.works.CloseApplicationWorks(ctx, removed.ApplicationID)
 }

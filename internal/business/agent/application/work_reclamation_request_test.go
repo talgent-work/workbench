@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/talgent-work/workbench/internal/business/agent/application"
+	"github.com/talgent-work/workbench/internal/business/agent/application/eventhandler"
 	"github.com/talgent-work/workbench/internal/business/agent/domain"
 )
 
@@ -16,11 +17,12 @@ import (
 // and requests none.
 func TestAClosedCloudWorkRequestsItsReclamationOncePerWork(t *testing.T) {
 	f := newRecoveryFixture(&application.Application{}, executionLookups{}, nil)
+	reclamations := eventhandler.NewWorkReclamations(f.recovery)
 	closed := domain.WorkClosedEvent{WorkID: "work", Cloud: true}
 
-	require.NoError(t, f.recovery.RequestWorkReclamation(context.Background(), closed))
-	require.NoError(t, f.recovery.RequestWorkReclamation(context.Background(), closed))
-	require.NoError(t, f.recovery.RequestWorkReclamation(context.Background(), domain.WorkClosedEvent{WorkID: "managed"}))
+	require.NoError(t, reclamations.Handle(context.Background(), closed))
+	require.NoError(t, reclamations.Handle(context.Background(), closed))
+	require.NoError(t, reclamations.Handle(context.Background(), domain.WorkClosedEvent{WorkID: "managed"}))
 
 	require.Equal(t, []string{"agent:workspace-reclamation:work", "agent:workspace-reclamation:work"}, f.enqueuer.keys, "both requests carry the Work's key")
 }

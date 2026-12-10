@@ -15,7 +15,7 @@ type WorkRecovery interface {
 	WakeWork(ctx context.Context, workID string) error
 	// RequestWorkReclamation queues the Work Reclamation Request of a Cloud
 	// Work that reached Closed.
-	RequestWorkReclamation(ctx context.Context, closed domain.WorkClosedEvent) error
+	RequestWorkReclamation(ctx context.Context, workID string) error
 }
 
 // WorkClosures carries out the consequences of closing a Work by waking the

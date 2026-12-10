@@ -101,7 +101,7 @@ func TestAPolicyReturnsItsDisposition(t *testing.T) {
 // recovery records the recovery use cases the closure handlers delegated to.
 type recovery struct {
 	woken     []string
-	reclaimed []domain.WorkClosedEvent
+	reclaimed []string
 	err       error
 }
 
@@ -110,8 +110,8 @@ func (r *recovery) WakeWork(_ context.Context, workID string) error {
 	return r.err
 }
 
-func (r *recovery) RequestWorkReclamation(_ context.Context, closed domain.WorkClosedEvent) error {
-	r.reclaimed = append(r.reclaimed, closed)
+func (r *recovery) RequestWorkReclamation(_ context.Context, workID string) error {
+	r.reclaimed = append(r.reclaimed, workID)
 	return r.err
 }
 
@@ -126,7 +126,8 @@ func TestClosingAWorkWakesItsRecoveryAndRequestsItsReclamation(t *testing.T) {
 	require.Equal(t, []string{"w1", "w2"}, r.woken)
 	closed := domain.WorkClosedEvent{WorkID: "w1", Cloud: true}
 	require.NoError(t, eventhandler.NewWorkReclamations(r).Handle(ctx, closed))
-	require.Equal(t, []domain.WorkClosedEvent{closed}, r.reclaimed)
+	require.NoError(t, eventhandler.NewWorkReclamations(r).Handle(ctx, domain.WorkClosedEvent{WorkID: "managed"}))
+	require.Equal(t, []string{"w1"}, r.reclaimed, "a Work on a Managed Computer requests no reclamation")
 
 	r.err = errors.New("queue unavailable")
 	require.ErrorIs(t, closures.ClosingEntered(ctx, domain.WorkClosingEntered{WorkID: "w2"}), r.err)

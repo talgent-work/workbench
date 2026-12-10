@@ -18,6 +18,11 @@ func NewWorkReclamations(recovery WorkRecovery) *WorkReclamations {
 	return &WorkReclamations{recovery: recovery}
 }
 
+// Handle requests the reclamation of a Cloud Work; a Work on a Managed
+// Computer mounted no Work Directories and requests none.
 func (h *WorkReclamations) Handle(ctx context.Context, closed domain.WorkClosedEvent) error {
-	return h.recovery.RequestWorkReclamation(ctx, closed)
+	if !closed.Cloud {
+		return nil
+	}
+	return h.recovery.RequestWorkReclamation(ctx, closed.WorkID)
 }

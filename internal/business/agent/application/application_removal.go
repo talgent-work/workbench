@@ -46,8 +46,7 @@ func (r *Recovery) ApplicationRemoved(ctx context.Context, messageID, applicatio
 // CloseApplicationWorks queues the close of every unclosed Work of the
 // removed Application, each keyed by its Work, as ApplicationRemovalRecorded
 // asks.
-func (r *Recovery) CloseApplicationWorks(ctx context.Context, removed domain.ApplicationRemovalRecorded) error {
-	applicationID := removed.ApplicationID
+func (r *Recovery) CloseApplicationWorks(ctx context.Context, applicationID string) error {
 	unclosed := false
 	list := func(ctx context.Context, after string, limit int) ([]string, error) {
 		works, err := r.app.WorkQueries.ListWorkViews(ctx, query.WorkListFilter{AgentOwner: applicationID, Archived: &unclosed, AfterID: after, Limit: limit})
