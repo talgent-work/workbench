@@ -4,6 +4,8 @@ import (
 	"context"
 	"time"
 
+	"github.com/go-jimu/components/logging"
+
 	dispatcherpublicv1 "github.com/talgent-work/contracts/gen/go/dispatcher/public/v1"
 	streamgatewaypublicv1 "github.com/talgent-work/contracts/gen/go/streamgateway/public/v1"
 	"github.com/talgent-work/workbench/internal/business/dispatcher/infrastructure/nativeprocess"
@@ -142,7 +144,7 @@ func (m *NativeExecutions) publishDueDrafts(ctx context.Context, entry *nativeEx
 		firstFailure := entry.told.record(draft, attachment, now, err)
 		entry.mu.Unlock()
 		if firstFailure {
-			m.logger.WarnContext(ctx, "Message Draft publication failed", "agent_work_id", entry.target.WorkID, "draft_key", draft.frame.GetDraftKey(), "error", err)
+			m.logger.WarnContext(ctx, "Message Draft publication failed", "agent_work_id", entry.target.WorkID, "draft_key", draft.frame.GetDraftKey(), logging.Error(err))
 		}
 	}
 }

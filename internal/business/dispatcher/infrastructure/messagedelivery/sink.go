@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/go-jimu/components/logging"
 	dispatcherpublicv1 "github.com/talgent-work/contracts/gen/go/dispatcher/public/v1"
 	streamgatewaypublicv1 "github.com/talgent-work/contracts/gen/go/streamgateway/public/v1"
 )
@@ -241,10 +242,10 @@ func (s *Sink) publishFailure(ctx context.Context, messages []*dispatcherpublicv
 			continue
 		}
 		told[work] = true
-		s.logger.WarnContext(ctx, "UnifiedMessage delivery failed", "agent_work_id", work, "messages", len(messages), "failure_kind", reason, "error", cause)
+		s.logger.WarnContext(ctx, "UnifiedMessage delivery failed", "agent_work_id", work, "messages", len(messages), "failure_kind", reason, logging.Error(cause))
 		diagnostic := Diagnostic{AgentWorkID: work, Severity: "error", Reason: reason, Message: "UnifiedMessage delivery failed", OccurredAt: time.Now().UTC()}
 		if err := s.diagnostics.PublishDiagnostic(ctx, diagnostic); err != nil {
-			s.logger.WarnContext(ctx, "publish delivery diagnostic failed", "agent_work_id", work, "failure_kind", reason, "error", err)
+			s.logger.WarnContext(ctx, "publish delivery diagnostic failed", "agent_work_id", work, "failure_kind", reason, logging.Error(err))
 		}
 	}
 }

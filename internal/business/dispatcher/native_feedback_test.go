@@ -85,7 +85,7 @@ func TestAnExitFactAgentKeepsFailingIsGivenUpAtItsCeiling(t *testing.T) {
 	default:
 	}
 	require.Contains(t, logs.String(), `"level":"ERROR","msg":"native exit fact not delivered"`)
-	require.Contains(t, logs.String(), `"error":"agent unavailable"`)
+	require.Contains(t, logs.String(), `"error":{"msg":"agent unavailable"}`)
 }
 
 // A full queue drops superseded progress before any other observation and

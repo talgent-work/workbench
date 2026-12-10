@@ -9,6 +9,8 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/go-jimu/components/logging"
+
 	"github.com/talgent-work/workbench/internal/business/dispatcher/application/command"
 	"github.com/talgent-work/workbench/internal/business/dispatcher/infrastructure/adapter"
 	"github.com/talgent-work/workbench/internal/business/dispatcher/infrastructure/nativeprocess"
@@ -56,7 +58,7 @@ func (m *NativeExecutions) flush(ctx context.Context, e *nativeExecution) error 
 	if err != nil {
 		// The next scan that reaches Redis flushes again.
 		e.flushDue = true
-		m.logger.WarnContext(ctx, "input buffer read failed", "agent_work_id", e.target.WorkID, "error", err)
+		m.logger.WarnContext(ctx, "input buffer read failed", "agent_work_id", e.target.WorkID, logging.Error(err))
 		return nil
 	}
 	e.mirror(entries)
@@ -68,7 +70,7 @@ func (m *NativeExecutions) flush(ctx context.Context, e *nativeExecution) error 
 		record, done := context.WithTimeout(context.WithoutCancel(ctx), bufferTimeout)
 		defer done()
 		if err := m.buffer.MarkWritten(record, e.target.WorkID, written); err != nil {
-			m.logger.WarnContext(ctx, "written input was not recorded", "agent_work_id", e.target.WorkID, "error", err)
+			m.logger.WarnContext(ctx, "written input was not recorded", "agent_work_id", e.target.WorkID, logging.Error(err))
 		}
 	}()
 	for _, entry := range entries {
@@ -123,7 +125,7 @@ func (m *NativeExecutions) settle(ctx context.Context, e *nativeExecution, entry
 	removed, err := m.buffer.Settle(ctx, e.target.WorkID, key)
 	if err != nil {
 		e.unsettled[key] = settlement{entry: entry, outcome: outcome}
-		m.logger.WarnContext(ctx, "settled input was not removed", "agent_work_id", e.target.WorkID, "error", err)
+		m.logger.WarnContext(ctx, "settled input was not removed", "agent_work_id", e.target.WorkID, logging.Error(err))
 		return false
 	}
 	delete(e.unsettled, key)

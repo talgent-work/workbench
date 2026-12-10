@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/go-jimu/components/logging"
 	dispatcherredis "github.com/talgent-work/workbench/internal/business/dispatcher/infrastructure/redis"
 )
 
@@ -88,7 +89,7 @@ func (m *NativeExecutions) heartbeat() {
 		err := m.ownership.Heartbeat(ctx)
 		cancel()
 		if err != nil {
-			m.logger.Warn("dispatcher liveness refresh failed", "error", err)
+			m.logger.WarnContext(m.ctx, "dispatcher liveness refresh failed", logging.Error(err))
 			continue
 		}
 		m.alive.Store(&sent)
@@ -131,7 +132,7 @@ func (m *NativeExecutions) scan() {
 		}
 		cancel()
 		if err != nil {
-			m.logger.Warn("dispatcher takeover scan failed", "error", err)
+			m.logger.WarnContext(m.ctx, "dispatcher takeover scan failed", logging.Error(err))
 			continue
 		}
 		m.flushAll()
@@ -182,7 +183,7 @@ func (m *NativeExecutions) takeOver(work string) {
 	defer cancel()
 	err := m.adopt(ctx, work, nil)
 	if err != nil && !errors.Is(err, dispatcherredis.ErrOwnedElsewhere) && m.ctx.Err() == nil {
-		m.logger.Warn("dispatcher stream takeover failed", "agent_work_id", work, "error", err)
+		m.logger.WarnContext(m.ctx, "dispatcher stream takeover failed", "agent_work_id", work, logging.Error(err))
 	}
 }
 
@@ -248,7 +249,7 @@ func (m *NativeExecutions) handOver(ctx context.Context, entry *nativeExecution)
 	}
 	entry.feedback.drain(bounded)
 	if err := m.ownership.Release(bounded, entry.target.WorkID, entry.gen); err != nil {
-		m.logger.WarnContext(bounded, "stream handover failed; a peer takes it over when this replica expires", "agent_work_id", entry.target.WorkID, "error", err)
+		m.logger.WarnContext(bounded, "stream handover failed; a peer takes it over when this replica expires", "agent_work_id", entry.target.WorkID, logging.Error(err))
 	}
 	m.end(entry, false)
 }

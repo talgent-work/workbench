@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/go-jimu/components/logging"
 	"github.com/google/uuid"
 
 	"github.com/talgent-work/workbench/internal/business/dispatcher/application"
@@ -233,7 +234,7 @@ func (m *NativeExecutions) snapshot(ctx context.Context, entry *nativeExecution)
 	}
 	if err != nil {
 		// State is rebuildable: a missed snapshot only lengthens a later replay.
-		m.logger.WarnContext(ctx, "native stream snapshot failed", "agent_work_id", entry.target.WorkID, "error", err)
+		m.logger.WarnContext(ctx, "native stream snapshot failed", "agent_work_id", entry.target.WorkID, logging.Error(err))
 		return nil
 	}
 	entry.dirty = false
