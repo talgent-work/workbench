@@ -13,7 +13,6 @@ import (
 	"github.com/talgent-work/workbench/internal/business/dispatcher/application"
 	"github.com/talgent-work/workbench/internal/business/dispatcher/application/command"
 	"github.com/talgent-work/workbench/internal/business/dispatcher/infrastructure/messagedelivery"
-	"github.com/talgent-work/workbench/internal/business/dispatcher/infrastructure/peer"
 	dispatcherredis "github.com/talgent-work/workbench/internal/business/dispatcher/infrastructure/redis"
 	dispatchertransport "github.com/talgent-work/workbench/internal/business/dispatcher/transport/connectrpc"
 	"github.com/talgent-work/workbench/internal/business/dispatcher/transport/routing"
@@ -36,7 +35,7 @@ var nativeExecutionModule = fx.Module("dispatcher.native-execution",
 	fx.Provide(command.NewConnectExecutionHandler, command.NewEnqueueInputHandler, command.NewDropInputHandler, command.NewStopExecutionHandler, application.NewApplication),
 	fx.Invoke(func(app *application.Application, cfg NativeExecutionConfig, server connectrpc.Server, ownership *dispatcherredis.Ownership, client *http.Client) {
 		local := dispatchertransport.NewExecutionHandler(app, cfg.ControlToken)
-		routed := routing.NewNativeExecutionHandler(local, ownership, ownership.Self(), cfg.ControlToken, peer.NewNativeClients(client))
+		routed := routing.NewNativeExecutionHandler(local, ownership, ownership.Self(), cfg.ControlToken, routing.NewPeerClients(client))
 		server.Register(func(s *connect.Server) {
 			dispatcherprivatev1connect.RegisterExecutionServiceHandler(s, routed)
 		})

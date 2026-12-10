@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/talgent-work/workbench/internal/business/dispatcher/application/command"
-	"github.com/talgent-work/workbench/internal/business/dispatcher/infrastructure/peer"
 	"github.com/talgent-work/workbench/internal/testsupport/connecttest"
 
 	"connectrpc.com/connect/v2"
@@ -25,10 +24,10 @@ func TestNativeExecutionRoutingPreservesScopeAndPrivateAuthentication(t *testing
 	ctx := context.Background()
 	calls := make(chan call[dispatcherprivatev1.StopRequest], 1)
 	ownerLocal := &nativeRouteReceiver{cancel: make(chan call[dispatcherprivatev1.CancelTurnRequest], 1), turn: make(chan call[dispatcherprivatev1.GetCurrentTurnRequest], 1), calls: calls, pending: make(chan call[dispatcherprivatev1.ListPendingInteractionsRequest], 1)}
-	ownerHandler := NewNativeExecutionHandler(ownerLocal, &nativeRouteDirectory{owner: command.ExecutionOwner{Instance: "owner", Alive: true}}, "owner", "shared-control", peer.NewNativeClients(http.DefaultClient))
+	ownerHandler := NewNativeExecutionHandler(ownerLocal, &nativeRouteDirectory{owner: command.ExecutionOwner{Instance: "owner", Alive: true}}, "owner", "shared-control", NewPeerClients(http.DefaultClient))
 	owner := serveNativeRoute(t, ownerHandler)
 	lookups := make(chan string, 4)
-	ingressHandler := NewNativeExecutionHandler(&nativeRouteReceiver{calls: make(chan call[dispatcherprivatev1.StopRequest], 1)}, &nativeRouteDirectory{owner: command.ExecutionOwner{Instance: "owner", Addr: strings.TrimPrefix(owner.URL, "http://"), Alive: true}, lookups: lookups}, "ingress", "shared-control", peer.NewNativeClients(http.DefaultClient))
+	ingressHandler := NewNativeExecutionHandler(&nativeRouteReceiver{calls: make(chan call[dispatcherprivatev1.StopRequest], 1)}, &nativeRouteDirectory{owner: command.ExecutionOwner{Instance: "owner", Addr: strings.TrimPrefix(owner.URL, "http://"), Alive: true}, lookups: lookups}, "ingress", "shared-control", NewPeerClients(http.DefaultClient))
 	ingress := serveNativeRoute(t, ingressHandler)
 	client := dispatcherprivatev1connect.NewExecutionServiceClient(connect.NewClient(connecthttp.NewTransport(ingress.Client(), ingress.URL)))
 	message := &dispatcherprivatev1.StopRequest{WorkId: "work-a", StopRequestId: "stop-c"}
@@ -86,7 +85,7 @@ func TestNativeExecutionRoutingAnswersALookupEndedByItsCallerWithItsCause(t *tes
 		context.DeadlineExceeded:     connect.CodeDeadlineExceeded,
 		errors.New("redis: refused"): connect.CodeUnavailable,
 	} {
-		handler := NewNativeExecutionHandler(&nativeRouteReceiver{}, &nativeRouteDirectory{err: fmt.Errorf("locate: %w", cause)}, "ingress", "shared-control", peer.NewNativeClients(http.DefaultClient))
+		handler := NewNativeExecutionHandler(&nativeRouteReceiver{}, &nativeRouteDirectory{err: fmt.Errorf("locate: %w", cause)}, "ingress", "shared-control", NewPeerClients(http.DefaultClient))
 		server := serveNativeRoute(t, handler)
 		client := dispatcherprivatev1connect.NewExecutionServiceClient(connect.NewClient(connecthttp.NewTransport(server.Client(), server.URL)))
 		_, err := client.GetCurrentTurn(withHeaders(context.Background(), "Authorization", "Bearer shared-control"), &dispatcherprivatev1.GetCurrentTurnRequest{WorkId: "work-a"})
