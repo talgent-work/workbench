@@ -35,7 +35,8 @@ type Config struct {
 	ReleaseVersion string `json:"release-version" yaml:"release-version" toml:"release-version"`
 }
 
-func (c Config) validate() error {
+// Validate refuses a configuration missing what the Gateway needs to start.
+func (c Config) Validate() error {
 	for name, value := range map[string]string{"computer address": c.ComputerAddress, "control token": c.ControlToken, "replica": c.Replica, "endpoint": c.Endpoint} {
 		if strings.TrimSpace(value) == "" {
 			return oops.Errorf("computer gateway: %s is required", name)
@@ -54,7 +55,7 @@ var Module = fx.Module("business.computergateway",
 )
 
 func newGateway(lc fx.Lifecycle, config Config, client *http.Client, records *connectionrecord.Writer, reader *connectionrecord.Reader, logger *slog.Logger) (*Gateway, error) {
-	if err := config.validate(); err != nil {
+	if err := config.Validate(); err != nil {
 		return nil, err
 	}
 	token := "Bearer " + config.ControlToken

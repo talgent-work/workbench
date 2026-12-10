@@ -20,11 +20,11 @@ func TestTheReleaseIsAnsweredForTheInstallCommand(t *testing.T) {
 
 func TestTheReleaseVersionIsAPlainVersion(t *testing.T) {
 	valid := Config{ComputerAddress: "http://computer", ControlToken: "t", Replica: "r", Endpoint: "e"}
-	require.NoError(t, valid.validate(), "no release outside a release deployment")
+	require.NoError(t, valid.Validate(), "no release outside a release deployment")
 	for version, ok := range map[string]bool{"0.31.0": true, "v0.31.0": false, "release-458-abc1234": false, "1.2": false} {
 		config := valid
 		config.ReleaseVersion = version
-		require.Equal(t, ok, config.validate() == nil, version)
+		require.Equal(t, ok, config.Validate() == nil, version)
 	}
 }
 

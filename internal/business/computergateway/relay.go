@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/go-jimu/components/logging"
 
 	"github.com/talgent-work/workbench/internal/business/computergateway/infrastructure/connectionrecord"
 )
@@ -90,7 +92,7 @@ func (g *Gateway) relay(w http.ResponseWriter, r *http.Request, computerID, work
 			out.Out.Header.Set(relayedHeader, g.replica)
 		},
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
-			g.logger.WarnContext(r.Context(), "computer gateway: relay forward failed", "computer_id", computerID, "error", err)
+			g.logger.WarnContext(r.Context(), "computer gateway: relay forward failed", slog.String("computer_id", computerID), logging.Error(err))
 			http.Error(w, "computer not connected", http.StatusServiceUnavailable)
 		},
 	}
@@ -311,7 +313,7 @@ func (g *Gateway) serveFile(w http.ResponseWriter, r *http.Request, t *tunnel, o
 			// The machine sends more as the reader takes bytes; a lost
 			// connection ends the stream and so the response.
 			if err := t.credit(ctx, id, len(frame.data)); err != nil {
-				g.logger.WarnContext(ctx, "computer gateway: file read credit not sent", "work_id", open.WorkID, "error", err)
+				g.logger.WarnContext(ctx, "computer gateway: file read credit not sent", slog.String("work_id", open.WorkID), logging.Error(err))
 			}
 		}
 		idle.Reset(g.fileIdle)
