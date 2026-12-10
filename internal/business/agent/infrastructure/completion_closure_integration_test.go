@@ -90,10 +90,10 @@ func TestCompletionAndRestartShareOneOrder(t *testing.T) {
 			retry := command.StartWork{SubjectID: "owner", WorkID: id, RequestID: uuid.NewString()}
 			request := command.WorkControl{SubjectID: "owner", WorkID: id, RequestID: uuid.NewString()}
 			if startupFirst {
-				handler := completionHandlerOver(f.jdb, workReadBarrier{AgentWorkRepository: f.sessions, done: new(bool), after: func() {
+				handler := completionHandlerOver(f.jdb, closeReadBarrier(f.sessions, func() {
 					_, err := restart.Handle(ctx, retry)
 					require.NoError(t, err)
-				}})
+				}))
 				require.ErrorIs(t, handler.Handle(ctx, request), domain.ErrConcurrentModification)
 				actual, err := f.sessions.Get(ctx, id)
 				require.NoError(t, err)

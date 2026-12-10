@@ -107,19 +107,30 @@ func TestExecutionArchiveRPCRequiresAStoppedWork(t *testing.T) {
 	require.NotContains(t, ids, created, "a closed Work leaves recovery; Storage owns its workspace reclamation")
 }
 
-// workReadBarrier runs after once the first read of a Work returns, before
-// its reader decides; no sleeps or fake SQL state.
+// workReadBarrier runs after once the at-th read of a Work returns, before
+// its reader decides; no sleeps or fake SQL state. A close reads the Work
+// twice: once to read its input buffer before its transaction, then inside
+// the transaction, whose read is the one a concurrent commit must follow.
 type workReadBarrier struct {
 	domain.AgentWorkRepository
 	after func()
-	done  *bool
+	at    int
+	reads *int
+}
+
+// closeReadBarrier runs after once a close read the Work inside its
+// transaction.
+func closeReadBarrier(works domain.AgentWorkRepository, after func()) workReadBarrier {
+	return workReadBarrier{AgentWorkRepository: works, after: after, at: 2, reads: new(int)}
 }
 
 func (r workReadBarrier) Get(ctx context.Context, id string) (*domain.AgentWork, error) {
 	work, err := r.AgentWorkRepository.Get(ctx, id)
-	if err == nil && !*r.done {
-		*r.done = true
-		r.after()
+	if err == nil {
+		*r.reads++
+		if *r.reads == r.at {
+			r.after()
+		}
 	}
 	return work, err
 }
@@ -147,7 +158,7 @@ func TestExecutionArchiveAndResumeCannotBothCommitFromStoppedRevision(t *testing
 			request := command.StartWork{SubjectID: "owner", WorkID: id, RequestID: uuid.NewString()}
 			var works domain.AgentWorkRepository = f.sessions
 			if resumeFirst {
-				works = workReadBarrier{AgentWorkRepository: f.sessions, done: new(bool), after: func() { require.NoError(t, resume.Handle(ctx, request)) }}
+				works = closeReadBarrier(f.sessions, func() { require.NoError(t, resume.Handle(ctx, request)) })
 			}
 			archive := command.NewCloseWorkHandler(works, authorization, run.executions, &commandtest.InputBuffer{}, commandtest.NewTransactions())
 			err = archive.Handle(ctx, command.WorkControl{SubjectID: "owner", WorkID: id, RequestID: uuid.NewString()})
