@@ -15,11 +15,11 @@ require (
 	github.com/alicebob/miniredis/v2 v2.37.0
 	github.com/coder/websocket v1.8.14
 	github.com/gabriel-vasile/mimetype v1.4.13
-	github.com/go-jimu/components v1.0.6
-	github.com/go-jimu/contrib/event/outbox/xorm v1.0.2
+	github.com/go-jimu/components v1.0.7
+	github.com/go-jimu/contrib/event/outbox/xorm v1.0.6
 	github.com/go-jimu/contrib/message/inbox/xorm v1.0.1
-	github.com/go-jimu/contrib/message/kafka v1.0.3
-	github.com/go-jimu/contrib/task/asynq v1.0.0
+	github.com/go-jimu/contrib/message/kafka v1.0.6
+	github.com/go-jimu/contrib/task/asynq v1.0.6
 	github.com/go-jimu/contrib/transaction/xorm v1.0.0
 	github.com/go-playground/validator/v10 v10.30.3
 	github.com/go-sql-driver/mysql v1.11.0
