@@ -106,7 +106,7 @@ func agentAccountFromDO(row *agentAccountDO) (*domain.AgentAccount, error) {
 	}
 	var labels map[string]string
 	if err := json.Unmarshal([]byte(row.WorkLabels), &labels); err != nil {
-		return nil, err
+		return nil, oops.Wrap(err)
 	}
 	// A stored row is admitted again, so one that no longer holds whole facts
 	// is refused rather than signed.

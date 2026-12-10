@@ -6,6 +6,8 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"strings"
+
+	"github.com/samber/oops"
 )
 
 // opaqueSecretBytes is the entropy of every secret Account hands out once
@@ -15,7 +17,7 @@ const opaqueSecretBytes = 32
 func newOpaqueSecret() (string, error) {
 	raw := make([]byte, opaqueSecretBytes)
 	if _, err := rand.Read(raw); err != nil {
-		return "", err
+		return "", oops.Wrap(err)
 	}
 	return base64.RawURLEncoding.EncodeToString(raw), nil
 }

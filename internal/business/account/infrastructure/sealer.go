@@ -4,7 +4,8 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
-	"errors"
+
+	"github.com/samber/oops"
 )
 
 // sealer encrypts a secret at rest with AES-256-GCM under a key derived from
@@ -17,11 +18,11 @@ type sealer struct {
 func newSealer(key []byte) (sealer, error) {
 	block, err := aes.NewCipher(key)
 	if err != nil {
-		return sealer{}, err
+		return sealer{}, oops.Wrap(err)
 	}
 	aead, err := cipher.NewGCM(block)
 	if err != nil {
-		return sealer{}, err
+		return sealer{}, oops.Wrap(err)
 	}
 	return sealer{aead: aead}, nil
 }
@@ -31,7 +32,7 @@ func newSealer(key []byte) (sealer, error) {
 func (k sealer) seal(plaintext []byte, owner string) ([]byte, error) {
 	nonce := make([]byte, k.aead.NonceSize())
 	if _, err := rand.Read(nonce); err != nil {
-		return nil, err
+		return nil, oops.With("operation", "seal", "owner", owner).Wrap(err)
 	}
 	return k.aead.Seal(nonce, nonce, plaintext, []byte(owner)), nil
 }
@@ -39,7 +40,8 @@ func (k sealer) seal(plaintext []byte, owner string) ([]byte, error) {
 func (k sealer) open(sealed []byte, owner string) ([]byte, error) {
 	size := k.aead.NonceSize()
 	if len(sealed) < size {
-		return nil, errors.New("sealed value is truncated")
+		return nil, oops.With("operation", "open", "owner", owner).New("sealed value is truncated")
 	}
-	return k.aead.Open(nil, sealed[:size], sealed[size:], []byte(owner))
+	plaintext, err := k.aead.Open(nil, sealed[:size], sealed[size:], []byte(owner))
+	return plaintext, oops.With("operation", "open", "owner", owner).Wrap(err)
 }

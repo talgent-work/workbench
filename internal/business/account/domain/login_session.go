@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/samber/oops"
 )
 
 // RefreshSecret is the plaintext a device presents to refresh its session. It
@@ -121,7 +122,7 @@ func OpenLoginSession(account AccountID, secret RefreshSecret, userAgent string,
 	}
 	id, err := uuid.NewV7()
 	if err != nil {
-		return nil, err
+		return nil, oops.Wrap(err)
 	}
 	now = now.UTC()
 	session := &LoginSession{

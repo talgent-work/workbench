@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -30,7 +29,7 @@ type GitHubOAuthConfig struct {
 func (c GitHubOAuthConfig) validate() error {
 	for name, value := range map[string]string{"client id": c.ClientID, "client secret": c.ClientSecret, "redirect url": c.RedirectURL, "web base url": c.WebBaseURL, "api base url": c.APIBaseURL} {
 		if strings.TrimSpace(value) == "" {
-			return fmt.Errorf("account github oauth: %s is required", name)
+			return oops.Errorf("account github oauth: %s is required", name)
 		}
 	}
 	return nil
@@ -122,7 +121,7 @@ func (g *GitHubIdentity) exchange(ctx context.Context, code, codeVerifier string
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, g.cfg.WebBaseURL+"/login/oauth/access_token", strings.NewReader(form.Encode()))
 	if err != nil {
-		return "", err
+		return "", oops.Wrap(err)
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Accept", "application/json")
@@ -147,7 +146,7 @@ func (g *GitHubIdentity) exchange(ctx context.Context, code, codeVerifier string
 func (g *GitHubIdentity) getJSON(ctx context.Context, token, path string, out any) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, g.cfg.APIBaseURL+path, nil)
 	if err != nil {
-		return err
+		return oops.Wrap(err)
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Accept", "application/vnd.github+json")

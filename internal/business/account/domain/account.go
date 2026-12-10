@@ -7,6 +7,7 @@ import (
 
 	"github.com/go-playground/validator/v10"
 	"github.com/google/uuid"
+	"github.com/samber/oops"
 )
 
 var domainValidator = validator.New()
@@ -29,7 +30,7 @@ func ParseAccountID(raw string) (AccountID, error) {
 func NewAccountID() (AccountID, error) {
 	id, err := uuid.NewV7()
 	if err != nil {
-		return "", err
+		return "", oops.Wrap(err)
 	}
 	return AccountID(id.String()), nil
 }

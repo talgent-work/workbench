@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/go-jimu/components/logging"
+	"github.com/samber/oops"
 	"github.com/talgent-work/workbench/internal/business/account/application"
 	"github.com/talgent-work/workbench/internal/business/account/domain"
 )
@@ -67,7 +68,7 @@ type Handler struct {
 
 func NewHandler(app Application, cfg Config, logger *slog.Logger) (*Handler, error) {
 	if len(cfg.LoginAttemptKey) < 32 || cfg.LoginAttemptTTL <= 0 {
-		return nil, errors.New("account auth endpoints: a 32-byte login attempt key and a positive attempt lifetime are required")
+		return nil, oops.New("account auth endpoints: a 32-byte login attempt key and a positive attempt lifetime are required")
 	}
 	if cfg.Now == nil {
 		cfg.Now = time.Now
