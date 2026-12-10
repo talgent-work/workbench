@@ -36,6 +36,10 @@ func main() {
 		slog.Error("failed to load configuration", logging.Error(err))
 		os.Exit(1)
 	}
+	if err := validateOption(opt); err != nil {
+		slog.Error("invalid configuration", logging.Error(err))
+		os.Exit(1)
+	}
 
 	app := fx.New(
 		lifecyclelog.Option,
