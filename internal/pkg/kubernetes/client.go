@@ -12,6 +12,12 @@ type Config struct {
 	KubeconfigPath string `json:"kubeconfig-path" yaml:"kubeconfig-path" toml:"kubeconfig-path"`
 }
 
+// Validate accepts every value: an empty kubeconfig path selects the
+// in-cluster configuration, and a set path is read when a client is built.
+func (c Config) Validate() error {
+	return nil
+}
+
 // NewRESTConfig resolves a rest.Config from cfg.KubeconfigPath when set,
 // otherwise it falls back to in-cluster configuration. Exported so tests
 // (envtest) can inject a rest.Config directly via NewClientsetFromRESTConfig.

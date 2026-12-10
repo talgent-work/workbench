@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"strconv"
+	"strings"
 
 	goredis "github.com/redis/go-redis/v9"
 	"github.com/samber/oops"
@@ -15,6 +16,19 @@ type Config struct {
 	Addr     string `json:"addr" toml:"addr" yaml:"addr"`
 	Password string `json:"password" toml:"password" yaml:"password"`
 	DB       int    `json:"db" toml:"db" yaml:"db"`
+}
+
+// Validate requires the server address: an empty one would make the client
+// dial its library default instead of the configured server. The password may
+// be empty, for a server without authentication.
+func (c Config) Validate() error {
+	if strings.TrimSpace(c.Addr) == "" {
+		return oops.New("redis: addr is required")
+	}
+	if c.DB < 0 {
+		return oops.New("redis: db must not be negative")
+	}
+	return nil
 }
 
 func (c *Config) UnmarshalJSON(data []byte) error {

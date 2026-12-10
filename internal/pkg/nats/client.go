@@ -4,6 +4,7 @@ package nats
 import (
 	"context"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
@@ -15,6 +16,14 @@ import (
 
 type Config struct {
 	URL string `json:"url" toml:"url" yaml:"url"`
+}
+
+// Validate requires the server URL the connection dials on first use.
+func (c Config) Validate() error {
+	if strings.TrimSpace(c.URL) == "" {
+		return oops.New("nats: url is required")
+	}
+	return nil
 }
 
 // The client library reconnects a lost connection on its own, restoring its

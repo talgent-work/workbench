@@ -3,6 +3,7 @@ package clickhouse
 
 import (
 	"context"
+	"strings"
 	"sync"
 
 	clickhousego "github.com/ClickHouse/clickhouse-go/v2"
@@ -13,6 +14,18 @@ import (
 
 type Config struct {
 	DSN string `json:"dsn" toml:"dsn" yaml:"dsn"`
+}
+
+// Validate requires a DSN the driver can parse, so a malformed one stops the
+// process at start rather than at the first read of a lazy connection.
+func (c Config) Validate() error {
+	if strings.TrimSpace(c.DSN) == "" {
+		return oops.New("clickhouse: dsn is required")
+	}
+	if _, err := clickhousego.ParseDSN(c.DSN); err != nil {
+		return oops.Wrapf(err, "clickhouse: invalid dsn")
+	}
+	return nil
 }
 
 func NewConn(lc fx.Lifecycle, cfg Config) (chdriver.Conn, error) {
