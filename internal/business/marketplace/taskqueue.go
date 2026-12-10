@@ -63,7 +63,7 @@ func newRefreshScanPeriodicTasks(cfg tokenmaintenance.Config) ([]componenttask.P
 		return nil, err
 	}
 	periodic, err := componenttask.NewPeriodic(
-		"scm.github_authorization_refresh_scan",
+		"marketplace.github_authorization_refresh_scan",
 		schedule,
 		task,
 		componenttask.WithUnique(tokenmaintenance.RefreshScanUniqueTTL(normalized)),
@@ -85,7 +85,7 @@ func newScopeReconcilePeriodicTasks() ([]componenttask.Periodic, error) {
 	if err != nil {
 		return nil, err
 	}
-	periodic, err := componenttask.NewPeriodic("scm.provider_access_scope_reconcile_scan", schedule, task,
+	periodic, err := componenttask.NewPeriodic("marketplace.provider_access_scope_reconcile_scan", schedule, task,
 		componenttask.WithUnique(scopemaintenance.ScanInterval-time.Minute))
 	if err != nil {
 		return nil, err

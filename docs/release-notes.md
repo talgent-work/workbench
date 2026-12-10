@@ -33,7 +33,10 @@ log, and on a consumer group's lag that keeps growing. The `.retry` and `.dlq` t
 Marketplace's credential renewal and access-scope tasks now always run on the `scm-maintenance`
 queue: `marketplace.connections.maintenance.queue-name` is no longer read, so a deployment that set
 it to another queue must list `scm-maintenance` in `marketplace-taskqueue.queue-names`. Those tasks
-now carry protobuf payloads; the ones still queued by an earlier `controlplane` run as before.
+now carry protobuf payloads under `marketplace.*` kinds. A task an earlier `controlplane` still
+holds queued under its `scm.*` kind is no longer handled and ends archived once its retries run
+out; the renewal scan and the access-scope scan queue its replacement within five minutes and an
+hour.
 
 ## The release that gives a person's Works their Personal Variables
 

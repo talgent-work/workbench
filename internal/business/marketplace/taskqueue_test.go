@@ -30,8 +30,8 @@ func TestNewRefreshScanPeriodicTask_UsesMaintenanceTaskDefinition(t *testing.T) 
 		t.Fatalf("periodic tasks len = %d, want 1", len(periodicTasks))
 	}
 	periodic := periodicTasks[0]
-	if periodic.Name() != "scm.github_authorization_refresh_scan" {
-		t.Fatalf("name = %q, want scm.github_authorization_refresh_scan", periodic.Name())
+	if periodic.Name() != "marketplace.github_authorization_refresh_scan" {
+		t.Fatalf("name = %q, want marketplace.github_authorization_refresh_scan", periodic.Name())
 	}
 	if periodic.Schedule().Kind() != componenttask.ScheduleKindInterval {
 		t.Fatalf("schedule kind = %q, want interval", periodic.Schedule().Kind())
@@ -85,7 +85,7 @@ func TestScopeReconcileScanRunsHourly(t *testing.T) {
 		t.Fatalf("periodic tasks len = %d, want 1", len(periodicTasks))
 	}
 	periodic := periodicTasks[0]
-	if periodic.Name() != "scm.provider_access_scope_reconcile_scan" || periodic.Schedule().Interval() != time.Hour ||
+	if periodic.Name() != "marketplace.provider_access_scope_reconcile_scan" || periodic.Schedule().Interval() != time.Hour ||
 		periodic.Task().Kind() != marketplacetask.ReconcileAccessScopeScan.Kind || periodic.Task().Queue() != "scm-maintenance" ||
 		periodic.EnqueuePolicy().UniqueTTL() != 59*time.Minute {
 		t.Fatalf("periodic = %s %s %s %s %s", periodic.Name(), periodic.Schedule().Interval(), periodic.Task().Kind(), periodic.Task().Queue(), periodic.EnqueuePolicy().UniqueTTL())

@@ -15,15 +15,15 @@ const MaintenanceQueue = "scm-maintenance"
 var (
 	// RefreshAuthorizationScan schedules the renewal of every Active
 	// authorization whose credential expires soon.
-	RefreshAuthorizationScan = componenttask.Definition{Kind: "scm.github_authorization_refresh_scan.v1", Queue: MaintenanceQueue}
+	RefreshAuthorizationScan = componenttask.Definition{Kind: "marketplace.github_authorization_refresh_scan.v1", Queue: MaintenanceQueue}
 	// RefreshAuthorization renews one authorization's credential.
-	RefreshAuthorization = componenttask.Definition{Kind: "scm.github_authorization_refresh.v1", Queue: MaintenanceQueue}
+	RefreshAuthorization = componenttask.Definition{Kind: "marketplace.github_authorization_refresh.v1", Queue: MaintenanceQueue}
 	// ReconcileAccessScopeScan schedules the observation of every Active
 	// authorization whose access scope is stale.
-	ReconcileAccessScopeScan = componenttask.Definition{Kind: "scm.provider_access_scope_reconcile_scan.v1", Queue: MaintenanceQueue}
+	ReconcileAccessScopeScan = componenttask.Definition{Kind: "marketplace.provider_access_scope_reconcile_scan.v1", Queue: MaintenanceQueue}
 	// ObserveAccessScope replaces one authorization's access scope with a
 	// live observation.
-	ObserveAccessScope = componenttask.Definition{Kind: "scm.provider_access_scope_observe.v1", Queue: MaintenanceQueue}
+	ObserveAccessScope = componenttask.Definition{Kind: "marketplace.provider_access_scope_observe.v1", Queue: MaintenanceQueue}
 )
 
 // NewRefreshAuthorizationScan builds the scan for credentials to renew.

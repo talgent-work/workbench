@@ -8,9 +8,7 @@ import (
 
 	componenttask "github.com/go-jimu/components/task"
 	"github.com/stretchr/testify/require"
-	"google.golang.org/protobuf/proto"
 
-	marketplacetaskv1 "github.com/talgent-work/workbench/gen/marketplace/task/v1"
 	"github.com/talgent-work/workbench/internal/business/marketplace/application"
 	marketplacetask "github.com/talgent-work/workbench/internal/business/marketplace/application/task"
 	"github.com/talgent-work/workbench/internal/business/marketplace/transport/taskhandler"
@@ -121,52 +119,4 @@ func TestATaskNamingNoAuthorizationEndsWithoutDelegating(t *testing.T) {
 		require.ErrorIs(t, l.Handle(context.Background(), queued), componenttask.ErrPermanent, def.Kind)
 	}
 	require.Empty(t, app.calls)
-}
-
-// The JSON payloads these tasks were queued with before they had protobuf
-// payloads, field for field.
-type (
-	legacyRefreshAuthorization struct {
-		AuthorizationID string `json:"authorization_id"`
-		Attempt         int    `json:"attempt,omitempty"`
-		DeadlineUnixMS  int64  `json:"deadline_unix_ms,omitempty"`
-		Reason          string `json:"reason,omitempty"`
-	}
-	legacyObservation struct {
-		AuthorizationID string `json:"authorization_id"`
-	}
-	legacyScan struct{}
-)
-
-// A task queued with its earlier JSON payload, still waiting when the
-// deployment that gave it a protobuf payload starts, decodes through its own
-// codec into the new payload and runs as before.
-func TestATaskQueuedWithItsEarlierJSONPayloadStillRuns(t *testing.T) {
-	for want, tc := range map[string]struct {
-		def     componenttask.Definition
-		payload any
-	}{
-		"refresh scan":   {marketplacetask.RefreshAuthorizationScan, &legacyScan{}},
-		"renew auth-1":   {marketplacetask.RefreshAuthorization, &legacyRefreshAuthorization{AuthorizationID: "auth-1", Attempt: 2, DeadlineUnixMS: 1790000000000, Reason: "proactive_poll/access_expiring"}},
-		"scope scan":     {marketplacetask.ReconcileAccessScopeScan, &legacyScan{}},
-		"observe auth-1": {marketplacetask.ObserveAccessScope, &legacyObservation{AuthorizationID: "auth-1"}},
-	} {
-		t.Run(want, func(t *testing.T) {
-			queued, err := componenttask.NewJSON(tc.def, tc.payload)
-			require.NoError(t, err)
-			require.Equal(t, componenttask.JSONCodec, queued.PayloadCodec())
-			app := &marketplace{}
-			require.NoError(t, bound(t, app).Handle(context.Background(), queued))
-			require.Equal(t, []string{want}, app.calls)
-		})
-	}
-
-	queued, err := componenttask.NewJSON(marketplacetask.RefreshAuthorization,
-		&legacyRefreshAuthorization{AuthorizationID: "auth-1", Attempt: 2, DeadlineUnixMS: 1790000000000, Reason: "proactive_poll/access_expiring"})
-	require.NoError(t, err)
-	decoded := &marketplacetaskv1.RefreshAuthorizationTaskV1{}
-	require.NoError(t, componenttask.DecodePayload(queued, decoded))
-	require.True(t, proto.Equal(&marketplacetaskv1.RefreshAuthorizationTaskV1{
-		AuthorizationId: "auth-1", Attempt: 2, DeadlineUnixMs: 1790000000000, Reason: "proactive_poll/access_expiring",
-	}, decoded), "every earlier field decodes: %v", decoded)
 }
