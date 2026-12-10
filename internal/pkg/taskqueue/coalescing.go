@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/go-jimu/components/logging"
 	componenttask "github.com/go-jimu/components/task"
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
@@ -114,7 +115,7 @@ func (c *Coalescing) Run(ctx context.Context, object string, run, rerun func(con
 	defer cancel()
 	released, err := releaseObject.Run(settle, c.client, keys.released(), token).Int()
 	if err != nil {
-		c.logger.WarnContext(ctx, "coalesced object release failed; waking it again", slog.String("object", object), slog.Any("error", err))
+		c.logger.WarnContext(ctx, "coalesced object release failed; waking it again", slog.String("object", object), logging.Error(err))
 	}
 	if err == nil && released == releasedAlone {
 		return runErr

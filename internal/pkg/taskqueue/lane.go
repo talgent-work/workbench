@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/go-jimu/components/logging"
 	"github.com/go-jimu/components/observe"
 	componenttask "github.com/go-jimu/components/task"
 	taskasynq "github.com/go-jimu/contrib/task/asynq"
@@ -184,7 +185,7 @@ func exhaustionLog(logger *slog.Logger) asynq.ErrorHandlerFunc {
 		id, _ := asynq.GetTaskID(ctx)
 		queue, _ := asynq.GetQueueName(ctx)
 		logger.ErrorContext(ctx, "task retries exhausted", slog.String("task_type", task.Type()), slog.String("task_id", id), slog.String("queue", queue),
-			slog.Int("retried", retried), slog.Int("max_retry", ceiling), slog.Bool("skipped_retry", skipped), slog.Any("error", err))
+			slog.Int("retried", retried), slog.Int("max_retry", ceiling), slog.Bool("skipped_retry", skipped), logging.Error(err))
 	}
 }
 
@@ -250,7 +251,7 @@ func logRefusedEnqueue(logger *slog.Logger) func(*asynq.Task, []asynq.Option, er
 				}
 			}
 		}
-		attrs := []any{slog.String("task_type", task.Type()), slog.String("queue", queue), slog.Any("error", err)}
+		attrs := []any{slog.String("task_type", task.Type()), slog.String("queue", queue), logging.Error(err)}
 		// Every replica runs the scheduler, so on each tick all but one fire
 		// meet the winner's uniqueness lock: expected, kept as a trace for a
 		// lock an earlier fire never released, but not an error.
