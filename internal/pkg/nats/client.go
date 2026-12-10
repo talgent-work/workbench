@@ -120,3 +120,9 @@ func (c *LazyConn) connect() (*natsgo.Conn, error) {
 	}
 	return conn, nil
 }
+
+// Module provides the process's one NATS connection, dialled on first use.
+var Module = fx.Module("internal.pkg.nats",
+	fx.Provide(NewLazyConn),
+	fx.Invoke(func(*LazyConn) {}),
+)

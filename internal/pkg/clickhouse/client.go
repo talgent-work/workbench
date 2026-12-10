@@ -93,3 +93,17 @@ func open(cfg Config) (chdriver.Conn, error) {
 	}
 	return conn, nil
 }
+
+// Module provides the process's ClickHouse connection, opened at start, before
+// any business module that reads through it, so it closes after them.
+var Module = fx.Module("internal.pkg.clickhouse",
+	fx.Provide(NewConn),
+	fx.Invoke(func(chdriver.Conn) {}),
+)
+
+// LazyModule provides the process's ClickHouse connection dialled on first
+// use, so the process starts while ClickHouse is unavailable.
+var LazyModule = fx.Module("internal.pkg.clickhouse.lazy",
+	fx.Provide(NewLazyConn),
+	fx.Invoke(func(*LazyConn) {}),
+)

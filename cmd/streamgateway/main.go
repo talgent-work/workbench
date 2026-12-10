@@ -40,11 +40,11 @@ func main() {
 	app := fx.New(
 		lifecyclelog.Option,
 		fx.Supply(opt),
-		internalpkg.LoggerModule,
+		internalpkg.Module,
 		telemetry.Module("streamgateway"),
 		connectrpc.Module,
-		internalpkg.LazyClickHouseModule,
-		internalpkg.NATSLazyModule,
+		pkgclickhouse.LazyModule,
+		pkgnats.Module,
 		streamgateway.Module,
 		internalpkg.Lifecycle,
 	)

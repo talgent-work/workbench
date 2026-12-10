@@ -49,12 +49,12 @@ func main() {
 	app := fx.New(
 		lifecyclelog.Option,
 		fx.Supply(opt),
-		internalpkg.LoggerModule,
+		internalpkg.Module,
 		connectrpc.Module,
-		internalpkg.RedisModule,
-		messagebus.PublisherModule,
-		internalpkg.ClickHouseModule,
-		internalpkg.NATSLazyModule,
+		pkgredis.Module,
+		messagebus.Module,
+		pkgclickhouse.Module,
+		pkgnats.Module,
 		dispatcher.Module,
 		internalpkg.Lifecycle,
 	)

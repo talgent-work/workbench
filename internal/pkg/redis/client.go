@@ -89,3 +89,10 @@ func parseDB(data json.RawMessage) (int, error) {
 	}
 	return db, nil
 }
+
+// Module provides the process's Redis client and opens it with the
+// process, before any business module that uses it, so it closes after them.
+var Module = fx.Module("internal.pkg.redis",
+	fx.Provide(NewClient),
+	fx.Invoke(func(*goredis.Client) {}),
+)

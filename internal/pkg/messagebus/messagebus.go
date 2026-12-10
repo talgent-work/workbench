@@ -79,15 +79,11 @@ func (o Option) Validate() error {
 	return oops.New("messagebus: at least one broker is required")
 }
 
-// ConsumerModule provides the process's payload registry, which every
-// consumer resolves payloads with and every message.Bind fills.
-var ConsumerModule = fx.Module("internal.pkg.messagebus.consumers",
-	fx.Provide(message.NewPayloadRegistry),
-)
-
-// PublisherModule provides the process's message.Publisher.
-var PublisherModule = fx.Module("internal.pkg.messagebus.publisher",
-	fx.Provide(NewPublisher),
+// Module provides the process's message.Publisher and its payload registry,
+// which every consumer resolves payloads with and every message.Bind fills.
+// Both are built only when a module asks for them.
+var Module = fx.Module("internal.pkg.messagebus",
+	fx.Provide(NewPublisher, message.NewPayloadRegistry),
 )
 
 // NewPublisher publishes through one producer client, acknowledged by every

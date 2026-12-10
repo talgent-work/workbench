@@ -40,9 +40,9 @@ func main() {
 	fx.New(
 		lifecyclelog.Option,
 		fx.Supply(opt),
-		internalpkg.LoggerModule,
+		internalpkg.Module,
 		connectrpc.Module,
-		internalpkg.RedisModule,
+		pkgredis.Module,
 		computergateway.Module,
 		internalpkg.Lifecycle,
 	).Run()
