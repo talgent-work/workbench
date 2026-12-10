@@ -243,14 +243,14 @@ func scanMetricBuckets(rows driver.Rows) ([]query.TraceMetricBucket, error) {
 			&bucket.UnknownCount,
 			&bucket.Gaps,
 		); err != nil {
-			return nil, err
+			return nil, oops.Wrap(err)
 		}
 		bucket.BucketSeconds = int(bucketSeconds)
 		bucket.WorkCaller, bucket.WorkKey = query.ParseWorkCaller(workCaller), query.ParseWorkKey(workKey)
 		out = append(out, bucket)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return nil, oops.Wrap(err)
 	}
 	return out, nil
 }

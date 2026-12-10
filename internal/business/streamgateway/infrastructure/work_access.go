@@ -7,6 +7,7 @@ import (
 
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
+	"github.com/samber/oops"
 	agentprivatev1 "github.com/talgent-work/contracts/gen/go/agent/private/v1"
 	"github.com/talgent-work/contracts/gen/go/agent/private/v1/agentprivatev1connect"
 	agentpublicv1 "github.com/talgent-work/contracts/gen/go/agent/public/v1"
@@ -24,7 +25,7 @@ var _ query.WorkAccessPort = (*WorkAccess)(nil)
 
 func NewWorkAccess(client connecthttp.HTTPClient, address, token string) (*WorkAccess, error) {
 	if client == nil || strings.TrimSpace(address) == "" || strings.TrimSpace(token) == "" {
-		return nil, errors.New("streamgateway: Agent endpoint and control token are required")
+		return nil, oops.New("streamgateway: Agent endpoint and control token are required")
 	}
 	return &WorkAccess{client: agentprivatev1connect.NewWorkAccessServiceClient(connect.NewClient(connecthttp.NewTransport(client, address, connecthttp.WithReadMaxBytes(0)))), token: token}, nil
 }

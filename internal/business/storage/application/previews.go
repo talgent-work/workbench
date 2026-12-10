@@ -7,6 +7,8 @@ import (
 	"io"
 	"path"
 
+	"github.com/samber/oops"
+
 	"github.com/talgent-work/workbench/internal/business/storage/application/task"
 	"github.com/talgent-work/workbench/internal/business/storage/domain"
 )
@@ -271,7 +273,7 @@ func (a *Application) LapsePreviewCopies(ctx context.Context) error {
 	var failures []error
 	for _, key := range lapsed {
 		if err := ctx.Err(); err != nil {
-			return err
+			return oops.Wrap(err)
 		}
 		current, err := a.previewCopies.Get(ctx, key)
 		if errors.Is(err, domain.ErrPreviewCopyNotFound) {

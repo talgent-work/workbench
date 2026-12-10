@@ -138,7 +138,7 @@ func (f *DirectoryFiles) own(parent int, name string) error {
 	if f.layout.SandboxUID < 0 {
 		return nil
 	}
-	return unix.Fchownat(parent, name, f.layout.SandboxUID, f.layout.SandboxUID, unix.AT_SYMLINK_NOFOLLOW)
+	return oops.Wrap(unix.Fchownat(parent, name, f.layout.SandboxUID, f.layout.SandboxUID, unix.AT_SYMLINK_NOFOLLOW))
 }
 
 // PrepareMountPoints creates each mount point with every parent and gives
@@ -168,12 +168,12 @@ func (f *DirectoryFiles) PrepareMountPoints(ctx context.Context, id domain.Direc
 func (f *DirectoryFiles) prepare(root int, point string) error {
 	fd, err := unix.Dup(root)
 	if err != nil {
-		return err
+		return oops.Wrap(err)
 	}
 	for _, part := range strings.Split(point, "/") {
 		if err := unix.Mkdirat(fd, part, f.directoryMode()); err != nil && !errors.Is(err, unix.EEXIST) {
 			unix.Close(fd)
-			return err
+			return oops.Wrap(err)
 		}
 		if err := f.own(fd, part); err != nil {
 			unix.Close(fd)
@@ -182,11 +182,11 @@ func (f *DirectoryFiles) prepare(root int, point string) error {
 		next, err := unix.Openat(fd, part, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 		unix.Close(fd)
 		if err != nil {
-			return err
+			return oops.Wrap(err)
 		}
 		fd = next
 	}
-	return unix.Close(fd)
+	return oops.Wrap(unix.Close(fd))
 }
 
 func (f *DirectoryFiles) Locate(id domain.DirectoryID) application.MountLocation {
@@ -309,7 +309,7 @@ func (f *DirectoryFiles) lockNamed(ctx context.Context, name string, mode int) (
 		select {
 		case <-ctx.Done():
 			unix.Close(fd)
-			return nil, ctx.Err()
+			return nil, oops.Wrap(ctx.Err())
 		case <-time.After(lockPoll):
 		}
 	}
@@ -323,7 +323,7 @@ func (f *DirectoryFiles) tryLock(id domain.DirectoryID) (func(), error) {
 	}
 	if err := unix.Flock(fd, unix.LOCK_EX|unix.LOCK_NB); err != nil {
 		unix.Close(fd)
-		return nil, err
+		return nil, oops.Wrap(err)
 	}
 	return releaser(fd), nil
 }

@@ -7,11 +7,12 @@ package access
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
+
+	"github.com/samber/oops"
 
 	traceprivatev1 "github.com/talgent-work/contracts/gen/go/trace/private/v1"
 	"github.com/talgent-work/contracts/gen/go/trace/private/v1/traceprivatev1connect"
@@ -44,21 +45,21 @@ type Config struct {
 
 func (c Config) Validate() error {
 	if !absoluteHTTP(c.AgentAddress) {
-		return errors.New("agent-address must be an absolute http(s) URL")
+		return oops.New("agent-address must be an absolute http(s) URL")
 	}
 	if !absoluteHTTP(c.AccountAddress) {
-		return errors.New("account-address must be an absolute http(s) URL")
+		return oops.New("account-address must be an absolute http(s) URL")
 	}
 	for kind, address := range c.WorkCallerAccessAddresses {
 		if !query.ValidExtensionKind(kind) {
-			return fmt.Errorf("work-caller-access-addresses: %q is not a Work Caller kind an extension defines", kind)
+			return oops.Errorf("work-caller-access-addresses: %q is not a Work Caller kind an extension defines", kind)
 		}
 		if !absoluteHTTP(address) {
-			return fmt.Errorf("work-caller-access-addresses.%s must be an absolute http(s) URL", kind)
+			return oops.Errorf("work-caller-access-addresses.%s must be an absolute http(s) URL", kind)
 		}
 	}
 	if strings.TrimSpace(c.AgentControlToken) == "" {
-		return errors.New("agent-control-token is required")
+		return oops.New("agent-control-token is required")
 	}
 	return nil
 }
@@ -81,7 +82,7 @@ var _ query.WorkCallerAccessPort = (*WorkCallerAccess)(nil)
 // a validated Config.
 func NewWorkCallerAccess(client *http.Client, cfg Config, logger *slog.Logger) (*WorkCallerAccess, error) {
 	if client == nil || logger == nil {
-		return nil, errors.New("trace: an HTTP client and a logger are required for Work Caller access")
+		return nil, oops.New("trace: an HTTP client and a logger are required for Work Caller access")
 	}
 	clients := make(map[string]traceprivatev1connect.WorkCallerAccessServiceClient, len(cfg.WorkCallerAccessAddresses))
 	for kind, address := range cfg.WorkCallerAccessAddresses {
@@ -128,7 +129,7 @@ var _ query.AgentPort = (*Agent)(nil)
 
 func NewAgent(client *http.Client, cfg Config) (*Agent, error) {
 	if client == nil || !absoluteHTTP(cfg.AgentAddress) || strings.TrimSpace(cfg.AgentControlToken) == "" {
-		return nil, errors.New("trace: Agent address, control token and HTTP client are required")
+		return nil, oops.New("trace: Agent address, control token and HTTP client are required")
 	}
 	address := strings.TrimRight(strings.TrimSpace(cfg.AgentAddress), "/")
 	transport := connect.NewClient(connecthttp.NewTransport(client, address, connecthttp.WithReadMaxBytes(0)))
@@ -190,7 +191,7 @@ var _ query.AccountPort = (*Account)(nil)
 
 func NewAccount(client *http.Client, cfg Config) (*Account, error) {
 	if client == nil || !absoluteHTTP(cfg.AccountAddress) {
-		return nil, errors.New("trace: Account address and HTTP client are required")
+		return nil, oops.New("trace: Account address and HTTP client are required")
 	}
 	address := strings.TrimRight(strings.TrimSpace(cfg.AccountAddress), "/")
 	return &Account{client: accountprivatev1connect.NewApplicationOwnershipServiceClient(connect.NewClient(connecthttp.NewTransport(client, address, connecthttp.WithReadMaxBytes(0))))}, nil

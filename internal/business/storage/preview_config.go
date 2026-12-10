@@ -1,9 +1,10 @@
 package storage
 
 import (
-	"errors"
 	"strings"
 	"time"
+
+	"github.com/samber/oops"
 
 	"github.com/talgent-work/workbench/internal/business/storage/application"
 	applicationtask "github.com/talgent-work/workbench/internal/business/storage/application/task"
@@ -43,10 +44,10 @@ const defaultClientTimeout = 65 * time.Second
 
 func (c PreviewConfig) validate() error {
 	if strings.TrimSpace(c.GotenbergAddress) == "" {
-		return errors.New("storage: preview gotenberg-address is required")
+		return oops.New("storage: preview gotenberg-address is required")
 	}
 	if min(c.OfficeSourceBytes, c.RenderedPDFBytes, c.NativePDFBytes, c.ImageBytes, c.TextBytes, c.MarkupBytes) < 0 {
-		return errors.New("storage: preview limits must not be negative")
+		return oops.New("storage: preview limits must not be negative")
 	}
 	for _, value := range []string{c.ClientTimeout, c.TaskDeadline, c.Retention} {
 		if _, err := parseDuration(value, time.Second); err != nil {

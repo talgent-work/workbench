@@ -8,6 +8,7 @@ import (
 
 	"github.com/gabriel-vasile/mimetype"
 	"github.com/richardlehane/mscfb"
+	"github.com/samber/oops"
 
 	"github.com/talgent-work/workbench/internal/business/storage/domain"
 )
@@ -23,7 +24,7 @@ const odfMimetypeBytes = 128
 func inspectContent(content io.ReaderAt, size int64) (domain.ContentStructure, error) {
 	head := make([]byte, min(size, domain.TextProbeBytes))
 	if _, err := content.ReadAt(head, 0); err != nil && !errors.Is(err, io.EOF) {
-		return domain.ContentStructure{}, err
+		return domain.ContentStructure{}, oops.Wrap(err)
 	}
 	detected := mimetype.Detect(head)
 	structure := domain.ContentStructure{Head: head, DetectedType: detected.String()}

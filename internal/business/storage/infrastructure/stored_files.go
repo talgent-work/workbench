@@ -298,7 +298,7 @@ func writeStaged(ctx context.Context, file *os.File, content io.Reader, attribut
 		return oops.With("operation", "storage.stage").Wrap(err)
 	}
 	if err := ctx.Err(); err != nil {
-		return err
+		return oops.Wrap(err)
 	}
 	attributes.ContentDigest = hex.EncodeToString(digest.Sum(nil))
 	if err := writeAttributes(int(file.Fd()), attributes); err != nil {
@@ -385,7 +385,7 @@ type contextReader struct {
 
 func (r contextReader) Read(buf []byte) (int, error) {
 	if err := r.ctx.Err(); err != nil {
-		return 0, err
+		return 0, oops.Wrap(err)
 	}
 	return r.reader.Read(buf)
 }

@@ -4,8 +4,6 @@
 package storage
 
 import (
-	"errors"
-	"fmt"
 	"log/slog"
 	"path"
 	"strings"
@@ -16,6 +14,7 @@ import (
 	componenttask "github.com/go-jimu/components/task"
 	"github.com/go-jimu/components/transaction"
 	jimuxorm "github.com/go-jimu/contrib/transaction/xorm"
+	"github.com/samber/oops"
 	"go.uber.org/fx"
 
 	"github.com/talgent-work/contracts/gen/go/storage/private/v1/storageprivatev1connect"
@@ -108,13 +107,13 @@ func (c Config) contentCallers() ([]storageconnect.ContentCaller, error) {
 	for _, caller := range c.ContentCallers {
 		prefix, err := domain.NewMappingPrefix(caller.MappingPrefix)
 		if err != nil {
-			return nil, fmt.Errorf("storage: mapping prefix %q is not a mapped path", caller.MappingPrefix)
+			return nil, oops.Errorf("storage: mapping prefix %q is not a mapped path", caller.MappingPrefix)
 		}
 		if caller.MappingPrefix != "" {
 			mapped := domain.MappedPath(caller.MappingPrefix)
 			for _, other := range prefixes {
 				if mapped.Overlaps(other) {
-					return nil, fmt.Errorf("storage: mapping prefixes %q and %q overlap", other, mapped)
+					return nil, oops.Errorf("storage: mapping prefixes %q and %q overlap", other, mapped)
 				}
 			}
 			prefixes = append(prefixes, mapped)
@@ -151,16 +150,16 @@ type MountConfig struct {
 // Validate rejects a configuration Storage cannot serve with.
 func (c Config) Validate() error {
 	if strings.TrimSpace(c.PersistentRoot) == "" || strings.TrimSpace(c.WorkingRoot) == "" {
-		return errors.New("storage: persistent and working roots are required")
+		return oops.New("storage: persistent and working roots are required")
 	}
 	if strings.TrimSpace(c.LinkSecret) == "" {
-		return errors.New("storage: link secret is required")
+		return oops.New("storage: link secret is required")
 	}
 	if strings.TrimSpace(c.AgentToken) == "" {
-		return errors.New("storage: Agent's control token is required")
+		return oops.New("storage: Agent's control token is required")
 	}
 	if strings.TrimSpace(c.Mounts.NASClaim) == "" || strings.TrimSpace(c.Mounts.JuiceFSClaim) == "" {
-		return errors.New("storage: NAS and JuiceFS claims are required")
+		return oops.New("storage: NAS and JuiceFS claims are required")
 	}
 	if _, err := parseDuration(c.LinkTTL, time.Minute); err != nil {
 		return err
@@ -169,10 +168,10 @@ func (c Config) Validate() error {
 		return err
 	}
 	if c.WorkspaceListEntries < 0 {
-		return errors.New("storage: workspace list entries must not be negative")
+		return oops.New("storage: workspace list entries must not be negative")
 	}
 	if c.MaxUploadBytes < 0 {
-		return errors.New("storage: max upload bytes must not be negative")
+		return oops.New("storage: max upload bytes must not be negative")
 	}
 	if _, err := c.contentCallers(); err != nil {
 		return err
@@ -186,7 +185,7 @@ func parseDuration(value string, fallback time.Duration) (time.Duration, error) 
 	}
 	duration, err := time.ParseDuration(value)
 	if err != nil || duration <= 0 {
-		return 0, errors.New("storage: durations must be positive, such as 15m")
+		return 0, oops.New("storage: durations must be positive, such as 15m")
 	}
 	return duration, nil
 }

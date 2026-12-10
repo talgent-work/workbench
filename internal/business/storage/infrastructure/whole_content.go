@@ -45,7 +45,7 @@ func (f *DirectoryFiles) current(id domain.DirectoryID) (string, error) {
 		return "", nil
 	}
 	if err != nil {
-		return "", err
+		return "", oops.Wrap(err)
 	}
 	return path.Base(target), nil
 }
@@ -100,12 +100,12 @@ func filesUnder(directory string) ([]domain.ContentPath, error) {
 		}
 		relative, err := filepath.Rel(directory, name)
 		if err != nil {
-			return err
+			return oops.Wrap(err)
 		}
 		out = append(out, domain.ContentPath(filepath.ToSlash(relative)))
 		return nil
 	})
-	return out, err
+	return out, oops.Wrap(err)
 }
 
 // ReplaceContent stages the files aside, moves them into the Directory,
@@ -131,7 +131,7 @@ func (f *DirectoryFiles) ReplaceContent(ctx context.Context, id domain.Directory
 	}
 	for _, file := range files {
 		if err := ctx.Err(); err != nil {
-			return "", err
+			return "", oops.Wrap(err)
 		}
 		if err := writeContentFile(staged, file); err != nil {
 			return "", operation.Wrap(err)
@@ -178,9 +178,9 @@ func (f *DirectoryFiles) ReplaceContent(ctx context.Context, id domain.Directory
 func writeContentFile(content string, file application.ContentFile) error {
 	name := filepath.Join(content, filepath.FromSlash(string(file.Path)))
 	if err := os.MkdirAll(filepath.Dir(name), directoryMode); err != nil {
-		return err
+		return oops.Wrap(err)
 	}
-	return os.WriteFile(name, file.Content, fileMode)
+	return oops.Wrap(os.WriteFile(name, file.Content, fileMode))
 }
 
 // removeEarlier moves every content but the current one out of the
@@ -228,7 +228,7 @@ func (f *DirectoryFiles) removeEarlier(id domain.DirectoryID, current string) er
 func linkEntries(space, content string) error {
 	entries, err := os.ReadDir(content)
 	if err != nil {
-		return err
+		return oops.Wrap(err)
 	}
 	wanted := map[string]bool{}
 	for _, entry := range entries {
@@ -246,14 +246,14 @@ func linkEntries(space, content string) error {
 	}
 	present, err := os.ReadDir(space)
 	if err != nil {
-		return err
+		return oops.Wrap(err)
 	}
 	for _, entry := range present {
 		if strings.HasPrefix(entry.Name(), ".") || wanted[entry.Name()] || entry.Type()&fs.ModeSymlink == 0 {
 			continue
 		}
 		if err := os.Remove(filepath.Join(space, entry.Name())); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return err
+			return oops.Wrap(err)
 		}
 	}
 	return nil
@@ -263,7 +263,7 @@ func linkEntries(space, content string) error {
 func replaceLink(space, name, target string) error {
 	link := filepath.Join(space, ".link-"+uuid.Must(uuid.NewV7()).String())
 	if err := os.Symlink(target, link); err != nil {
-		return err
+		return oops.Wrap(err)
 	}
 	if err := os.Rename(link, filepath.Join(space, name)); err != nil {
 		return errors.Join(err, os.Remove(link))

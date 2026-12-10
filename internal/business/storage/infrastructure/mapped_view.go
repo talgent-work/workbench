@@ -75,7 +75,7 @@ func (f *DirectoryFiles) MapFiles(ctx context.Context, id domain.DirectoryID, ma
 	}
 	for _, relative := range sortedKeys(sources) {
 		if err := ctx.Err(); err != nil {
-			return err
+			return oops.Wrap(err)
 		}
 		if err := linkInto(view, relative, sources[relative]); err != nil {
 			return operation.Wrap(err)
@@ -88,7 +88,7 @@ func (f *DirectoryFiles) MapFiles(ctx context.Context, id domain.DirectoryID, ma
 // it leaves empty.
 func (f *DirectoryFiles) UnmapFiles(ctx context.Context, mapped domain.MappedPath) error {
 	if err := ctx.Err(); err != nil {
-		return err
+		return oops.Wrap(err)
 	}
 	operation := oops.With("operation", "storage.unmap_files", "mapped_path", string(mapped))
 	view, err := f.view(mapped)
@@ -105,7 +105,7 @@ func (f *DirectoryFiles) UnmapFiles(ctx context.Context, mapped domain.MappedPat
 // standing reader's volume shows before anything is mapped beneath it.
 func (f *DirectoryFiles) PrepareMappedView(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
-		return err
+		return oops.Wrap(err)
 	}
 	for _, standing := range f.layout.StandingPaths {
 		view, err := f.view(standing)
@@ -213,11 +213,11 @@ func (f *DirectoryFiles) PruneMappedView(ctx context.Context, mapped []domain.Ma
 func (f *DirectoryFiles) pruneFolder(ctx context.Context, root, relative string, held, above map[string]bool) error {
 	entries, err := os.ReadDir(filepath.Join(root, filepath.FromSlash(relative)))
 	if err != nil {
-		return err
+		return oops.Wrap(err)
 	}
 	for _, entry := range entries {
 		if err := ctx.Err(); err != nil {
-			return err
+			return oops.Wrap(err)
 		}
 		child := path.Join(relative, entry.Name())
 		full := filepath.Join(root, filepath.FromSlash(child))
@@ -231,11 +231,11 @@ func (f *DirectoryFiles) pruneFolder(ctx context.Context, root, relative string,
 				continue
 			}
 			if err := unix.Rmdir(full); err != nil && !errors.Is(err, unix.ENOTEMPTY) && !errors.Is(err, unix.EEXIST) && !errors.Is(err, unix.ENOENT) {
-				return err
+				return oops.Wrap(err)
 			}
 		default:
 			if err := os.RemoveAll(full); err != nil {
-				return err
+				return oops.Wrap(err)
 			}
 		}
 	}
@@ -271,7 +271,7 @@ func (f *DirectoryFiles) mappedFiles(id domain.DirectoryID) (map[string]string, 
 		return files, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, oops.Wrap(err)
 	}
 	for _, entry := range entries {
 		if entry.Type().IsRegular() && domain.ValidateFileName(entry.Name()) == nil {
@@ -294,7 +294,7 @@ func pruneView(view string, sources map[string]string) error {
 		}
 		relative, err := filepath.Rel(view, name)
 		if err != nil {
-			return err
+			return oops.Wrap(err)
 		}
 		if entry.IsDir() {
 			if relative != "." {
@@ -309,13 +309,13 @@ func pruneView(view string, sources map[string]string) error {
 		return removeEntry(name)
 	})
 	if err != nil {
-		return err
+		return oops.Wrap(err)
 	}
 	// Deepest first, so a folder emptied by its children goes too.
 	slices.Reverse(folders)
 	for _, folder := range folders {
 		if err := unix.Rmdir(folder); err != nil && !errors.Is(err, unix.ENOTEMPTY) && !errors.Is(err, unix.EEXIST) && !errors.Is(err, unix.ENOENT) {
-			return err
+			return oops.Wrap(err)
 		}
 	}
 	return nil
@@ -329,7 +329,7 @@ func linkInto(view, relative, source string) error {
 		return nil
 	}
 	if err := os.MkdirAll(filepath.Dir(target), directoryMode); err != nil {
-		return err
+		return oops.Wrap(err)
 	}
 	if err := removeEntry(target); err != nil {
 		return err
@@ -340,12 +340,12 @@ func linkInto(view, relative, source string) error {
 	if errors.Is(err, unix.ENOENT) && !exists(source) {
 		return nil
 	}
-	return err
+	return oops.Wrap(err)
 }
 
 func removeEntry(name string) error {
 	if err := os.Remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
+		return oops.Wrap(err)
 	}
 	return nil
 }
@@ -356,14 +356,14 @@ func (f *DirectoryFiles) removeEmptyParents(name string) error {
 	root := filepath.Join(f.layout.Root, filepath.FromSlash(f.layout.MappedView))
 	for parent := filepath.Dir(name); parent != root && strings.HasPrefix(parent, root+string(filepath.Separator)); parent = filepath.Dir(parent) {
 		if relative, err := filepath.Rel(root, parent); err != nil || f.standing(filepath.ToSlash(relative)) {
-			return err
+			return oops.Wrap(err)
 		}
 		err := unix.Rmdir(parent)
 		if errors.Is(err, unix.ENOTEMPTY) || errors.Is(err, unix.EEXIST) {
 			return nil
 		}
 		if err != nil && !errors.Is(err, unix.ENOENT) {
-			return err
+			return oops.Wrap(err)
 		}
 	}
 	return nil

@@ -5,6 +5,8 @@ import (
 	"log/slog"
 	"sync"
 	"time"
+
+	"github.com/samber/oops"
 )
 
 // subscribeTimeout bounds subscribing to a Work's frames. The subscription is
@@ -69,7 +71,7 @@ func (r *HubRegistry) Acquire(ctx context.Context, workID, readerID string) (*Li
 	case <-entry.ready:
 	case <-ctx.Done():
 		r.release(workID, entry)
-		return nil, ctx.Err()
+		return nil, oops.Wrap(ctx.Err())
 	}
 	if entry.err != nil {
 		r.release(workID, entry)

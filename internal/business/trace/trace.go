@@ -1,10 +1,10 @@
 package trace
 
 import (
-	"errors"
 	"strings"
 
 	"connectrpc.com/connect/v2"
+	"github.com/samber/oops"
 	"github.com/talgent-work/contracts/gen/go/trace/public/v1/tracepublicv1connect"
 
 	chdriver "github.com/ClickHouse/clickhouse-go/v2/lib/driver"
@@ -29,7 +29,7 @@ type ClickHouseConfig struct {
 // Validate requires the telemetry database; Trace has no fallback to another.
 func (c ClickHouseConfig) Validate() error {
 	if strings.TrimSpace(c.DSN) == "" {
-		return errors.New("dsn is required")
+		return oops.New("dsn is required")
 	}
 	return nil
 }

@@ -195,7 +195,7 @@ func scanSpans(rows driver.Rows) ([]*query.Span, error) {
 			&sp.StatusCode, &sp.StatusMessage,
 			&attrs, &resources, &sp.Category,
 		); err != nil {
-			return nil, err
+			return nil, oops.Wrap(err)
 		}
 		sp.StartTime = start
 		sp.EndTime = end
@@ -219,7 +219,7 @@ func scanSpans(rows driver.Rows) ([]*query.Span, error) {
 		out = append(out, &sp)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return nil, oops.Wrap(err)
 	}
 	return out, nil
 }

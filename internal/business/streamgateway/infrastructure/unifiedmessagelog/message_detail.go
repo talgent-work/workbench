@@ -101,7 +101,7 @@ func toolPreviewFromJSON(raw string) (*query.ToolOutputPreview, error) {
 	}
 	var stored dispatcherpublicv1.ToolOutputPreview
 	if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal([]byte(raw), &stored); err != nil {
-		return nil, err
+		return nil, oops.Wrap(err)
 	}
 	preview := &query.ToolOutputPreview{
 		ToolName: stored.GetToolName(), FilePath: stored.GetFilePath(), Content: stored.GetContent(),
