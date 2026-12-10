@@ -179,3 +179,17 @@ func TestPublishedReadingFollowsTheClaimedBindingUntilForgotten(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, found, "a forgotten stream has no reader")
 }
+
+// A replica's Ownership takes the default timing for unset durations and
+// refuses a TTL a heartbeat could not refresh in time.
+func TestNewReplicaOwnership(t *testing.T) {
+	rdb := goredis.NewClient(&goredis.Options{Addr: miniredis.RunT(t).Addr()})
+	replica := dispatcherredis.Replica{InstanceID: "a", Addr: "192.0.2.1:8083"}
+
+	ownership, err := dispatcherredis.NewReplicaOwnership(rdb, replica, dispatcherredis.OwnershipConfig{})
+	require.NoError(t, err)
+	require.Equal(t, "a", ownership.Self())
+
+	_, err = dispatcherredis.NewReplicaOwnership(rdb, replica, dispatcherredis.OwnershipConfig{TTL: dispatcherredis.Duration(3 * time.Second), Heartbeat: dispatcherredis.Duration(2 * time.Second)})
+	require.Error(t, err)
+}

@@ -19,6 +19,11 @@ func NewWriter(conn driver.Conn) *Writer {
 	return &Writer{conn: conn}
 }
 
+// ApplySchema creates the message log the writer appends to.
+func (w *Writer) ApplySchema(ctx context.Context) error {
+	return ApplySchema(ctx, w.conn)
+}
+
 func (w *Writer) Append(ctx context.Context, messages ...*dispatcherpublicv1.UnifiedMessage) error {
 	if len(messages) == 0 {
 		return nil
