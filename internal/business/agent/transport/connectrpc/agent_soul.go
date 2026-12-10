@@ -27,27 +27,22 @@ func currentConfigurer(ctx context.Context) (application.AgentConfigurer, bool) 
 }
 
 // definitionRequester resolves who asks the addressed definition.
-func (h *WorkHandler) definitionRequester(ctx context.Context, agentID string, forbidden error) (domain.DefinitionRequester, error) {
+func (h *WorkHandler) configurer(ctx context.Context, forbidden error) (application.AgentConfigurer, error) {
 	configurer, ok := currentConfigurer(ctx)
 	if !ok {
-		return domain.DefinitionRequester{}, connect.NewError(connect.CodeUnauthenticated, forbidden.Error()).WithCause(forbidden)
+		return application.AgentConfigurer{}, connect.NewError(connect.CodeUnauthenticated, forbidden.Error()).WithCause(forbidden)
 	}
-	requester, err := h.application.DefinitionRequester(ctx, configurer, agentID)
-	if err != nil {
-		return domain.DefinitionRequester{}, mapAgentError(err)
-	}
-	return requester, nil
+	return configurer, nil
 }
 
 // GetAgentSoul reads an Agent's Soul for one of its Owners, a person or the
 // Application, or for an Application's Agent's Application Owner.
 func (h *WorkHandler) GetAgentSoul(ctx context.Context, request *agentpublicv1.GetAgentSoulRequest) (*agentpublicv1.GetAgentSoulResponse, error) {
-	agentID := strings.TrimSpace(request.GetAgentId())
-	requester, err := h.definitionRequester(ctx, agentID, domain.ErrSoulForbidden)
+	configurer, err := h.configurer(ctx, domain.ErrSoulForbidden)
 	if err != nil {
 		return nil, err
 	}
-	soul, err := h.application.Queries.GetAgentSoul.Handle(ctx, agentID, requester)
+	soul, err := h.application.GetAgentSoul(ctx, configurer, strings.TrimSpace(request.GetAgentId()))
 	if err != nil {
 		return nil, mapAgentError(err)
 	}
@@ -57,12 +52,11 @@ func (h *WorkHandler) GetAgentSoul(ctx context.Context, request *agentpublicv1.G
 // ChangeAgentSoul replaces an Agent's Soul for one of its Owners, a person or
 // the Application, or for an Application's Agent's Application Owner.
 func (h *WorkHandler) ChangeAgentSoul(ctx context.Context, request *agentpublicv1.ChangeAgentSoulRequest) (*agentpublicv1.ChangeAgentSoulResponse, error) {
-	agentID := strings.TrimSpace(request.GetAgentId())
-	requester, err := h.definitionRequester(ctx, agentID, domain.ErrSoulForbidden)
+	configurer, err := h.configurer(ctx, domain.ErrSoulForbidden)
 	if err != nil {
 		return nil, err
 	}
-	soul, err := h.application.Commands.ChangeAgentSoul.Handle(ctx, command.ChangeAgentSoul{AgentID: agentID, Requester: requester, Soul: request.GetSoul()})
+	soul, err := h.application.ChangeAgentSoul(ctx, configurer, command.ChangeAgentSoul{AgentID: strings.TrimSpace(request.GetAgentId()), Soul: request.GetSoul()})
 	if err != nil {
 		return nil, mapAgentError(err)
 	}

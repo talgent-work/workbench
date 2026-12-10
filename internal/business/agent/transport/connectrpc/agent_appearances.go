@@ -67,13 +67,12 @@ func (h *AgentHandler) ResolveWorkAgents(ctx context.Context, request *agentpriv
 // that represents them, or, as Application Owner, an Application's Agent; the
 // definition decides whether they may.
 func (h *WorkHandler) ChangeWorkAgentAppearance(ctx context.Context, request *agentpublicv1.ChangeWorkAgentAppearanceRequest) (*agentpublicv1.ChangeWorkAgentAppearanceResponse, error) {
-	agentID := strings.TrimSpace(request.GetAgentId())
-	requester, err := h.definitionRequester(ctx, agentID, domain.ErrAgentAppearanceForbidden)
+	configurer, err := h.configurer(ctx, domain.ErrAgentAppearanceForbidden)
 	if err != nil {
 		return nil, err
 	}
-	appearance, err := h.application.Commands.ChangeAgentAppearance.Handle(ctx, command.ChangeAgentAppearance{
-		AgentID: agentID, Requester: requester, Name: request.GetName(),
+	appearance, err := h.application.ChangeAgentAppearance(ctx, configurer, command.ChangeAgentAppearance{
+		AgentID: strings.TrimSpace(request.GetAgentId()), Name: request.GetName(),
 		Glyph: request.GetIcon().GetGlyph(), Color: request.GetIcon().GetColor(),
 	})
 	if err != nil {

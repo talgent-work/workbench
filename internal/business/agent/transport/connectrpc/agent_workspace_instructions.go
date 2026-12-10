@@ -13,12 +13,11 @@ import (
 // one of its Owners, a person or the Application, or for an Application's
 // Agent's Application Owner.
 func (h *WorkHandler) GetAgentWorkspaceInstructions(ctx context.Context, request *agentpublicv1.GetAgentWorkspaceInstructionsRequest) (*agentpublicv1.GetAgentWorkspaceInstructionsResponse, error) {
-	agentID := strings.TrimSpace(request.GetAgentId())
-	requester, err := h.definitionRequester(ctx, agentID, domain.ErrWorkspaceInstructionsForbidden)
+	configurer, err := h.configurer(ctx, domain.ErrWorkspaceInstructionsForbidden)
 	if err != nil {
 		return nil, err
 	}
-	instructions, err := h.application.Queries.GetAgentWorkspaceInstructions.Handle(ctx, agentID, requester)
+	instructions, err := h.application.GetAgentWorkspaceInstructions(ctx, configurer, strings.TrimSpace(request.GetAgentId()))
 	if err != nil {
 		return nil, mapAgentError(err)
 	}
@@ -29,12 +28,11 @@ func (h *WorkHandler) GetAgentWorkspaceInstructions(ctx context.Context, request
 // for one of its Owners, a person or the Application, or for an Application's
 // Agent's Application Owner.
 func (h *WorkHandler) ChangeAgentWorkspaceInstructions(ctx context.Context, request *agentpublicv1.ChangeAgentWorkspaceInstructionsRequest) (*agentpublicv1.ChangeAgentWorkspaceInstructionsResponse, error) {
-	agentID := strings.TrimSpace(request.GetAgentId())
-	requester, err := h.definitionRequester(ctx, agentID, domain.ErrWorkspaceInstructionsForbidden)
+	configurer, err := h.configurer(ctx, domain.ErrWorkspaceInstructionsForbidden)
 	if err != nil {
 		return nil, err
 	}
-	instructions, err := h.application.Commands.ChangeAgentWorkspaceInstructions.Handle(ctx, command.ChangeAgentWorkspaceInstructions{AgentID: agentID, Requester: requester, Instructions: request.GetInstructions()})
+	instructions, err := h.application.ChangeAgentWorkspaceInstructions(ctx, configurer, command.ChangeAgentWorkspaceInstructions{AgentID: strings.TrimSpace(request.GetAgentId()), Instructions: request.GetInstructions()})
 	if err != nil {
 		return nil, mapAgentError(err)
 	}

@@ -25,10 +25,10 @@ func (c AgentConfigurer) id() string {
 	return c.PersonID
 }
 
-// DefinitionRequester is who asks the definition: the configurer, and, when a
+// definitionRequester is who asks the definition: the configurer, and, when a
 // person asks about an Application's Agent, the Application Account says
 // they own while it is active. The definition decides what they may do.
-func (a *Application) DefinitionRequester(ctx context.Context, configurer AgentConfigurer, agentID string) (domain.DefinitionRequester, error) {
+func (a *Application) definitionRequester(ctx context.Context, configurer AgentConfigurer, agentID string) (domain.DefinitionRequester, error) {
 	_, requester, err := a.definitionFor(ctx, configurer, agentID)
 	return requester, err
 }
@@ -161,11 +161,67 @@ func (a *Application) GetAgentWorkDefaults(ctx context.Context, configurer Agent
 // ChangeAgentWorkDefaults replaces an Application's Agent's Work defaults for
 // the Application or its Application Owner.
 func (a *Application) ChangeAgentWorkDefaults(ctx context.Context, configurer AgentConfigurer, agentID string, defaults domain.WorkDefaults) (domain.WorkDefaults, error) {
-	requester, err := a.DefinitionRequester(ctx, configurer, agentID)
+	requester, err := a.definitionRequester(ctx, configurer, agentID)
 	if err != nil {
 		return domain.WorkDefaults{}, err
 	}
 	return a.Commands.ChangeWorkDefaults.Handle(ctx, command.ChangeAgentWorkDefaults{AgentID: strings.TrimSpace(agentID), Requester: requester, Defaults: defaults})
+}
+
+// GetAgentSoul reads an Agent's Soul for one of its Owners, a person or the
+// Application, or for an Application's Agent's Application Owner.
+func (a *Application) GetAgentSoul(ctx context.Context, configurer AgentConfigurer, agentID string) (string, error) {
+	requester, err := a.definitionRequester(ctx, configurer, agentID)
+	if err != nil {
+		return "", err
+	}
+	return a.Queries.GetAgentSoul.Handle(ctx, strings.TrimSpace(agentID), requester)
+}
+
+// ChangeAgentSoul replaces an Agent's Soul for whom GetAgentSoul admits; the
+// configurer is the change's requester.
+func (a *Application) ChangeAgentSoul(ctx context.Context, configurer AgentConfigurer, change command.ChangeAgentSoul) (string, error) {
+	requester, err := a.definitionRequester(ctx, configurer, change.AgentID)
+	if err != nil {
+		return "", err
+	}
+	change.Requester = requester
+	return a.Commands.ChangeAgentSoul.Handle(ctx, change)
+}
+
+// GetAgentWorkspaceInstructions reads an Agent's Workspace Instructions for
+// one of its Owners, a person or the Application, or for an Application's
+// Agent's Application Owner.
+func (a *Application) GetAgentWorkspaceInstructions(ctx context.Context, configurer AgentConfigurer, agentID string) (string, error) {
+	requester, err := a.definitionRequester(ctx, configurer, agentID)
+	if err != nil {
+		return "", err
+	}
+	return a.Queries.GetAgentWorkspaceInstructions.Handle(ctx, strings.TrimSpace(agentID), requester)
+}
+
+// ChangeAgentWorkspaceInstructions replaces an Agent's Workspace
+// Instructions for whom GetAgentWorkspaceInstructions admits; the configurer
+// is the change's requester.
+func (a *Application) ChangeAgentWorkspaceInstructions(ctx context.Context, configurer AgentConfigurer, change command.ChangeAgentWorkspaceInstructions) (string, error) {
+	requester, err := a.definitionRequester(ctx, configurer, change.AgentID)
+	if err != nil {
+		return "", err
+	}
+	change.Requester = requester
+	return a.Commands.ChangeAgentWorkspaceInstructions.Handle(ctx, change)
+}
+
+// ChangeAgentAppearance changes the appearance of a person's own Work Agent,
+// or, for its Application Owner or the Application, of an Application's
+// Agent; the definition decides whether the configurer may.
+func (a *Application) ChangeAgentAppearance(ctx context.Context, configurer AgentConfigurer, change command.ChangeAgentAppearance) (domain.AgentAppearance, error) {
+	requester, err := a.definitionRequester(ctx, configurer, change.AgentID)
+	if err != nil {
+		return domain.AgentAppearance{}, err
+	}
+	change.Requester = requester
+	return a.Commands.ChangeAgentAppearance.Handle(ctx, change)
 }
 
 // EnsureOwnApplicationAgent returns an Application's own Agent, establishing it on its
