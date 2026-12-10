@@ -66,7 +66,7 @@ func (r *PersonalVariableSetRepository) Save(ctx context.Context, set *domain.Pe
 	}
 	sealed, err := r.sealer.Seal(set.Variables, sealing.Person(set.PersonID))
 	if err != nil {
-		return oops.With("operation", "personal_variable_set.seal").Wrap(err)
+		return err
 	}
 	row := personalVariableSetDO{PersonID: set.PersonID, Variables: sealed, Version: set.Version + 1, UpdatedAt: r.now().UTC().UnixMilli()}
 	session, err := r.db.Session(ctx)

@@ -92,7 +92,7 @@ func (r *AgentExecutionRepository) Save(ctx context.Context, execution *domain.A
 		if execution.Version == 0 {
 			if len(execution.PersonalVariables) > 0 {
 				if record.PersonalVariables, err = r.sealer.Seal(execution.PersonalVariables, sealing.Execution(execution.ID)); err != nil {
-					return oops.With("operation", "seal_execution_variables", "execution_id", execution.ID).Wrap(err)
+					return err
 				}
 			}
 			err = insertExecution(tx, record, execution.Launch.AuthorizationSelection, now)
