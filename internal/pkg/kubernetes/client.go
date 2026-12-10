@@ -2,11 +2,16 @@ package kubernetes
 
 import (
 	"github.com/samber/oops"
+	"go.uber.org/fx"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
 )
+
+// Module provides the Kubernetes clientset and dynamic client of the
+// process's cluster, both built from its Config.
+var Module = fx.Module("internal.pkg.kubernetes", fx.Provide(NewClientset, NewDynamicClient))
 
 type Config struct {
 	KubeconfigPath string `json:"kubeconfig-path" yaml:"kubeconfig-path" toml:"kubeconfig-path"`

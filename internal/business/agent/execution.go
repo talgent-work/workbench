@@ -18,7 +18,6 @@ import (
 	"github.com/talgent-work/workbench/internal/business/agent/transport/telemetryingest"
 	"github.com/talgent-work/workbench/internal/pkg/connectrpc"
 	"github.com/talgent-work/workbench/internal/pkg/database"
-	pkgkubernetes "github.com/talgent-work/workbench/internal/pkg/kubernetes"
 	"github.com/talgent-work/workbench/internal/pkg/opensandbox"
 	"go.uber.org/fx"
 	corev1 "k8s.io/api/core/v1"
@@ -167,6 +166,9 @@ func newExecutionSandboxes(cfg ExecutionConfig, client *sdk.LifecycleClient, clu
 	return execution.NewSandboxes(client, pods, execution.SandboxConfig{CreationTimeout: cfg.creationTimeout(), CreationWait: cfg.creationWait(), Image: cfg.Image, Resources: resources, Environment: cfg.Environment, Models: models, Networks: networks, NetworkDeny: cfg.NetworkDeny, NetworkAllow: cfg.NetworkAllow, Lease: cfg.Lease.terms()})
 }
 
+// ExecutionModule realizes Agent's executions in sandboxes and on Managed
+// Computers. It requires the cluster's clients, which the process composes
+// from internal/pkg/kubernetes's Module.
 var ExecutionModule = fx.Module("agent.execution-integration",
 	database.Bind("execution"),
 	fx.Provide(
@@ -189,7 +191,6 @@ var ExecutionModule = fx.Module("agent.execution-integration",
 		func(locks *database.AdvisoryLocks, db *jimuxorm.DB, client *sdk.LifecycleClient, models command.PlatformCatalogPort, cfg ExecutionConfig) (*execution.SandboxCredentials, error) {
 			return execution.NewSandboxCredentials(locks, db, client, models, http.DefaultClient, cfg.CredentialTransport)
 		},
-		pkgkubernetes.NewClientset,
 		newManagedEnvironment,
 		func(db *jimuxorm.DB, s *execution.Sandboxes, credentials *execution.SandboxCredentials, cfg ExecutionConfig, updates *workStateUpdates, managed *execution.ManagedEnvironment) *execution.Provisioning {
 			p := execution.NewProvisioning(db, s, credentials, cfg.Native, time.Now, managed)

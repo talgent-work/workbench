@@ -138,6 +138,7 @@ func appOptions(opt Option) []fx.Option {
 		messagebus.Module,
 		pkgnats.Module,
 		pkgclickhouse.LazyModule,
+		pkgkubernetes.Module,
 		account.Module,
 		storage.Module,
 		marketplace.Module,

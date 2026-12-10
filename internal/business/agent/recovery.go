@@ -15,7 +15,6 @@ import (
 	agenttask "github.com/talgent-work/workbench/internal/business/agent/application/task"
 	"github.com/talgent-work/workbench/internal/business/agent/infrastructure/execution"
 	"github.com/talgent-work/workbench/internal/business/agent/transport/taskhandler"
-	pkgkubernetes "github.com/talgent-work/workbench/internal/pkg/kubernetes"
 	"github.com/talgent-work/workbench/internal/pkg/runtimes"
 	pkgtaskqueue "github.com/talgent-work/workbench/internal/pkg/taskqueue"
 	"go.uber.org/fx"
@@ -157,7 +156,6 @@ func deferredWake(logger *slog.Logger, name string, fn func(context.Context, str
 var environmentRecoveryOptions = fx.Options(
 	fx.Provide(
 		newExecutionEnvironment,
-		pkgkubernetes.NewDynamicClient,
 		fx.Annotate(execution.NewDispatcherStreams, fx.As(new(execution.StreamOwners))),
 	),
 	fx.Provide(fx.Annotate(sandboxObservation, fx.ResultTags(runtimes.Tag))),
