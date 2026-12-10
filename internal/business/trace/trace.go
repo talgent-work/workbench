@@ -42,7 +42,7 @@ type AccessConfig = access.Config
 // Module runs inside controlplane; its telemetry connection stays
 // private so it cannot be mistaken for the host's other ClickHouse use.
 var Module = fx.Module(
-	"domain.trace",
+	"business.trace",
 	fx.Provide(fx.Private, func(lc fx.Lifecycle, cfg ClickHouseConfig) (chdriver.Conn, error) {
 		return pkgclickhouse.NewConn(lc, pkgclickhouse.Config{DSN: cfg.DSN})
 	}),

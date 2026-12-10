@@ -30,7 +30,7 @@ type LiveConfig = query.WatchStreamOptions
 // Module assembles streamgateway. Runtime modules in cmd/streamgateway provide
 // ClickHouse, NATS, logging, and HTTP dependencies.
 var Module = fx.Module(
-	"service.streamgateway",
+	"business.streamgateway",
 	fx.Provide(unifiedmessagelog.NewLazyClickHouseReader),
 	fx.Provide(fx.Annotate(
 		func(client *http.Client, cfg AgentConfig) (*infrastructure.WorkAccess, error) {

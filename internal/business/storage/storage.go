@@ -191,7 +191,7 @@ func parseDuration(value string, fallback time.Duration) (time.Duration, error) 
 }
 
 var Module = fx.Module(
-	"domain.storage",
+	"business.storage",
 	database.Bind(Database),
 	// Storage's records share the Workbench database with Marketplace's and
 	// Computer's, each in its own tables.
