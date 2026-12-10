@@ -12,6 +12,14 @@ import (
 
 var draftProtoJSON = protojson.MarshalOptions{UseProtoNames: true}
 
+// Draft is part or all of a Message Draft: Text continues the draft's text
+// at rune Offset, and Offset 0 tells the whole draft.
+type Draft struct {
+	AgentWorkID, TurnID, Key string
+	Offset                   int
+	Text                     string
+}
+
 // DraftNATSPublisher tells a Work's live readers part or all of a Message
 // Draft. A frame is never stored; a reader that misses one recovers from the
 // next frame at offset 0.
@@ -25,7 +33,8 @@ func NewDraftNATSPublisher(conn natsConnector) *DraftNATSPublisher {
 	return &DraftNATSPublisher{conn: conn}
 }
 
-func (p *DraftNATSPublisher) PublishDraft(_ context.Context, frame *streamgatewaypublicv1.MessageDraftFrame) error {
+func (p *DraftNATSPublisher) PublishDraft(_ context.Context, draft Draft) error {
+	frame := &streamgatewaypublicv1.MessageDraftFrame{AgentWorkId: draft.AgentWorkID, TurnId: draft.TurnID, DraftKey: draft.Key, Offset: uint32(draft.Offset), Text: draft.Text}
 	raw, err := draftProtoJSON.Marshal(frame)
 	if err != nil {
 		return oops.Wrap(err)

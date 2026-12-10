@@ -11,7 +11,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	dispatcherpublicv1 "github.com/talgent-work/contracts/gen/go/dispatcher/public/v1"
-	streamgatewaypublicv1 "github.com/talgent-work/contracts/gen/go/streamgateway/public/v1"
 )
 
 type deliveryRecorder struct {
@@ -45,7 +44,7 @@ func (r *deliveryRecorder) PublishLive(_ context.Context, msg *dispatcherpublicv
 }
 
 // PublishDraft ignores Message Drafts, which never reach the message log.
-func (r *deliveryRecorder) PublishDraft(context.Context, *streamgatewaypublicv1.MessageDraftFrame) error {
+func (r *deliveryRecorder) PublishDraft(context.Context, Draft) error {
 	return nil
 }
 

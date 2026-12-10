@@ -13,7 +13,6 @@ import (
 	"github.com/samber/oops"
 
 	dispatcherpublicv1 "github.com/talgent-work/contracts/gen/go/dispatcher/public/v1"
-	streamgatewaypublicv1 "github.com/talgent-work/contracts/gen/go/streamgateway/public/v1"
 )
 
 const (
@@ -45,7 +44,7 @@ type DiagnosticPublisher interface {
 
 // DraftPublisher tells live readers part or all of a Message Draft.
 type DraftPublisher interface {
-	PublishDraft(ctx context.Context, frame *streamgatewaypublicv1.MessageDraftFrame) error
+	PublishDraft(ctx context.Context, draft Draft) error
 }
 
 type delivery struct {
@@ -143,8 +142,8 @@ func (s *Sink) PublishNotice(ctx context.Context, workID, reason, message string
 // PublishDraft tells live readers part or all of a Message Draft. It never
 // enters the message log or its queue: a frame that cannot be published is
 // lost, and the next frame at offset 0 recovers it.
-func (s *Sink) PublishDraft(ctx context.Context, frame *streamgatewaypublicv1.MessageDraftFrame) error {
-	return s.drafts.PublishDraft(ctx, frame)
+func (s *Sink) PublishDraft(ctx context.Context, draft Draft) error {
+	return s.drafts.PublishDraft(ctx, draft)
 }
 
 // Close appends what is queued and stops the sink.

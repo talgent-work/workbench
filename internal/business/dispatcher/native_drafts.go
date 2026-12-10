@@ -7,7 +7,7 @@ import (
 	"github.com/go-jimu/components/logging"
 
 	dispatcherpublicv1 "github.com/talgent-work/contracts/gen/go/dispatcher/public/v1"
-	streamgatewaypublicv1 "github.com/talgent-work/contracts/gen/go/streamgateway/public/v1"
+	"github.com/talgent-work/workbench/internal/business/dispatcher/infrastructure/messagedelivery"
 	"github.com/talgent-work/workbench/internal/business/dispatcher/infrastructure/nativeprocess"
 )
 
@@ -42,7 +42,7 @@ type draftPublication struct {
 
 // dueDraft is a frame readers are due and what telling it advances.
 type dueDraft struct {
-	frame *streamgatewaypublicv1.MessageDraftFrame
+	frame messagedelivery.Draft
 	// bytes and runes are the draft's told length once the frame is
 	// published; a whole frame restarts the keyframe interval.
 	bytes, runes int
@@ -58,7 +58,7 @@ func newDraftsTold() draftsTold {
 // draft's next frame holds what readers missed. It reports a draft's first
 // failure. The caller holds entry.mu.
 func (t *draftsTold) record(due dueDraft, attachment int, now time.Time, err error) bool {
-	key := due.frame.GetDraftKey()
+	key := due.frame.Key
 	switch {
 	case attachment != t.attachment:
 		return false
@@ -144,7 +144,7 @@ func (m *NativeExecutions) publishDueDrafts(ctx context.Context, entry *nativeEx
 		firstFailure := entry.told.record(draft, attachment, now, err)
 		entry.mu.Unlock()
 		if firstFailure {
-			m.logger.WarnContext(ctx, "Message Draft publication failed", "agent_work_id", entry.target.WorkID, "draft_key", draft.frame.GetDraftKey(), logging.Error(err))
+			m.logger.WarnContext(ctx, "Message Draft publication failed", "agent_work_id", entry.target.WorkID, "draft_key", draft.frame.Key, logging.Error(err))
 		}
 	}
 }
@@ -161,8 +161,8 @@ func (entry *nativeExecution) dueDrafts(now time.Time) []dueDraft {
 		return nil
 	}
 	told := &entry.told
-	frame := func(turnID, key string, offset int, text string) *streamgatewaypublicv1.MessageDraftFrame {
-		return &streamgatewaypublicv1.MessageDraftFrame{AgentWorkId: entry.target.WorkID, TurnId: turnID, DraftKey: key, Offset: uint32(offset), Text: text}
+	frame := func(turnID, key string, offset int, text string) messagedelivery.Draft {
+		return messagedelivery.Draft{AgentWorkID: entry.target.WorkID, TurnID: turnID, Key: key, Offset: offset, Text: text}
 	}
 	var due []dueDraft
 	kept := map[string]bool{}

@@ -13,7 +13,6 @@ import (
 	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/require"
 	dispatcherpublicv1 "github.com/talgent-work/contracts/gen/go/dispatcher/public/v1"
-	streamgatewaypublicv1 "github.com/talgent-work/contracts/gen/go/streamgateway/public/v1"
 	"github.com/talgent-work/workbench/internal/business/dispatcher/application/command"
 	"github.com/talgent-work/workbench/internal/business/dispatcher/infrastructure/messagedelivery"
 	"google.golang.org/protobuf/proto"
@@ -88,7 +87,7 @@ func (r *nativeRecords) PublishDiagnostic(_ context.Context, diagnostic messaged
 }
 
 // PublishDraft ignores Message Drafts; tests of them read NATS.
-func (r *nativeRecords) PublishDraft(context.Context, *streamgatewaypublicv1.MessageDraftFrame) error {
+func (r *nativeRecords) PublishDraft(context.Context, messagedelivery.Draft) error {
 	return nil
 }
 
