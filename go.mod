@@ -15,7 +15,7 @@ require (
 	github.com/alicebob/miniredis/v2 v2.37.0
 	github.com/coder/websocket v1.8.14
 	github.com/gabriel-vasile/mimetype v1.4.13
-	github.com/go-jimu/components v1.0.7
+	github.com/go-jimu/components v1.1.1
 	github.com/go-jimu/contrib/event/outbox/xorm v1.0.6
 	github.com/go-jimu/contrib/message/inbox/xorm v1.0.1
 	github.com/go-jimu/contrib/message/kafka v1.0.6
@@ -73,7 +73,7 @@ require (
 	github.com/fxamacker/cbor/v2 v2.9.0 // indirect
 	github.com/go-faster/city v1.0.1 // indirect
 	github.com/go-faster/errors v0.7.1 // indirect
-	github.com/go-jimu/jimu v0.3.6 // indirect
+	github.com/go-jimu/jimu v0.7.5 // indirect
 	github.com/go-logr/logr v1.4.4 // indirect
 	github.com/go-logr/stdr v1.2.2 // indirect
 	github.com/go-openapi/jsonpointer v0.22.4 // indirect
