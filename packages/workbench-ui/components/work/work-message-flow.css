@@ -43,7 +43,8 @@
 .wm-tool-output { flex-basis: 100%; }
 .wm-spin { animation: wm-spin 0.9s linear infinite; }
 @keyframes wm-spin { to { transform: rotate(360deg); } }
-.wm-thinking { color: var(--muted); animation: wm-thinking 2.5s ease-in-out infinite; }
+/* The sweep of light is deliberate: it shows that the turn is still running. */
+.wm-thinking { display: inline-block; width: fit-content; color: transparent; background: linear-gradient(100deg, color-mix(in oklch, var(--muted) 55%, var(--surface)) 35%, var(--foreground) 50%, color-mix(in oklch, var(--muted) 55%, var(--surface)) 65%); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; animation: wm-thinking 2.5s linear infinite; }
 .wm-result { padding-top: 22px; }
 .wm-segment:has(> .wm-process[hidden]) + .wm-result { padding-top: 10px; }
 .wm-result-actions { display: flex; align-items: center; gap: 8px; margin-top: 8px; color: var(--muted); }
@@ -62,8 +63,8 @@
 .wm-toc-label { display: none; min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wm-toc-number { display: inline-block; width: 22px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .wm-toc:is(:hover, :focus-within) .wm-toc-label { display: block; }
-@keyframes wm-thinking { 50% { color: var(--foreground); } }
-@media (prefers-reduced-motion: reduce) { .wm-thinking { animation: none; } .wm-process-toggle > svg { transition: none; } .wm-spin { animation: none; } }
+@keyframes wm-thinking { from { background-position: 150% 0; } to { background-position: -150% 0; } }
+@media (prefers-reduced-motion: reduce) { .wm-thinking { animation: none; background: none; color: var(--muted); } .wm-process-toggle > svg { transition: none; } .wm-spin { animation: none; } }
 @media (max-width: 740px) { .wm-user p { max-width: 92%; } }
 @media (max-width: 900px) {
   .wm-toc { right: 0; }
