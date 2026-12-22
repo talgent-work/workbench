@@ -152,7 +152,7 @@ function DefaultsEditor({ agentId, value }: { agentId: string; value: AgentWorkD
         </li>
       </ul>
     </Card>
-    {agentGone && <p className="flex items-center gap-1.5 text-[13px] text-warning"><AlertTriangle size={14} aria-hidden="true" />{saved.startupAgent.split(":").at(-1)} isn’t declared by any Plugin its Works load. Choose another Startup Agent.</p>}
+    {agentGone && <p className="flex items-center gap-1.5 text-[13px] text-[var(--warning-ink)]"><AlertTriangle size={14} aria-hidden="true" />{saved.startupAgent.split(":").at(-1)} isn’t declared by any Plugin its Works load. Choose another Startup Agent.</p>}
     {change.isError && <Alert status="danger">
       <Alert.Indicator />
       <Alert.Content><Alert.Title>{applicationAgentErrorMessage(change.error, "Work default")}</Alert.Title></Alert.Content>

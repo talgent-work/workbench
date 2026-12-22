@@ -10,6 +10,9 @@
 :root {
   color-scheme: light;
   --background: oklch(97.2% 0 0);
+  /* Status colors dark enough to read as text; the plain tokens suit icons and fills. */
+  --warning-ink: color-mix(in oklab, var(--warning) 45%, var(--foreground));
+  --success-ink: color-mix(in oklab, var(--success) 65%, var(--foreground));
   --brand-foreground: #18181b;
   /* Shared topbar geometry: one row on desktop, controls no taller than a HeroUI Button. */
   --topbar-height: 44px;

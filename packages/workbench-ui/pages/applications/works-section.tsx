@@ -17,7 +17,7 @@ export function WorksSection({ application }: { application: Application }) {
   const count = works.data?.length;
   return <section className="mk-section" aria-labelledby="ap-works">
     <h3 id="ap-works" className="mk-section-title">Works{count !== undefined && <span className="ml-2 text-muted tabular-nums">{count >= listedApplicationWorks ? `${count}+` : count}</span>}</h3>
-    <p className="mk-note">What {application.name} started through the API. You read them here; only {application.name} drives them.</p>
+    <p className="mk-note">Only {application.name} drives these Works.</p>
     <LabelFilterBar filter={filter} onChange={setFilter} />
     {works.isError && <Alert status="danger" role="alert"><Alert.Indicator /><Alert.Content><Alert.Description>{application.name}’s works couldn’t be loaded.</Alert.Description></Alert.Content><Button size="sm" variant="secondary" isPending={works.isFetching} onPress={() => void works.refetch()}>Retry</Button></Alert>}
     <WorksTable application={application} works={works.data} isPending={works.isPending} filtered={filter.length > 0} onPick={pick} />

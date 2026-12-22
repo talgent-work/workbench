@@ -13,7 +13,7 @@
 .pv-html > .button { position: absolute; top: 8px; right: 8px; }
 .pv-diff { margin: 0; padding-block: 8px; border: 1px solid var(--separator); border-radius: var(--radius); background: var(--background); font-family: var(--font-mono); font-size: 12px; line-height: 20px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .pv-diff > span { display: block; padding-inline: 12px; color: var(--muted); }
-.pv-diff > [data-diff-line="added"] { background: color-mix(in oklab, var(--success) 10%, transparent); color: var(--success); }
+.pv-diff > [data-diff-line="added"] { background: color-mix(in oklab, var(--success) 10%, transparent); color: var(--success-ink); }
 .pv-diff > [data-diff-line="removed"] { background: color-mix(in oklab, var(--danger) 10%, transparent); color: var(--danger); }
 .pv-alert { margin-bottom: 16px; align-items: center; }
 .pv-actions { display: flex; gap: 8px; }

@@ -32,7 +32,7 @@
 .cr-plugins>li { display: flex; gap: 12px; justify-content: space-between; min-width: 0; color: var(--foreground); }
 .cr-plugins>li>span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cr-plugins>li>span+span { flex-shrink: 0; color: var(--muted); font-variant-numeric: tabular-nums; }
-.cr-plugins [data-state="not-loaded"] { color: var(--warning); }
+.cr-plugins [data-state="not-loaded"] { color: var(--warning-ink); }
 .cr-popover { width: 300px; max-width: calc(100vw - 24px); }
 .cr-popover .popover__dialog { display: grid; gap: 12px; }
 .cr-manifest { max-height: 240px; overflow: auto; font-size: 12px; overflow-wrap: anywhere; }

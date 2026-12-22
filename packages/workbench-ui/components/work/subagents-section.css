@@ -22,7 +22,7 @@
 .sa-tip { display: grid; gap: 6px; max-width: 260px; }
 .sa-tip-head { display: flex; align-items: center; gap: 8px; font-size: 13px; }
 .sa-tip-status { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--muted); }
-.sa-tip-status[data-tone="success"] { color: var(--success); }
+.sa-tip-status[data-tone="success"] { color: var(--success-ink); }
 .sa-tip p { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--foreground); word-break: normal; overflow-wrap: break-word; }
 
 @media (prefers-reduced-motion: reduce) {

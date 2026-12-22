@@ -25,7 +25,7 @@ export function CheckRow({ label, checked, disabled, struck, title, secondary, w
   return <div className="wst-check-row" data-struck={struck || undefined}>
     <Checkbox aria-label={label} isSelected={checked} isDisabled={disabled} onChange={onChange} className="wst-check">
       <Checkbox.Content><Checkbox.Control><Checkbox.Indicator /></Checkbox.Control>
-        <span className="wst-check-copy"><span className="wst-check-title">{title}</span>{secondary && <span className={warn ? "text-warning" : "wpb-muted"}>{secondary}</span>}</span>
+        <span className="wst-check-copy"><span className="wst-check-title">{title}</span>{secondary && <span className={warn ? "text-[var(--warning-ink)]" : "wpb-muted"}>{secondary}</span>}</span>
       </Checkbox.Content>
     </Checkbox>
     {trailing}
