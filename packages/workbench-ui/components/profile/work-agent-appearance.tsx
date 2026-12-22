@@ -21,7 +21,7 @@ export function WorkAgentAppearance() {
           </Alert>
         ) : (
           <Card className="mk-group" aria-busy="true">
-            <Card.Content className="flex items-center gap-4 p-5">
+            <Card.Content className="flex items-center gap-4 py-4">
               <p className="sr-only" role="status">Loading your Work Agent…</p>
               <Skeleton className="size-14 rounded-2xl" />
               <div className="grid flex-1 gap-2"><Skeleton className="h-3 w-16 rounded" /><Skeleton className="h-9 rounded-lg" /></div>

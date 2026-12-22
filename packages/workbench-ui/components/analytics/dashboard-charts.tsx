@@ -22,7 +22,7 @@ export function MetricCard({ label, value, hint, icon, comparison }: {label: str
   const Icon = icons[label];
   return <Card role="group" aria-label={`${label} metric`}><Card.Content><div className="flex items-start gap-3">
     {(Icon || icon) && <Avatar size="sm" variant="soft" color="warning" aria-hidden="true"><Avatar.Fallback>{Icon ? <Icon size={18} strokeWidth={1.75} /> : icon}</Avatar.Fallback></Avatar>}
-    <div className="min-w-0 flex-1"><Card.Title role="heading" aria-level={2}>{hint ? <Tooltip><Tooltip.Trigger aria-label={`${label} definition`}>{label}</Tooltip.Trigger><Tooltip.Content>{hint}</Tooltip.Content></Tooltip> : label}</Card.Title>
+    <div className="p-metric-body min-w-0 flex-1"><Card.Title role="heading" aria-level={2}>{hint ? <Tooltip><Tooltip.Trigger aria-label={`${label} definition`}>{label}</Tooltip.Trigger><Tooltip.Content>{hint}</Tooltip.Content></Tooltip> : label}</Card.Title>
       <div className="p-metric-value mt-1"><p className={typographyVariants({ type: "h2" }).base()}>{value}</p><MetricTrend {...comparison} /></div>
     </div>
   </div></Card.Content></Card>;

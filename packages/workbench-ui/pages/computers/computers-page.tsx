@@ -35,20 +35,23 @@ function ComputerList({ computers }: { computers: ManagedComputer[] }) {
     <ul className="mk-group-list" aria-label="Your computers">
       {computers.map(computer => {
         const online = computer.presence.kind === "online";
-        return <li key={computer.id} className="!items-center">
+        return <li key={computer.id} className="!items-center max-sm:flex-wrap">
           <Monitor size={18} className={online ? "shrink-0" : "shrink-0 text-muted"} aria-hidden="true" />
-          <span className="mk-row-text min-w-0 flex-1">
-            <strong className="truncate">{computer.name}</strong>
-            <span>
-              <span className={online ? "text-success" : undefined}>{presenceLabel(computer.presence, now)}</span>
-              {computer.talgentComputerVersion && <> · Talgent Computer {computer.talgentComputerVersion}</>}
-              {computer.claudeCodeVersion && <> · Claude Code {computer.claudeCodeVersion}</>}
+          <span className="mk-row-text min-w-0 flex-1 max-sm:basis-[calc(100%-30px)]">
+            <strong className="!block truncate" title={computer.name}>{computer.name}</strong>
+            <span className="mk-facts">
+              <span>{presenceLabel(computer.presence, now)}</span>
+              {computer.talgentComputerVersion && <span>Talgent Computer {computer.talgentComputerVersion}</span>}
+              {computer.claudeCodeVersion && <span>Claude Code {computer.claudeCodeVersion}</span>}
             </span>
-            <span>{roomLabel(computer)} · {computer.policy === "queue" ? "Queues runs when full" : "Rejects runs when full"}</span>
+            <span className="mk-facts"><span>{roomLabel(computer)}</span><span>{computer.policy === "queue" ? "Queues runs when full" : "Rejects runs when full"}</span></span>
           </span>
-          <RoomRulesButton computer={computer} />
-          <RenameComputerButton computer={computer} />
-          <RemoveComputerButton computer={computer} />
+          {/* On a phone the actions take a line of their own, under the name. */}
+          <span className="flex shrink-0 max-sm:ms-5">
+            <RoomRulesButton computer={computer} />
+            <RenameComputerButton computer={computer} />
+            <RemoveComputerButton computer={computer} />
+          </span>
         </li>;
       })}
     </ul>

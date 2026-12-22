@@ -37,12 +37,12 @@ export function WorkAgentGuidance() {
     <section className="mk-section" aria-labelledby="pf-guidance">
       <h3 id="pf-guidance" className="mk-section-title">How your Work Agent works</h3>
       <Card className="mk-group">
-        <Card.Content className="grid gap-4 p-5">
+        <Card.Content className="grid grid-cols-[minmax(0,1fr)] gap-4 py-4">
           <Tabs selectedKey={selected} onSelectionChange={key => setSelected(key as Guidance)}>
             <Tabs.ListContainer>
               <Tabs.List aria-label="How your Work Agent works">
-                <Tabs.Tab id="soul">Soul<UnsavedMark shown={unsaved("soul", soul.data)} /><Tabs.Indicator /></Tabs.Tab>
-                <Tabs.Tab id="instructions">Workspace instructions<UnsavedMark shown={unsaved("instructions", instructions.data)} /><Tabs.Indicator /></Tabs.Tab>
+                <Tabs.Tab id="soul" className="w-auto flex-auto whitespace-nowrap">Soul<UnsavedMark shown={unsaved("soul", soul.data)} /><Tabs.Indicator /></Tabs.Tab>
+                <Tabs.Tab id="instructions" className="w-auto flex-auto whitespace-nowrap">Workspace instructions<UnsavedMark shown={unsaved("instructions", instructions.data)} /><Tabs.Indicator /></Tabs.Tab>
               </Tabs.List>
             </Tabs.ListContainer>
             <Tabs.Panel id="soul" className={panel}>

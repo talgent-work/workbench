@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { Card, Chip, ListBox, Meter, Select } from "@heroui/react";
+import { Card, Chip, ListBox, Meter, Select, cardVariants } from "@heroui/react";
 import { LoadState } from "../../components/marketplace/marketplace-shared";
 import { useAgentWorkDefaults, useApplicationAgent } from "../../lib/application-agent-service";
 import { liveSecrets, type Application } from "../../lib/application-service";
@@ -19,7 +19,7 @@ export function OverviewSection({ application, onSection }: { application: Appli
   const [picked, setPicked] = useState("");
   const usage = useApplicationUsage(application.id, picked);
   return <>
-    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" role="group" aria-label={`${application.name} at a glance`}>
+    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" role="group" aria-label={`${application.name} at a glance`}>
       <OpenWorksStat application={application} onPress={() => onSection("works")} />
       <Stat label={`Tokens, ${usageWindowDays} days`} value={usage.data ? formatCompactTokenCount(tokenTotal(usage.data.usage)) : "–"} detail={usage.data && <TokenParts usage={usage.data.usage} />} />
       {/* A removed Application loads nothing and holds no secret. */}
@@ -34,14 +34,14 @@ export function OverviewSection({ application, onSection }: { application: Appli
   </>;
 }
 
-function Stat({ label, value, detail, tone, onPress }: { label: string; value: string; detail?: ReactNode; tone?: { color: "warning" | "danger"; text: string }; onPress?: () => void }) {
+function Stat({ label, value, detail, problem, onPress }: { label: string; value: string; detail?: ReactNode; problem?: string; onPress?: () => void }) {
   const body = <>
     <span className="text-[13px] text-muted">{label}</span>
-    <span className="flex items-center gap-2 text-[22px] font-semibold tabular-nums">{value}{tone && <Chip size="sm" variant="soft" color={tone.color}><Chip.Label>{tone.text}</Chip.Label></Chip>}</span>
+    <span className="flex flex-wrap items-center gap-x-2 text-[22px] font-semibold tabular-nums">{value}{problem && <Chip size="sm" variant="soft" color="danger"><Chip.Label>{problem}</Chip.Label></Chip>}</span>
     {detail}
   </>;
-  if (!onPress) return <Card className="mk-group grid gap-1 p-4">{body}</Card>;
-  return <Card className="mk-group grid cursor-pointer gap-1 p-4" role="button" tabIndex={0} aria-label={`${label}: ${value}`} onClick={onPress} onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onPress(); } }}>{body}</Card>;
+  if (!onPress) return <Card className="mk-stat">{body}</Card>;
+  return <button type="button" className={`${cardVariants().base()} mk-stat`} aria-label={problem ? `${label}: ${value}, ${problem}` : `${label}: ${value}`} onClick={onPress}>{body}</button>;
 }
 
 /** How many of the Application's Works are still open. */
@@ -74,20 +74,19 @@ function SecretsStat({ application, onPress }: { application: Application; onPre
   const secrets = liveSecrets(application, now);
   const overlapping = secrets.some(secret => secret.state === "overlapping");
   const value = secrets.length === 0 ? "None" : overlapping ? "Rotating" : "1 current";
-  const tone = secrets.length === 0 ? { color: "danger" as const, text: "Can’t sign in" } : overlapping ? { color: "warning" as const, text: "Overlap" } : undefined;
-  return <Stat label="Secrets" value={value} tone={tone} onPress={onPress} />;
+  return <Stat label="Secrets" value={value} problem={secrets.length === 0 ? "Can’t sign in" : undefined} onPress={onPress} />;
 }
 
 /** The four token categories, in their order, that a total sums. */
 function TokenParts({ usage }: { usage: TokenUsage }) {
-  return <span className="text-[12px] text-muted tabular-nums">{tokenCategories.map(category => `${category.label} ${formatCompactTokenCount(usage[category.key])}`).join(" · ")}</span>;
+  return <span className="mk-stat-parts">{tokenCategories.map(category => <span key={category.key}>{category.label} {formatCompactTokenCount(usage[category.key])}</span>)}</span>;
 }
 
 function UsageByLabel({ application, keys, selected, onSelect, total, breakdown }: { application: Application; keys: string[]; selected: string; onSelect: (key: string) => void; total: number; breakdown: LabelUsage[] }) {
   if (total === 0) return <p className="mk-note">Usage appears once {application.name} runs Works.</p>;
   if (keys.length === 0) return <p className="mk-note">{application.name}’s Works carry no Work Labels to break their usage down by.</p>;
   return <Card className="mk-group">
-    <Card.Content className="grid gap-4 p-5">
+    <Card.Content className="grid grid-cols-[minmax(0,1fr)] gap-4 py-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <span className="text-[14px]"><strong className="text-[20px] font-semibold tabular-nums">{formatCompactTokenCount(total)}</strong> tokens, last {usageWindowDays} days</span>
         <Select aria-label="Break usage down by" className="w-48" value={selected || null} onChange={value => { if (value) onSelect(String(value)); }}>
@@ -99,11 +98,11 @@ function UsageByLabel({ application, keys, selected, onSelect, total, breakdown 
         {breakdown.map(group => {
           const tokens = tokenTotal(group.usage);
           const name = group.labelled ? `${selected}=${group.value}` : `No ${selected}`;
-          return <li key={group.labelled ? `=${group.value}` : "none"}>
+          return <li key={group.labelled ? `=${group.value}` : "none"} className="grid gap-1">
             <Meter aria-label={name} value={total ? (tokens / total) * 100 : 0} size="sm">
               <div className="flex w-full flex-wrap justify-between gap-x-3 text-[13px]">
                 <span className="min-w-0 break-all">{group.labelled ? <code>{name}</code> : <span className="text-muted">{name}</span>}</span>
-                <span className="tabular-nums">{formatCompactTokenCount(tokens)} <span className="text-muted">· {group.workCount} {group.workCount === 1 ? "Work" : "Works"}</span></span>
+                <span className="flex gap-3 tabular-nums"><span>{formatCompactTokenCount(tokens)}</span><span className="text-muted">{group.workCount} {group.workCount === 1 ? "Work" : "Works"}</span></span>
               </div>
               <Meter.Track><Meter.Fill /></Meter.Track>
             </Meter>

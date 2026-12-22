@@ -44,9 +44,9 @@ function RenameForm({ application }: { application: Application }) {
   };
   return <Card className="mk-group">
     <form onSubmit={save} aria-label="Application name">
-      <Card.Content className="grid gap-4 p-5">
+      <Card.Content className="grid grid-cols-[minmax(0,1fr)] gap-4 py-4">
         <TextField value={draft} onChange={setDraft} isInvalid={Boolean(problem)} isDisabled={rename.isPending}>
-          <Label>Name</Label>
+          <Label className="sr-only">Name</Label>
           <Input />
           <FieldError>{problem}</FieldError>
         </TextField>
@@ -55,7 +55,7 @@ function RenameForm({ application }: { application: Application }) {
           <Alert.Content><Alert.Title>{renameErrorMessage(rename.error)}</Alert.Title></Alert.Content>
         </Alert>}
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="mk-muted min-w-[16rem] flex-1 text-[13px]">Shown in your applications list. The Agent keeps its own name.</p>
+          <p className="mk-muted min-w-0 flex-[1_1_16rem] text-[13px]">Shown in your applications list. The Agent keeps its own name.</p>
           <div className="ml-auto flex gap-2">
             <Button size="sm" variant="ghost" isDisabled={!dirty || rename.isPending} onPress={() => { rename.reset(); setDraft(application.name); }}>Discard</Button>
             <Button size="sm" type="submit" isDisabled={!dirty || Boolean(problem)} isPending={rename.isPending}>{rename.isPending ? "Saving" : "Save"}</Button>
