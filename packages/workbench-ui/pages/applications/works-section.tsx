@@ -17,7 +17,7 @@ export function WorksSection({ application }: { application: Application }) {
   const count = works.data?.length;
   return <section className="mk-section" aria-labelledby="ap-works">
     <h3 id="ap-works" className="mk-section-title">Works{count !== undefined && <span className="ml-2 text-muted tabular-nums">{count >= listedApplicationWorks ? `${count}+` : count}</span>}</h3>
-    <p className="mk-note">What {application.name} started through the API. You read them here; only {application.name} drives them.</p>
+    <p className="mk-note">Only {application.name} drives these Works.</p>
     <LabelFilterBar filter={filter} onChange={setFilter} />
     {works.isError && <Alert status="danger" role="alert"><Alert.Indicator /><Alert.Content><Alert.Description>{application.name}’s works couldn’t be loaded.</Alert.Description></Alert.Content><Button size="sm" variant="secondary" isPending={works.isFetching} onPress={() => void works.refetch()}>Retry</Button></Alert>}
     <WorksTable application={application} works={works.data} isPending={works.isPending} filtered={filter.length > 0} onPick={pick} />
@@ -51,7 +51,7 @@ function WorksTable({ application, works, isPending, filtered, onPick }: { appli
     : filtered ? "No Works carry all these labels."
     : `Works ${application.name} starts through the API show up here.`;
   return <Table><Table.ScrollContainer><Table.Content aria-label={`${application.name} works`} className="w-full" onRowAction={key => navigate(applicationWorkPath(application.id, String(key)))}>
-    <Table.Header><Table.Column isRowHeader>Work</Table.Column><Table.Column className="w-48">State</Table.Column><Table.Column className="w-28">Updated</Table.Column></Table.Header>
+    <Table.Header><Table.Column isRowHeader>Work</Table.Column><Table.Column className="w-36 sm:w-48">State</Table.Column><Table.Column className="w-28 max-sm:hidden">Updated</Table.Column></Table.Header>
     <Table.Body renderEmptyState={() => <div className="py-8 text-center text-sm text-muted">{empty}</div>}>
       {(works ?? []).map(work => {
         // The Work waits for the Application's answer, never its owner's.
@@ -61,8 +61,8 @@ function WorksTable({ application, works, isPending, filtered, onPick }: { appli
             <Link className="hover:underline" to={applicationWorkPath(application.id, work.id)}>{work.title}</Link>
             <LabelChips labels={work.labels} onPick={onPick} />
           </span></Table.Cell>
-          <Table.Cell>{state ? <span className="flex items-center gap-1.5 whitespace-nowrap text-sm"><state.icon size={14} aria-hidden="true" />{state.label}{work.waiting && <Chip size="sm" variant="soft" color="warning"><Chip.Label>Waits for {application.name}</Chip.Label></Chip>}</span> : <span className="text-muted">—</span>}</Table.Cell>
-          <Table.Cell>{work.updatedAt ? formatAgo(now - work.updatedAt.getTime()) : "—"}</Table.Cell>
+          <Table.Cell>{state ? <span className="flex flex-wrap items-center gap-1.5 text-sm"><state.icon size={14} aria-hidden="true" />{state.label}{work.waiting && <Chip size="sm" variant="soft" color="warning" className="h-auto max-w-full whitespace-normal"><Chip.Label>Waits for {application.name}</Chip.Label></Chip>}</span> : <span className="text-muted">—</span>}</Table.Cell>
+          <Table.Cell className="max-sm:hidden">{work.updatedAt ? formatAgo(now - work.updatedAt.getTime()) : "—"}</Table.Cell>
         </Table.Row>;
       })}
     </Table.Body>

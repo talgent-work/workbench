@@ -30,7 +30,7 @@ function CodeForm({ onSubmit }: { onSubmit: (code: string) => void }) {
   };
   return <Card className="mk-group">
     <form onSubmit={submit} aria-label="Enter code">
-      <Card.Content className="grid gap-4 p-5">
+      <Card.Content className="grid grid-cols-[minmax(0,1fr)] gap-4 py-4">
         <p className="text-[14px] text-muted">Enter the code <code>talgent-computer register</code> shows.</p>
         <TextField value={value} onChange={setValue} autoFocus>
           <Label>Code</Label>
@@ -46,7 +46,7 @@ function Registration({ code, onChangeCode }: { code: string; onChangeCode: () =
   const registration = useRegistration(code);
   const approve = useApproveRegistration();
   const now = useNow(30_000);
-  if (registration.isPending) return <Card className="mk-group" aria-busy="true"><Card.Content className="grid gap-3 p-5">
+  if (registration.isPending) return <Card className="mk-group" aria-busy="true"><Card.Content className="grid grid-cols-[minmax(0,1fr)] gap-3 py-4">
     <p className="sr-only" role="status">Checking code…</p>
     <Skeleton className="h-5 w-40 rounded" /><Skeleton className="h-4 w-24 rounded" />
   </Card.Content></Card>;
@@ -59,17 +59,17 @@ function Registration({ code, onChangeCode }: { code: string; onChangeCode: () =
     return <Refused text={registrationRefusalText[registrationRefusal(approve.error)]} onChangeCode={onChangeCode} />;
   }
   const { machineName, expiresAt, approved } = registration.data;
-  if (approved || approve.isSuccess) return <Card className="mk-group" role="status"><Card.Content className="grid gap-3 p-5">
+  if (approved || approve.isSuccess) return <Card className="mk-group" role="status"><Card.Content className="grid grid-cols-[minmax(0,1fr)] gap-3 py-4">
     <p className="flex items-center gap-2 text-[15px] font-medium"><CircleCheck size={18} className="text-success" aria-hidden="true" />Approved — return to your terminal</p>
     <p className="text-[14px] text-muted">{machineName} is now one of your computers.</p>
     <Link to="/computers" className="justify-self-start text-[14px] underline underline-offset-4">View your computers</Link>
   </Card.Content></Card>;
-  return <Card className="mk-group"><Card.Content className="grid gap-4 p-5">
+  return <Card className="mk-group"><Card.Content className="grid grid-cols-[minmax(0,1fr)] gap-4 py-4">
     <div className="flex items-center gap-3">
       <Monitor size={20} aria-hidden="true" />
       <span className="mk-row-text min-w-0">
         <strong className="truncate">{machineName}</strong>
-        <span>Code {code}{expiresAt && <> · {expiryLabel(expiresAt, now)}</>}</span>
+        <span className="mk-facts"><span>Code {code}</span>{expiresAt && <span>{expiryLabel(expiresAt, now)}</span>}</span>
       </span>
     </div>
     <p className="text-[14px] text-muted">Approve only a machine you are setting up.</p>

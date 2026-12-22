@@ -52,7 +52,7 @@ export function managedComputer(computer: ManagedComputerMessage): ManagedComput
 /** How a Computer's room reads in the list ("1 of 2 running · 1 waiting"). */
 export function roomLabel(computer: Pick<ManagedComputer, "capacity" | "running" | "waiting">): string {
   const running = `${computer.running} of ${computer.capacity} running`;
-  return computer.waiting > 0 ? `${running} · ${computer.waiting} waiting` : running;
+  return computer.waiting > 0 ? `${running}, ${computer.waiting} waiting` : running;
 }
 
 export const maxCapacity = 32;

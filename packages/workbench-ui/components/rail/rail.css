@@ -8,7 +8,7 @@
 .cr-heading>.button { min-width: 24px; width: 24px; height: 24px; padding: 0; color: var(--muted); }
 .cr-section h3,.cr-section-trigger { font-family: inherit; font-size: 14px; font-weight: 500; color: var(--muted); line-height: 22px; }
 .cr-section-trigger { --button-bg: transparent; --button-bg-hover: transparent; --button-bg-pressed: transparent; width: 100%; display: flex; justify-content: space-between; gap: 8px; padding: 0; height: 24px; min-height: 24px; }
-.cr-summary { margin-right: auto; color: color-mix(in oklch,var(--muted) 70%,transparent); font-size: 12px; font-variant-numeric: tabular-nums; }
+.cr-summary { margin-right: auto; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .cr-expand { opacity: 0; flex-shrink: 0; }
 .cr-section-trigger[aria-expanded="true"] .cr-expand { transform: rotate(90deg); }
 .cr-section:hover .cr-expand,.cr-section:focus-within .cr-expand { opacity: 1; }

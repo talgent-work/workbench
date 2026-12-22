@@ -30,6 +30,8 @@ a.mk-section-head:hover svg { transform: translateX(2px); }
 .mk-row-text { display: grid; gap: 2px; min-width: 0; }
 .mk-row-text strong { display: inline-flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 500; }
 .mk-row-text span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--muted); }
+/* Facts about one row: space tells them apart, and each stays whole when the line wraps. */
+.mk-row-text .mk-facts { display: flex; flex-wrap: wrap; gap: 0 14px; overflow: visible; white-space: normal; }
 .mk-row[data-off="true"] .mk-row-text strong { color: var(--muted); }
 .mk-row-lock { flex-shrink: 0; color: var(--muted); }
 .mk-row-status { flex-shrink: 0; font-size: 12px; color: var(--muted); }
@@ -69,6 +71,12 @@ a.mk-section-head:hover svg { transform: translateX(2px); }
 .mk-group-link > a:focus-visible { outline: 2px solid var(--focus); }
 .mk-group-split { display: flex !important; align-items: center; gap: 12px; }
 .mk-group-split > a { flex: 1; width: auto; margin-right: 0; min-width: 0; }
+/* A figure at a glance; one that leads to its section is a button. */
+.mk-stat { display: grid; align-content: start; gap: 4px; padding: 16px 18px; border-radius: 18px; text-align: left; }
+button.mk-stat { cursor: pointer; transition: background-color 150ms; }
+button.mk-stat:hover { background: var(--mk-soft); }
+button.mk-stat:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.mk-stat-parts { display: flex; flex-wrap: wrap; gap: 0 12px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .mk-about { display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, max-content); gap: 12px 32px; padding: 20px 22px; }
 .mk-about-single { grid-template-columns: 1fr; }
 .mk-about-main { display: grid; gap: 12px; align-content: start; }

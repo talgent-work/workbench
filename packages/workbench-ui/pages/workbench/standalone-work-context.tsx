@@ -6,6 +6,7 @@ import { Plus } from "lucide-react";
 import { AttachmentConflictDialog, FileSection, type FileRow } from "../../components/files/file-section";
 import { useReadingArea } from "../../components/shell/reading-context";
 import { WorkTokenSection } from "../../components/work/token-usage";
+import { contextCoversConversation } from "../../lib/context-rail-layout";
 import { WorkContextRail } from "../../components/work/work-context-rail";
 import { useWorkProgressSection } from "../../components/work/work-progress-section";
 import { useSubAgentsSection } from "../../components/work/subagents-section";
@@ -24,7 +25,7 @@ export function StandaloneWorkContext({ workId, title, owner, withFiles, workLif
   workId: string; title: string; owner: boolean; withFiles: boolean; workLifecycle: string; workCreatedAt: Date | null; progress: WorkProgress | null | undefined; subAgents: SubAgent[] | undefined;
 }) {
   const reader = useReadingArea();
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(contextCoversConversation);
   const visible = !collapsed && !reader.content;
   const progressSection = useWorkProgressSection({ progress, scope: workId, visible });
   const subAgentsSection = useSubAgentsSection({ agents: subAgents, scope: workId, visible });

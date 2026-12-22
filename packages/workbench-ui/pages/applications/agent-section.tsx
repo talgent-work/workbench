@@ -64,7 +64,7 @@ function Installations({ application, agentId }: { application: Application; age
 
 function Loading({ label }: { label: string }) {
   return <Card className="mk-group" aria-busy="true">
-    <Card.Content className="grid gap-3 p-5">
+    <Card.Content className="grid grid-cols-[minmax(0,1fr)] gap-3 py-4">
       <p className="sr-only" role="status">{label}</p>
       <Skeleton className="h-10 rounded-lg" />
       <Skeleton className="h-6 w-2/3 rounded-lg" />
@@ -98,7 +98,7 @@ function Soul({ agentId }: { agentId: string }) {
 // changes, as the key above makes it.
 function SoulEditor({ saved, saving, error, onSave, onDiscard }: { saved: string; saving: boolean; error: string; onSave: (soul: string) => void; onDiscard: () => void }) {
   const [draft, setDraft] = useState(saved);
-  return <Card className="mk-group"><Card.Content className="p-5">
+  return <Card className="mk-group"><Card.Content className="py-4">
     <AgentTextEditor label="Soul" draft={draft} saved={saved} max={MAX_SOUL} placeholder="How this application’s Agent should talk and work" saving={saving} error={error}
       onChange={setDraft} onSave={onSave} onDiscard={() => { onDiscard(); setDraft(saved); }} />
   </Card.Content></Card>;
@@ -152,7 +152,7 @@ function DefaultsEditor({ agentId, value }: { agentId: string; value: AgentWorkD
         </li>
       </ul>
     </Card>
-    {agentGone && <p className="flex items-center gap-1.5 text-[13px] text-warning"><AlertTriangle size={14} aria-hidden="true" />{saved.startupAgent.split(":").at(-1)} isn’t declared by any Plugin its Works load. Choose another Startup Agent.</p>}
+    {agentGone && <p className="flex items-center gap-1.5 text-[13px] text-[var(--warning-ink)]"><AlertTriangle size={14} aria-hidden="true" />{saved.startupAgent.split(":").at(-1)} isn’t declared by any Plugin its Works load. Choose another Startup Agent.</p>}
     {change.isError && <Alert status="danger">
       <Alert.Indicator />
       <Alert.Content><Alert.Title>{applicationAgentErrorMessage(change.error, "Work default")}</Alert.Title></Alert.Content>

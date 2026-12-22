@@ -37,7 +37,7 @@ export function AgentAppearanceEditor({ saved, label, hint, saving, error, onSav
   return (
     <Card className="mk-group">
       <form onSubmit={save} aria-label={label}>
-        <Card.Content className="grid gap-5 p-5">
+        <Card.Content className="grid grid-cols-[minmax(0,1fr)] gap-5 py-4">
           <div className="flex items-start gap-4">
             <AgentIcon icon={draft.icon} size={56} />
             <TextField className="min-w-0 flex-1" value={draft.name} onChange={value => setDraft(current => ({ ...current, name: value }))} isInvalid={Boolean(problem)} isDisabled={saving}>
@@ -71,7 +71,7 @@ export function AgentAppearanceEditor({ saved, label, hint, saving, error, onSav
             </Alert>
           )}
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="mk-muted min-w-[16rem] flex-1 text-[13px]">{hint}</p>
+            <p className="mk-muted min-w-0 flex-[1_1_16rem] text-[13px]">{hint}</p>
             <div className="ml-auto flex gap-2">
               <Button size="sm" variant="ghost" isDisabled={!dirty || saving} onPress={discard}>Discard</Button>
               <Button size="sm" type="submit" isDisabled={!dirty || Boolean(problem)} isPending={saving}>{saving ? "Saving" : "Save"}</Button>

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Button, Card, Chip, Meter, Tooltip } from "@heroui/react";
-import { KeyRound, RotateCw, Trash2 } from "lucide-react";
+import { RotateCw, Trash2 } from "lucide-react";
 import { CopyButton } from "../../components/copy-button";
 import { liveSecrets, overlapText, secretLabel, type Application, type ClientSecret } from "../../lib/application-service";
 import { timeAgo, timeUntil } from "../../lib/relative-time";
@@ -20,7 +20,6 @@ export function CredentialsSection({ application }: { application: Application }
     <Card className="mk-group">
       <ul className="mk-group-list" aria-label={`${application.name} credentials`}>
         <li className="!items-center">
-          <KeyRound size={18} className="shrink-0 text-muted" aria-hidden="true" />
           <span className="mk-row-text min-w-0 flex-1"><strong>Client ID</strong><span><code className="break-all">{application.id}</code></span></span>
           <CopyButton text={application.id} what="client ID" />
         </li>
@@ -42,10 +41,9 @@ function SecretRow({ secret, overlapMs, now, onRevoke }: { secret: ClientSecret;
   const left = endsAt && overlapMs > 0 ? Math.max(0, Math.min(100, ((endsAt.getTime() - now) / overlapMs) * 100)) : 0;
   const label = secretLabel(secret);
   return <li className="!items-center">
-    <span className={`size-2.5 shrink-0 rounded-full ${endsAt ? "bg-warning" : "bg-success"}`} aria-hidden="true" />
     <span className="mk-row-text min-w-0 flex-1">
-      <strong className="flex items-center gap-2"><code>{label}</code><Chip size="sm" variant="soft" color={endsAt ? "warning" : "success"}><Chip.Label>{endsAt ? "Overlapping" : "Current"}</Chip.Label></Chip></strong>
-      <span>Issued {timeAgo(secret.issuedAt, now)} · {secret.lastUsedAt ? `last used ${timeAgo(secret.lastUsedAt, now)}` : "never used"}{endsAt && <> · ends {timeUntil(endsAt, now)}</>}</span>
+      <strong className="flex items-center gap-2"><code>{label}</code><Chip size="sm" variant="soft" color={endsAt ? "warning" : "default"}><Chip.Label>{endsAt ? "Overlapping" : "Current"}</Chip.Label></Chip></strong>
+      <span className="mk-facts"><span>Issued {timeAgo(secret.issuedAt, now)}</span><span>{secret.lastUsedAt ? `Last used ${timeAgo(secret.lastUsedAt, now)}` : "Never used"}</span>{endsAt && <span>Ends {timeUntil(endsAt, now)}</span>}</span>
       {endsAt && overlapMs > 0 && <Meter aria-label={`Overlap left for ${label}`} value={left} size="sm" color="warning" className="mt-1 max-w-64"><Meter.Track><Meter.Fill /></Meter.Track></Meter>}
     </span>
     <Tooltip delay={300}><Button size="sm" variant="ghost" isIconOnly aria-label={`Revoke secret ${label}`} onPress={onRevoke}><Trash2 size={15} aria-hidden="true" /></Button><Tooltip.Content>Revoke now</Tooltip.Content></Tooltip>

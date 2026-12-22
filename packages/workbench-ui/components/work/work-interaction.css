@@ -19,7 +19,7 @@
 .wi-question-footer { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
 .wi-custom { display: flex; flex: 1; align-items: center; gap: 10px; min-width: 0; }
 .wi-custom input { width: 100%; min-width: 0; background: transparent; padding-block: 6px; font-size: 15px; outline: none; }
-.wi-custom input::placeholder { color: color-mix(in oklch, var(--muted) 55%, var(--surface)); }
+.wi-custom input::placeholder { color: var(--muted); }
 .wi-custom:focus-within { border-radius: 6px; outline: 2px solid var(--focus); outline-offset: 3px; }
 .wi-card footer .button { border-radius: 999px; flex-shrink: 0; font-size: 14px; }
 .wi-command { margin: 12px 2px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); font-family: var(--font-mono); font-size: 12px; line-height: 1.5; }

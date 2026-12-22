@@ -30,7 +30,7 @@ function ProviderRow({ provider }: { provider: DeclaredProvider }) {
   const connection = connectionOf(provider.connection?.status);
   return <li className="mk-row"><Link className="mk-row-open" to={marketplacePaths.provider(provider.name)}>
     <ProviderIcon id={provider.name} /><span className="mk-row-text"><strong>{provider.displayName || provider.name}</strong>
-      <span className={connection === "reconnect_required" ? "text-warning" : ""}>{connectionText[connection]}</span></span>
+      <span className={connection === "reconnect_required" ? "text-[var(--warning-ink)]" : ""}>{connectionText[connection]}</span></span>
   </Link></li>;
 }
 
@@ -64,7 +64,7 @@ export function ProviderPage({ provider }: { provider: string }) {
   return <div className="mk-detail">
     <header className="mk-detail-head">
       <ProviderIcon id={provider} size={64} />
-      <div className="mk-detail-title"><h2>{name}</h2><p className="mk-meta"><span>Provider</span><span className={connection === "reconnect_required" ? "text-warning" : ""}>{connectionText[connection]}</span></p></div>
+      <div className="mk-detail-title"><h2>{name}</h2><p className="mk-meta"><span>Provider</span><span className={connection === "reconnect_required" ? "text-[var(--warning-ink)]" : ""}>{connectionText[connection]}</span></p></div>
       <div className="mk-detail-actions">
         {connection === "connected" ? <Button variant="ghost" className="text-danger" isPending={disconnect.isPending} onPress={() => setConfirm(true)}>Disconnect</Button>
           : <Button variant="primary" isPending={connect.isPending} onPress={start}>{connection === "reconnect_required" ? `Reconnect ${name}` : `Connect ${name}`}</Button>}

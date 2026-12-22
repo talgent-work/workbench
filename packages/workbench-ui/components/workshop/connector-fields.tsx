@@ -55,7 +55,7 @@ export function AboutFields({ draft, set, problems, touched, categories }: Field
     <ComboBox allowsCustomValue inputValue={draft.category} onInputChange={category => set({ category })} isInvalid={touched && Boolean(problems.category)} fullWidth variant="secondary">
       <Label>Category</Label>
       <ComboBox.InputGroup><Input placeholder="Choose or type one" /><ComboBox.Trigger /></ComboBox.InputGroup>
-      {touched && problems.category ? <FieldError>{problems.category}</FieldError> : <Description>Groups it with the same kind in the Marketplace.</Description>}
+      {touched && problems.category && <FieldError>{problems.category}</FieldError>}
       <ComboBox.Popover><ListBox>{categories.map(name => <ListBox.Item key={name} id={name} textValue={name}>{name}<ListBox.ItemIndicator /></ListBox.Item>)}</ListBox></ComboBox.Popover>
     </ComboBox>
   </>;

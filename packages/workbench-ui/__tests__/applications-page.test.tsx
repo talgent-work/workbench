@@ -226,7 +226,7 @@ it("registers a first application and shows its secret once, until the owner say
   const credentials = await screen.findByRole("list", { name: "Support Desk credentials" });
   expect(within(credentials).getByText(deskId)).toBeInTheDocument();
   expect(within(credentials).getByText("wbs_…k4Qz")).toBeInTheDocument();
-  expect(within(credentials).getByText(/never used/)).toBeInTheDocument();
+  expect(within(credentials).getByText("Never used")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Application menu: Support Desk" })).toBeInTheDocument();
   expect(screen.getByRole("tab", { name: "Credentials" })).toHaveAttribute("aria-selected", "true");
 });
@@ -237,7 +237,7 @@ it("lists the owner's applications in the switcher and opens the one in ?app=", 
   renderPage(`/applications?app=${ciId}`);
 
   const credentials = await screen.findByRole("list", { name: "CI Triage credentials" });
-  expect(within(credentials).getByText(/last used 2h ago/)).toBeInTheDocument();
+  expect(within(credentials).getByText("Last used 2h ago")).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Application menu: CI Triage" }));
   const menu = await screen.findByRole("menu");
   expect(within(menu).getAllByRole("menuitem").map(item => item.textContent)).toEqual(["Support Desk", "CI Triage", "Register application"]);
@@ -271,7 +271,7 @@ it("rotates a secret, shows the new one once and keeps the replaced one overlapp
   const credentials = screen.getByRole("list", { name: "Support Desk credentials" });
   expect(within(credentials).getByText("wbs_…Zr9x")).toBeInTheDocument();
   expect(within(credentials).getByText("Overlapping")).toBeInTheDocument();
-  expect(within(credentials).getByText(/ends in 2[34]h/)).toBeInTheDocument();
+  expect(within(credentials).getByText(/Ends in 2[34]h/)).toBeInTheDocument();
   expect(screen.queryByText(rotatedSecret)).not.toBeInTheDocument();
 
   await user.click(screen.getByRole("button", { name: "Rotate secret" }));
@@ -520,14 +520,14 @@ it("shows the application's tokens and secret state, and breaks its usage down b
 
   const glance = await screen.findByRole("group", { name: "Support Desk at a glance" });
   expect(await within(glance).findByText("2.3k")).toBeInTheDocument();
-  expect(within(glance).getByText("Input 0 · Cache read 0 · Cache write 0 · Output 2.3k")).toBeInTheDocument();
+  for (const part of ["Input 0", "Cache read 0", "Cache write 0", "Output 2.3k"]) expect(within(glance).getByText(part)).toBeInTheDocument();
   expect(within(glance).getByText("1 current")).toBeInTheDocument();
 
   const byTenant = await screen.findByRole("list", { name: "Usage by tenant" });
   const rows = within(byTenant).getAllByRole("listitem");
   expect(rows.map(row => row.textContent)).toEqual([
-    expect.stringContaining("tenant=acme2k · 2 Works"),
-    expect.stringContaining("No tenant250 · 1 Work"),
+    expect.stringContaining("tenant=acme2k2 Works"),
+    expect.stringContaining("No tenant2501 Work"),
   ]);
   expect(usageRequests.every(request => request.applicationId === deskId && request.listLabelKeys)).toBe(true);
 
@@ -549,7 +549,7 @@ it("explains an application with no usage, and one whose Works carry no labels",
   measured.push({ labels: {}, output: 10 });
   renderPage(`/applications?app=${ciId}&section=overview`);
   expect(await screen.findByText("CI Triage’s Works carry no Work Labels to break their usage down by.")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Secrets: None" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Secrets: None, Can’t sign in" })).toBeInTheDocument();
 });
 
 it("lists the application's works with their labels, narrows them by a selected label and reads them, never as the owner's", async () => {

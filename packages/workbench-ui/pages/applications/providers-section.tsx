@@ -21,7 +21,7 @@ export function ProvidersSection({ application }: { application: Application }) 
     <h3 id="ap-providers" className="mk-section-title">Providers</h3>
     <p className="mk-note">Accounts {application.name}’s Works act with, such as the GitHub repositories they check out. Connected for {application.name}, never for you.</p>
     {providers.isPending ? <Card className="mk-group" aria-busy="true"><Skeleton className="h-9 w-full rounded" /><p className="sr-only" role="status">Checking Providers…</p></Card>
-      : !providers.data ? <Card className="mk-group"><div className="flex items-center gap-3"><span className="mk-row-text min-w-0 flex-1 text-warning">Providers unavailable</span>
+      : !providers.data ? <Card className="mk-group"><div className="flex items-center gap-3"><span className="mk-row-text min-w-0 flex-1 text-[var(--warning-ink)]">Providers unavailable</span>
         <Button size="sm" variant="secondary" isPending={providers.isFetching} onPress={() => void providers.refetch()}>Retry</Button></div></Card>
       : !providers.data.length ? <p className="mk-note">No Providers are available on this deployment.</p>
       : <Card className="mk-group">
@@ -55,7 +55,7 @@ function ProviderRow({ application, provider: declared }: { application: Applica
     <ProviderIcon id={provider} size={36} />
     <span className="mk-row-text min-w-0 flex-1">
       <strong>{name}</strong>
-      <span className={connection === "reconnect_required" ? "truncate text-warning" : "truncate"}>{status}</span>
+      <span className={connection === "reconnect_required" ? "truncate text-[var(--warning-ink)]" : "truncate"}>{status}</span>
     </span>
     {connection === "connected"
       ? <Button size="sm" variant="ghost" className="text-danger" isPending={disconnect.isPending} onPress={() => setConfirm(true)}>Disconnect</Button>
